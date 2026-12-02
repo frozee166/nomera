@@ -21,6 +21,16 @@ NICK_RE = re.compile(r"^[A-Za-z0-9_А-Яа-яЁё]+$")
 NICK_MIN, NICK_MAX = 3, 16
 
 START_LAURELS = 50  # стартовый баланс лавров
+START_FREE_SPINS = 10  # стартовый бесплатный запас прокруток (максимум тоже 10)
+
+
+def level_info(xp: int) -> dict:
+    """Уровень по XP. Чтобы перейти с уровня L на L+1, нужно 100 * L XP."""
+    level, rest = 1, max(0, int(xp))
+    while rest >= 100 * level:
+        rest -= 100 * level
+        level += 1
+    return {"level": level, "xp_into_level": rest, "xp_for_next": 100 * level}
 
 
 class RegisterIn(BaseModel):
@@ -53,6 +63,7 @@ def check_avatar(avatar: str) -> str:
 def public_profile(doc: dict) -> dict:
     """Что отдаём клиенту (без _id и служебных полей)."""
     created = doc.get("created_at")
+    lvl = level_info(doc["xp"])  # уровень всегда считаем из XP, чтобы он не расходился
     return {
         "telegram_id": doc["telegram_id"],
         "username": doc.get("username"),
@@ -60,7 +71,9 @@ def public_profile(doc: dict) -> dict:
         "avatar": doc["avatar"],
         "laurels": doc["laurels"],
         "xp": doc["xp"],
-        "level": doc["level"],
+        "level": lvl["level"],
+        "xp_into_level": lvl["xp_into_level"],
+        "xp_for_next": lvl["xp_for_next"],
         "is_vip": doc["is_vip"],
         "created_at": created.isoformat() if created else None,
         "referrer_id": doc.get("referrer_id"),
@@ -105,6 +118,9 @@ async def register(body: RegisterIn, tg: dict = Depends(get_current_user)):
         "is_vip": False,
         "created_at": datetime.now(timezone.utc),
         "referrer_id": None,
+        "free_spins": START_FREE_SPINS,
+        "free_spins_updated_at": datetime.now(timezone.utc),
+        "total_spins": 0,
     }
     try:
         await users.insert_one(doc)
