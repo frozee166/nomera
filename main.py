@@ -18,7 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import config
 import db
 from bot import create_bot, dp
-from routes import profile
+from routes import profile, spin
 
 logging.basicConfig(
     level=logging.INFO,
@@ -127,6 +127,7 @@ async def telegram_webhook(
 
 
 app.include_router(profile.router)
+app.include_router(spin.router)
 
 
 @app.get("/", include_in_schema=False)

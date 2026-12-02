@@ -1,4 +1,4 @@
-"""Подключение к MongoDB Atlas (motor) и доступ к коллекции users."""
+"""Подключение к MongoDB Atlas (motor) и доступ к коллекциям users и plates."""
 import logging
 
 from motor.motor_asyncio import (
@@ -30,6 +30,14 @@ async def connect() -> None:
     await _db.users.create_index("telegram_id", unique=True)
     # Уникальность ника без учёта регистра: храним нижний регистр в отдельном поле
     await _db.users.create_index("nickname_lower", unique=True)
+
+    # Номера: один номер страны существует в единственном экземпляре (у одного владельца)
+    await _db.plates.create_index([("country", 1), ("key", 1)], unique=True)
+    # Выборки склада с фильтром по редкости
+    await _db.plates.create_index([("owner_id", 1), ("rarity", 1), ("created_at", -1)])
+    # Основная сортировка склада: самые редкие первыми, затем новые
+    await _db.plates.create_index(
+        [("owner_id", 1), ("rarity_rank", -1), ("created_at", -1), ("_id", -1)])
     log.info("MongoDB подключена, индексы готовы")
 
 
@@ -38,6 +46,13 @@ def get_users() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.users
+
+
+def get_plates() -> AsyncIOMotorCollection:
+    """Коллекция номеров."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.plates
 
 
 async def close() -> None:
