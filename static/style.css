@@ -115,3 +115,137 @@ input:focus{border-color:var(--gold)}
   background:var(--ok);border:1px solid var(--gold);color:var(--text);padding:11px 18px;border-radius:16px;font-weight:700;font-size:14px;
   max-width:88%;text-align:center;transition:.3s;box-shadow:0 8px 24px #000a}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* =====================================================================
+   ШАГ 2Б: знаки, «Крутить», «Склад»
+   ===================================================================== */
+
+/* Редкости: --rc — цвет, --rc-rgb — он же для rgba() */
+.r-common{--rc:#a3a8ad;--rc-rgb:163,168,173}
+.r-rare{--rc:#4da3ff;--rc-rgb:77,163,255}
+.r-epic{--rc:#b67dff;--rc-rgb:182,125,255}
+.r-legendary{--rc:#ffc64d;--rc-rgb:255,198,77}
+.r-mythic{--rc:#ff6a4d;--rc-rgb:255,106,77}
+
+.badge{display:inline-block;padding:3px 9px;border-radius:10px;font-size:11px;font-weight:800;letter-spacing:.02em;
+  color:var(--rc);background:rgba(var(--rc-rgb),.14);border:1px solid rgba(var(--rc-rgb),.5)}
+.badge.lg{padding:6px 16px;border-radius:14px;font-size:14px}
+.badge.r-mythic{color:#ffd37a;background:linear-gradient(90deg,rgba(255,80,60,.3),rgba(255,198,77,.3));border-color:#ff8a4d;animation:bpulse 1.4s ease-in-out infinite}
+@keyframes bpulse{50%{box-shadow:0 0 14px rgba(255,120,60,.75)}}
+
+/* Флаги (SVG) */
+.fl{width:1.5em;height:1em;flex:none;border-radius:.12em;stroke:none;vertical-align:middle;box-shadow:0 0 0 1px #0003}
+
+/* ---------- Номерные знаки ---------- */
+.pl{display:inline-flex;align-items:stretch;height:2.5em;max-width:100%;background:linear-gradient(#fff,#ecece6);color:#101010;
+  border:.1em solid #101010;border-radius:.34em;overflow:hidden;white-space:nowrap;line-height:1;
+  font-family:'Roboto Mono','Oswald',ui-monospace,monospace;font-weight:700;box-shadow:0 .15em .5em rgba(0,0,0,.55);user-select:none}
+.pl.sm{font-size:11px}
+.pl.md{font-size:16px}
+.pl.lg{font-size:clamp(19px,6.3vw,27px)}
+.pl .tx{display:flex;align-items:center;justify-content:center;padding:0 .5em;font-size:1.45em;letter-spacing:.03em}
+.pl .side{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.22em;width:2.2em;flex:none;background:#0a3d9c;color:#fff}
+.pl .side .fl{width:1.3em;height:.87em;box-shadow:0 0 0 1px #fff6}
+.pl .side em{font-style:normal;font-size:.6em;font-weight:800;letter-spacing:.04em}
+.pl .reg{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none;min-width:2.3em;padding:0 .4em;border-left:.1em solid #101010}
+.pl .reg b{font-size:1.2em}
+.pl .reg i{display:flex;align-items:center;gap:.3em;font-style:normal;font-size:.5em;font-weight:800;margin-top:.2em}
+.pl-BY{border-color:#c8202f}
+.pl-BY .reg{border-left-color:#c8202f}
+
+/* ---------- Вкладка «Крутить» ---------- */
+.spin-top{display:grid;gap:12px}
+.dd{position:relative}
+.dd-btn{width:100%;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--bg-2);border:1px solid var(--gold-dark);font-weight:800;font-size:16px}
+.dd-btn span{flex:1;text-align:left}
+.dd-btn .ch{width:18px;height:18px;color:var(--gold);transition:.2s}
+.dd.open .dd-btn{border-color:var(--gold)}
+.dd.open .ch{transform:rotate(180deg)}
+.dd-btn:disabled{opacity:.6}
+.dd-list{display:none;position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:10;background:var(--card-2);border:1px solid var(--gold);border-radius:14px;overflow:hidden;box-shadow:0 12px 30px #000c}
+.dd.open .dd-list{display:block}
+.dd-list button{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;font-weight:700;font-size:15px;text-align:left}
+.dd-list button+button{border-top:1px solid var(--border)}
+.dd-list button.sel{color:var(--gold);background:var(--bg-2)}
+
+.spin-stats{display:flex;justify-content:space-between;gap:12px}
+.spin-stats small{display:block;font-size:12px;color:var(--text-dim);font-weight:600}
+.spin-stats b{display:block;font-size:22px;font-weight:800;color:var(--gold);margin-top:2px}
+.spin-stats span{display:block;font-size:12px;color:var(--text-dim);margin-top:2px}
+.spin-stats .lau{text-align:right}
+
+.stage{margin:14px 0 4px}
+.reel{position:relative;height:132px;border-radius:22px;overflow:hidden;border:1px solid var(--border);
+  background:radial-gradient(ellipse at 50% 130%,#2b3329,var(--bg-2) 70%);transition:border-color .3s}
+.reel::before{content:'';position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(#121212d9,transparent 30%,transparent 70%,#121212d9)}
+.reel.idle::before{display:none}
+.track{will-change:transform}
+.row{height:132px;display:grid;place-items:center}
+.reel.go .track{filter:blur(1.4px)}
+.flash{position:absolute;inset:0;z-index:3;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 50%,#fff 0,rgba(255,255,255,.35) 35%,transparent 70%)}
+
+/* Результат: рамка и свечение по редкости (вспышка — от epic и выше) */
+.reel.fx{border-color:var(--rc)}
+.reel.fx.r-rare{box-shadow:0 0 16px rgba(var(--rc-rgb),.35)}
+.reel.fx.r-epic{box-shadow:0 0 28px rgba(var(--rc-rgb),.55),inset 0 0 30px rgba(var(--rc-rgb),.22)}
+.reel.fx.r-legendary{box-shadow:0 0 38px rgba(var(--rc-rgb),.7),inset 0 0 40px rgba(var(--rc-rgb),.3)}
+.reel.fx.r-mythic{border-color:var(--gold);animation:mythic 1.4s ease-in-out infinite}
+.reel.fx.r-epic .flash,.reel.fx.r-legendary .flash,.reel.fx.r-mythic .flash{animation:flash .9s ease-out}
+@keyframes flash{0%{opacity:.95}100%{opacity:0}}
+@keyframes mythic{
+  0%,100%{box-shadow:0 0 26px rgba(255,90,74,.65),0 0 54px rgba(255,198,77,.25),inset 0 0 34px rgba(255,90,74,.25)}
+  50%{box-shadow:0 0 40px rgba(255,198,77,.8),0 0 76px rgba(255,90,74,.4),inset 0 0 44px rgba(255,198,77,.3)}}
+
+.res{text-align:center;min-height:70px;padding-top:14px}
+.hint-c{color:var(--text-dim);font-size:14px;padding-top:8px}
+.res-sub{display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;font-weight:700;color:var(--text-dim)}
+.best{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;margin-bottom:12px;font-size:15px;font-weight:800}
+.best span{font-family:'Roboto Mono',ui-monospace,monospace;color:var(--text)}
+.rgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.cell{display:flex;flex-direction:column;align-items:center;gap:7px;padding:10px 6px;border-radius:16px;background:var(--card);border:1px solid var(--border);animation:pop .35s both}
+.cell.hot{border-color:rgba(var(--rc-rgb),.7);box-shadow:0 0 14px rgba(var(--rc-rgb),.35)}
+@keyframes pop{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
+
+.spin-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.spin-btns .btn{margin-top:0}
+.btn small{display:block;font-size:11px;font-weight:700;opacity:.75;margin-top:2px}
+
+/* ---------- Вкладка «Склад» ---------- */
+.chips,.cflt{display:flex;gap:6px;overflow-x:auto;margin:0 -14px;padding:0 14px 6px;scrollbar-width:none}
+.chips::-webkit-scrollbar,.cflt::-webkit-scrollbar{display:none}
+.cflt{margin-top:4px}
+.chip{flex:none;display:flex;align-items:center;gap:6px;padding:7px 11px;border-radius:14px;background:var(--card);border:1px solid var(--border);font-size:12.5px;font-weight:700;color:var(--text-dim)}
+.chip b{color:var(--text)}
+.chip .dot{width:8px;height:8px;border-radius:50%;background:var(--rc);box-shadow:0 0 6px rgba(var(--rc-rgb),.8)}
+.chip.on{border-color:var(--rc,var(--gold));color:var(--text);background:rgba(var(--rc-rgb,232,192,122),.14)}
+.cflt button{flex:none;display:flex;align-items:center;gap:6px;padding:6px 11px;border-radius:12px;border:1px solid var(--border);background:var(--bg-2);color:var(--text-dim);font-weight:700;font-size:12.5px}
+.cflt button.on{border-color:var(--gold);color:var(--gold)}
+.search{margin:8px 0 12px;font-size:15px}
+.search::placeholder{color:var(--text-dim);font-weight:600}
+
+.igrid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.icard{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 6px 10px;border-radius:16px;
+  background:linear-gradient(160deg,var(--card-2),var(--card));border:1px solid var(--border);border-bottom:2px solid var(--rc);transition:.15s}
+.icard:active{transform:scale(.97)}
+.icard.r-epic,.icard.r-legendary,.icard.r-mythic{border-color:rgba(var(--rc-rgb),.55);box-shadow:0 0 12px rgba(var(--rc-rgb),.25)}
+.im{display:flex;align-items:center;justify-content:space-between;width:100%;padding:0 6px;font-size:11px;font-weight:700;color:var(--text-dim)}
+.im span{display:flex;align-items:center;gap:4px}
+.loader{text-align:center;color:var(--text-dim);padding:18px;font-size:13px}
+.empty{text-align:center;padding:40px 10px;color:var(--text-dim);font-size:14px}
+.empty b{display:block;font-size:22px;color:var(--gold);margin-bottom:4px}
+.empty .btn{width:auto;padding:12px 34px;margin-top:16px}
+
+/* Окно номера */
+.modal{position:fixed;inset:0;z-index:55;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(8,8,8,.86);backdrop-filter:blur(4px)}
+.modal.show{display:flex;animation:tabIn .25s ease}
+.mcard{position:relative;width:100%;max-width:380px;padding:28px 16px 18px;text-align:center;border-radius:24px;
+  background:linear-gradient(160deg,var(--card-2),var(--card));border:1px solid var(--rc);box-shadow:0 0 30px rgba(var(--rc-rgb),.3)}
+.mx{position:absolute;top:10px;right:10px;width:34px;height:34px;border-radius:12px;border:1px solid var(--border);font-size:22px;line-height:1;color:var(--text-dim)}
+.mplate{display:flex;justify-content:center;margin-bottom:14px;padding:20px 0;border-radius:18px;background:var(--bg-2)}
+.mrow{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:10px;font-weight:700}
+.mrow.dim{color:var(--text-dim);font-size:13px;font-weight:600}
+.mbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+.mbtns .btn{margin:0;background:var(--bg-2);color:var(--text-dim);border:1px solid var(--border)}
+.mbtns .btn:disabled{opacity:1}
+
+@media (prefers-reduced-motion:reduce){.bulb,.badge.r-mythic,.reel.fx.r-mythic{animation:none}}
