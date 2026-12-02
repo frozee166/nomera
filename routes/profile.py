@@ -1,0 +1,144 @@
+"""API профиля: GET /api/me, POST /api/register, POST /api/profile."""
+import re
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
+
+from auth import get_current_user
+from db import get_users
+
+router = APIRouter(prefix="/api", tags=["profile"])
+
+# Пресеты аватарок. Те же id должны быть в static/app.js (там нарисованы SVG)
+AVATAR_IDS = ("car", "gentleman", "helmet", "crown", "plate", "key", "wheel", "trophy")
+
+# Ник: 3-16 символов, латиница, кириллица, цифры и подчёркивание.
+# Другие алфавиты не пускаем, чтобы не плодить ники-двойники из похожих букв.
+NICK_RE = re.compile(r"^[A-Za-z0-9_А-Яа-яЁё]+$")
+NICK_MIN, NICK_MAX = 3, 16
+
+START_LAURELS = 50  # стартовый баланс лавров
+
+
+class RegisterIn(BaseModel):
+    nickname: str
+    avatar: str
+
+
+class ProfileIn(BaseModel):
+    # Можно прислать что-то одно или оба поля сразу
+    nickname: str | None = None
+    avatar: str | None = None
+
+
+def check_nickname(raw: str) -> str:
+    """Проверяет ник и возвращает его без пробелов по краям."""
+    nickname = (raw or "").strip()
+    if not (NICK_MIN <= len(nickname) <= NICK_MAX):
+        raise HTTPException(400, f"Ник должен быть от {NICK_MIN} до {NICK_MAX} символов.")
+    if not NICK_RE.match(nickname):
+        raise HTTPException(400, "Ник может содержать только буквы, цифры и знак подчёркивания.")
+    return nickname
+
+
+def check_avatar(avatar: str) -> str:
+    if avatar not in AVATAR_IDS:
+        raise HTTPException(400, "Выберите аватарку из списка.")
+    return avatar
+
+
+def public_profile(doc: dict) -> dict:
+    """Что отдаём клиенту (без _id и служебных полей)."""
+    created = doc.get("created_at")
+    return {
+        "telegram_id": doc["telegram_id"],
+        "username": doc.get("username"),
+        "nickname": doc["nickname"],
+        "avatar": doc["avatar"],
+        "laurels": doc["laurels"],
+        "xp": doc["xp"],
+        "level": doc["level"],
+        "is_vip": doc["is_vip"],
+        "created_at": created.isoformat() if created else None,
+        "referrer_id": doc.get("referrer_id"),
+    }
+
+
+@router.get("/me")
+async def get_me(tg: dict = Depends(get_current_user)):
+    """Профиль текущего пользователя. Если не зарегистрирован — needs_registration: true."""
+    doc = await get_users().find_one({"telegram_id": tg["id"]})
+    if doc is None:
+        return {
+            "needs_registration": True,
+            # Пригодится фронтенду, чтобы подсказать ник в форме регистрации
+            "telegram": {
+                "username": tg.get("username"),
+                "first_name": tg.get("first_name"),
+            },
+        }
+    return {"needs_registration": False, "profile": public_profile(doc)}
+
+
+@router.post("/register")
+async def register(body: RegisterIn, tg: dict = Depends(get_current_user)):
+    """Создаёт профиль: ник + аватарка. Стартовые значения задаются здесь."""
+    nickname = check_nickname(body.nickname)
+    avatar = check_avatar(body.avatar)
+    users = get_users()
+
+    if await users.find_one({"telegram_id": tg["id"]}, {"_id": 1}):
+        raise HTTPException(409, "Вы уже зарегистрированы.")
+
+    doc = {
+        "telegram_id": tg["id"],
+        "username": tg.get("username"),
+        "nickname": nickname,
+        "nickname_lower": nickname.casefold(),  # для уникальности без учёта регистра
+        "avatar": avatar,
+        "laurels": START_LAURELS,
+        "xp": 0,
+        "level": 1,
+        "is_vip": False,
+        "created_at": datetime.now(timezone.utc),
+        "referrer_id": None,
+    }
+    try:
+        await users.insert_one(doc)
+    except DuplicateKeyError as exc:
+        # Уникальные индексы защищают и от гонки двух одновременных запросов
+        if "telegram_id" in str(exc):
+            raise HTTPException(409, "Вы уже зарегистрированы.")
+        raise HTTPException(409, "Этот ник уже занят. Попробуйте другой.")
+
+    return {"needs_registration": False, "profile": public_profile(doc)}
+
+
+@router.post("/profile")
+async def update_profile(body: ProfileIn, tg: dict = Depends(get_current_user)):
+    """Смена ника и/или аватарки."""
+    changes: dict = {}
+    if body.nickname is not None:
+        nickname = check_nickname(body.nickname)
+        changes["nickname"] = nickname
+        changes["nickname_lower"] = nickname.casefold()
+    if body.avatar is not None:
+        changes["avatar"] = check_avatar(body.avatar)
+    if not changes:
+        raise HTTPException(400, "Нечего менять: укажите новый ник или аватарку.")
+
+    try:
+        doc = await get_users().find_one_and_update(
+            {"telegram_id": tg["id"]},
+            {"$set": changes},
+            return_document=ReturnDocument.AFTER,
+        )
+    except DuplicateKeyError:
+        raise HTTPException(409, "Этот ник уже занят. Попробуйте другой.")
+
+    if doc is None:
+        raise HTTPException(404, "Профиль не найден. Сначала пройдите регистрацию.")
+    return {"profile": public_profile(doc)}

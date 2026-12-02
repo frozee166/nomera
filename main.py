@@ -1,0 +1,142 @@
+"""Точка входа: FastAPI + webhook aiogram + раздача фронтенда из /static.
+
+Запуск:  uvicorn main:app --host 0.0.0.0 --port $PORT
+"""
+import hmac
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from aiogram.types import Update
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pymongo.errors import PyMongoError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+import config
+import db
+from bot import create_bot, dp
+from routes import profile
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+log = logging.getLogger("nomer-club")
+
+STATIC_DIR = Path(__file__).parent / "static"
+STATIC_DIR.mkdir(exist_ok=True)  # чтобы монтирование не падало, пока фронтенда нет
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Старт: проверка конфига, Mongo, бот и webhook. Остановка: аккуратно закрываем всё."""
+    config.validate()
+    await db.connect()
+
+    bot = create_bot()
+    app.state.bot = bot
+    try:
+        await bot.set_webhook(
+            url=f"{config.WEBHOOK_URL}{config.WEBHOOK_PATH}",
+            secret_token=config.WEBHOOK_SECRET,
+            allowed_updates=dp.resolve_used_update_types(),
+        )
+        log.info("Webhook установлен: %s%s", config.WEBHOOK_URL, config.WEBHOOK_PATH)
+    except Exception:
+        # Не роняем сервис: /health и API останутся доступны, а причину видно в логах
+        log.exception("Не удалось установить webhook")
+
+    yield
+
+    # Webhook при остановке НЕ удаляем: на бесплатном Render сервис засыпает,
+    # а Telegram сам разбудит его следующим обновлением.
+    await bot.session.close()
+    await db.close()
+
+
+app = FastAPI(title="NOMER CLUB", lifespan=lifespan)
+
+
+# ---------- Единый формат ошибок: {"error": "понятный текст"} ----------
+
+STANDARD_MESSAGES = {
+    "Not Found": "Не найдено.",
+    "Method Not Allowed": "Метод не поддерживается.",
+}
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error_handler(request: Request, exc: StarletteHTTPException):
+    message = exc.detail if isinstance(exc.detail, str) else "Ошибка запроса."
+    message = STANDARD_MESSAGES.get(message, message)
+    return JSONResponse({"error": message}, status_code=exc.status_code)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse({"error": "Некорректные данные запроса."}, status_code=422)
+
+
+@app.exception_handler(PyMongoError)
+async def mongo_error_handler(request: Request, exc: PyMongoError):
+    log.error("Ошибка MongoDB: %s", exc)
+    return JSONResponse(
+        {"error": "База данных временно недоступна. Попробуйте чуть позже."},
+        status_code=503,
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_error_handler(request: Request, exc: Exception):
+    log.exception("Необработанная ошибка: %s", exc)
+    return JSONResponse(
+        {"error": "Внутренняя ошибка сервера. Попробуйте позже."},
+        status_code=500,
+    )
+
+
+# ---------- Маршруты ----------
+
+@app.get("/health", include_in_schema=False)
+async def health():
+    """Проверка живости (для Render и внешних «будильников»)."""
+    return {"status": "ok"}
+
+
+@app.post(config.WEBHOOK_PATH, include_in_schema=False)
+async def telegram_webhook(
+    request: Request,
+    x_telegram_bot_api_secret_token: str | None = Header(default=None),
+):
+    """Принимаем обновления от Telegram. Подлинность — по секретному заголовку."""
+    received = (x_telegram_bot_api_secret_token or "").encode()
+    if not hmac.compare_digest(received, config.WEBHOOK_SECRET.encode()):
+        raise HTTPException(status_code=403, detail="Доступ запрещён.")
+
+    bot = request.app.state.bot
+    try:
+        update = Update.model_validate(await request.json(), context={"bot": bot})
+        await dp.feed_update(bot, update)
+    except Exception:
+        # Всегда отвечаем 200, иначе Telegram будет бесконечно повторять тот же апдейт
+        log.exception("Ошибка обработки обновления Telegram")
+    return {"ok": True}
+
+
+app.include_router(profile.router)
+
+
+@app.get("/", include_in_schema=False)
+async def index():
+    """Главная страница Mini App. no-cache, чтобы Telegram не держал старую версию."""
+    index_file = STATIC_DIR / "index.html"
+    if not index_file.exists():
+        raise HTTPException(status_code=404, detail="Фронтенд не найден (static/index.html).")
+    return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
+
+
+# Монтируем static ПОСЛЕ API-маршрутов: css/js доступны по /static/...
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
