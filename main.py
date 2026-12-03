@@ -150,4 +150,13 @@ async def index():
 
 
 # Монтируем static ПОСЛЕ API-маршрутов: css/js доступны по /static/...
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+class NoCacheStatic(StaticFiles):
+    """Файлы всегда сверяются с сервером (будет 304, если не менялись)."""
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
+# Монтируем static ПОСЛЕ API-маршрутов: css/js доступны по /static/...
+app.mount("/static", NoCacheStatic(directory=STATIC_DIR), name="static")
