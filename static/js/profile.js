@@ -1,7 +1,7 @@
 /* Профиль: состояние, шапка, карточка во вкладке «Ещё», окно регистрации/редактирования */
 import { $, api, esc, toast, haptic, soon } from './api.js';
 
-export const state = { profile: null };
+export const state = { profile: null, badge: {} };   // badge: точки-индикаторы по разделам
 const NICK_RE = /^[A-Za-z0-9_А-Яа-яЁё]{3,16}$/;
 
 // 8 аватарок-пресетов (id совпадают с бэкендом)
@@ -18,11 +18,21 @@ const AVATARS = {
 export const avatarSvg = (id) => `<svg viewBox="0 0 48 48">${AVATARS[id] || AVATARS.car}</svg>`;
 
 const SECTIONS = [
-  ['Бонусы', '🎁'], ['Дуэли', '⚔️'], ['Мастерская', '🛠️'], ['Апгрейдер', '⬆️'], ['Типы и шансы', '🎯'], ['Мой гараж', '🚗'],
-  ['Поиск', '🔍'], ['Магазин', '🛒'], ['Магазин авто', '🏎️'], ['Чат', '💬'], ['VIP', '👑'], ['Друзья', '🤝'],
+  ['bonuses', 'Бонусы', '🎁'], ['duels', 'Дуэли', '⚔️'], ['workshop', 'Мастерская', '🛠️'], ['upgrader', 'Апгрейдер', '⬆️'],
+  ['odds', 'Типы и шансы', '🎯'], ['garage', 'Мой гараж', '🚗'], ['search', 'Поиск', '🔍'], ['shop', 'Магазин', '🛒'],
+  ['carshop', 'Магазин авто', '🏎️'], ['chat', 'Чат', '💬'], ['vip', 'VIP', '👑'], ['friends', 'Друзья', '🤝'],
 ];
+// Работающие разделы (остальные пока серые заглушки «Скоро»)
+const LIVE = { bonuses: 'Задания и награды', friends: 'Бонусы за друзей' };
 
 export function setProfile(p) { state.profile = p; renderHeader(); renderMore(); }
+
+// Золотая точка на карточке раздела и на кнопке «Ещё» (если хоть где-то есть что забрать)
+export function setBadge(key, on) {
+  state.badge[key] = !!on;
+  document.querySelector(`#more-home [data-sec="${key}"]`)?.classList.toggle('has-dot', !!on);
+  document.querySelector('#nav [data-tab="more"]')?.classList.toggle('has-dot', Object.values(state.badge).some(Boolean));
+}
 
 // Обновить профиль данными из ответа API (лавры, XP, уровень), остальное не трогаем
 export function applySpin(r) {
@@ -41,7 +51,7 @@ function renderHeader() {
 function renderMore() {
   const p = state.profile; if (!p) return;
   const need = p.xp_for_next || 100, into = p.xp_into_level ?? 0;
-  $('#tab-more').innerHTML = `<h1 class="h1">Все разделы</h1>
+  $('#more-home').innerHTML = `<h1 class="h1">Все разделы</h1>
     <div class="card profile">
       <div class="big">${avatarSvg(p.avatar)}</div>
       <div class="pinfo"><div class="pname">${esc(p.nickname)}</div>
@@ -49,9 +59,7 @@ function renderMore() {
         <div class="xp"><i style="width:${Math.min(100, (into / need) * 100)}%"></i></div></div>
       <button class="edit" id="btn-edit" title="Редактировать"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></button>
     </div>
-    <div class="grid">${SECTIONS.map(([n, e]) => `<button class="tile" data-soon><span class="e">${e}</span><b>${n}</b><small>Скоро</small></button>`).join('')}</div>`;
-  $('#btn-edit').onclick = () => openSheet('edit');
-  document.querySelectorAll('#tab-more [data-soon]').forEach((b) => (b.onclick = soon));
+    <div class="grid">${SECTIONS.map(([id, n, e]) => `<button class="tile ${LIVE[id] ? '' : 'soon'} ${state.badge[id] ? 'has-dot' : ''}" data-sec="${id}"><span class="e">${e}</span><b>${n}</b><small>${LIVE[id] || 'Скоро'}</small></button>`).join('')}</div>`;
 }
 
 /* ---------- Окно регистрации / редактирования ---------- */
@@ -91,6 +99,13 @@ async function saveSheet() {
 }
 
 export function initProfile() {
+  // Вкладка «Ещё»: главный экран + контейнер для вложенных экранов (Бонусы, Друзья)
+  $('#tab-more').innerHTML = '<div id="more-home"></div><div id="more-sub" hidden></div>';
+  $('#more-home').onclick = (e) => {
+    if (e.target.closest('#btn-edit')) return openSheet('edit');
+    const t = e.target.closest('.tile'); if (!t) return;
+    LIVE[t.dataset.sec] ? document.dispatchEvent(new CustomEvent('screen', { detail: t.dataset.sec })) : soon();
+  };
   $('#avatars').onclick = (e) => { const b = e.target.closest('button'); if (b) { picked = b.dataset.id; renderPicker(); } };
   $('#save').onclick = saveSheet;
   $('#cancel').onclick = () => $('#sheet').classList.remove('show');

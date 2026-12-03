@@ -3,6 +3,9 @@ import { $, tg, api, soon } from './api.js';
 import { initProfile, setProfile, openSheet } from './profile.js';
 import { mountSpin, showSpin } from './spin.js';
 import { mountInventory, showInventory } from './inventory.js';
+import { openBonuses, closeBonuses, initBonusBadge } from './bonuses.js';
+import { openFriends } from './friends.js';
+import { initSnowflake } from './snowflake.js';
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -87,6 +90,7 @@ const HOOKS = { spin: showSpin, stash: showInventory };   // вызываютс�
 let cur = 'spin';
 function showTab(name, silent = false) {
   if (!$('#tab-' + name)) return;
+  if (cur === 'more' && name !== 'more') closeScreen();   // уходим из «Ещё»: закрываем вложенный экран
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name));
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   if (name !== cur) window.scrollTo(0, 0);
@@ -94,6 +98,31 @@ function showTab(name, silent = false) {
   cur = name;
   if (!silent && (changed || name === 'spin')) HOOKS[name]?.();
   if (!silent && changed) tg?.HapticFeedback?.selectionChanged?.();
+}
+
+/* ---------- Экраны внутри «Ещё» (Бонусы, Друзья) с кнопкой «Назад» ---------- */
+const SCREENS = { bonuses: { open: openBonuses, close: closeBonuses }, friends: { open: openFriends } };
+let sub = null;
+function openScreen(name) {
+  const s = SCREENS[name]; if (!s) return;
+  if (sub) closeScreen();
+  showTab('more', true);
+  sub = name;
+  $('#more-home').hidden = true;
+  const box = $('#more-sub'); box.hidden = false;
+  box.innerHTML = '<div class="subbar"><button class="back" id="sub-back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Назад</button></div><div id="sub-body"></div>';
+  $('#sub-back').onclick = closeScreen;
+  window.scrollTo(0, 0);
+  tg?.BackButton?.show?.();   // системная кнопка «Назад» Telegram
+  s.open($('#sub-body'));
+}
+function closeScreen() {
+  if (!sub) return;
+  SCREENS[sub].close?.();
+  sub = null;
+  const box = $('#more-sub'); box.hidden = true; box.innerHTML = '';
+  $('#more-home').hidden = false;
+  tg?.BackButton?.hide?.();
 }
 
 /* ---------- Запуск ---------- */
@@ -104,6 +133,8 @@ function start() {
   mountSpin();         // сам запрашивает /api/spin/status
   mountInventory();    // список грузится при первом открытии вкладки
   showTab('spin', true);
+  initBonusBadge();    // золотая точка на «Ещё», если есть что забрать
+  initSnowflake();     // золотая снежинка
 }
 
 async function loadProfile() {
@@ -131,7 +162,21 @@ buildGarland();
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(buildGarland, 200); });
 initSnow();
 initProfile();
-$('#nav').onclick = (e) => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); };
+$('#nav').onclick = (e) => {
+  const b = e.target.closest('button[data-tab]'); if (!b) return;
+  if (b.dataset.tab === 'more' && cur === 'more' && sub) closeScreen();   // повторное нажатие на «Ещё» = к списку разделов
+  else showTab(b.dataset.tab);
+};
+document.addEventListener('screen', (e) => openScreen(e.detail));   // из сетки «Все разделы»
+tg?.BackButton?.onClick?.(closeScreen);
+
+// Эффект нажатия: короткая «пружинка» на любой активной кнопке (стили .tap в style.css)
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled || b.classList.contains('gsnow')) return;
+  b.classList.remove('tap'); void b.offsetWidth; b.classList.add('tap');
+  setTimeout(() => b.classList.remove('tap'), 260);
+}, { passive: true });
 document.addEventListener('nav', (e) => showTab(e.detail));   // переходы из модулей (например, «Крутить» на пустом складе)
 $('#shop-btn').onclick = soon;
 $('#hdr-ava').onclick = () => showTab('more');
