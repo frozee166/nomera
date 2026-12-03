@@ -249,3 +249,94 @@ input:focus{border-color:var(--gold)}
 .mbtns .btn:disabled{opacity:1}
 
 @media (prefers-reduced-motion:reduce){.bulb,.badge.r-mythic,.reel.fx.r-mythic{animation:none}}
+
+/* =====================================================================
+   ШАГ 3Б: бонусы, друзья, золотая снежинка, индикаторы, эффект нажатия
+   ===================================================================== */
+
+/* Эффект нажатия: пока держат, кнопка уменьшается; на быстром тапе .tap даёт «пружинку» туда и обратно */
+button:not(:disabled):active{transform:scale(.95)}
+button.tap{animation:tap .24s ease}
+@keyframes tap{0%{transform:scale(1)}40%{transform:scale(.9)}100%{transform:scale(1)}}
+
+/* Вложенные экраны во вкладке «Ещё» */
+.subbar{display:flex;align-items:center;margin:6px 0 2px}
+.back{display:flex;align-items:center;gap:4px;padding:8px 14px 8px 8px;border-radius:14px;background:var(--card);border:1px solid var(--border);color:var(--gold);font-weight:800;font-size:14px}
+.back svg{width:18px;height:18px}
+.h1.sm{font-size:24px}
+.sub-p{color:var(--text-dim);font-size:14px;line-height:1.4;margin:-6px 0 14px}
+.tile.soon{opacity:.5}
+
+/* Золотая точка-индикатор («есть что забрать») */
+.has-dot{position:relative}
+.has-dot::after{content:'';position:absolute;top:5px;right:calc(50% - 18px);width:9px;height:9px;border-radius:50%;background:var(--gold);box-shadow:0 0 8px var(--gold);animation:dotp 1.8s ease-in-out infinite}
+.tile.has-dot::after{top:12px;right:12px}
+@keyframes dotp{50%{transform:scale(1.35);opacity:.7}}
+
+/* Бонусы */
+.lvl{margin-bottom:12px}
+.lvl-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.lvl-top b{font-size:20px;font-weight:800;color:var(--gold)}
+.lvl-top span{font-size:13px;color:var(--text-dim);font-weight:700}
+.lvl small{display:block;margin-top:8px;font-size:12px;color:var(--text-dim)}
+.sec-head{display:flex;justify-content:space-between;align-items:baseline;font-size:17px;font-weight:800;margin-bottom:12px}
+.sec-head small{font-size:12px;color:var(--text-dim);font-weight:700}
+.daily,.tasks{margin-bottom:12px}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.day{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 0;border-radius:12px;background:var(--bg-2);border:1px solid var(--border);color:var(--text-dim);font-weight:800}
+.day small{font-size:10px}
+.day b{font-size:15px;line-height:1}
+.day span{font-size:11px}
+.day.done{background:var(--ok);border-color:var(--gold-dark);color:var(--text)}
+.day.done b{color:var(--gold)}
+.day.cur{border-color:var(--gold);color:var(--gold);background:#2c2a1d;box-shadow:0 0 14px rgba(232,192,122,.45);animation:curp 1.8s ease-in-out infinite}
+@keyframes curp{50%{box-shadow:0 0 22px rgba(232,192,122,.75)}}
+.daily .btn{margin-top:12px}
+.task{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--border)}
+.t-info{flex:1;min-width:0}
+.t-info b{display:block;font-size:14.5px}
+.t-info small{display:block;font-size:12px;color:var(--text-dim);margin:2px 0 7px}
+.t-bar{display:flex;align-items:center;gap:8px}
+.t-bar .bar{flex:1;height:6px;border-radius:3px;background:var(--bg);border:1px solid var(--border);overflow:hidden}
+.t-bar .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--gold-2),var(--gold));transition:width .4s}
+.t-bar em{font-style:normal;font-size:11.5px;font-weight:800;color:var(--text-dim);min-width:42px;text-align:right}
+.tbtn{flex:none;width:108px;padding:9px 6px;border-radius:12px;font-size:12px;font-weight:800;line-height:1.2;background:var(--bg-2);color:var(--text-dim);border:1px solid var(--border)}
+.tbtn.ready{background:var(--gold);color:#1a1608;border-color:var(--gold);box-shadow:0 0 12px rgba(232,192,122,.4)}
+.tbtn.got{background:var(--ok);color:var(--text);border-color:var(--gold-dark)}
+.reset{margin-top:4px;padding-top:12px;border-top:1px solid var(--border);text-align:center;font-size:13px;color:var(--text-dim);font-weight:700}
+.reset time{color:var(--gold);font-variant-numeric:tabular-nums}
+
+/* Друзья */
+.inv{margin-bottom:12px;border-color:var(--gold-dark)}
+.inv-t{display:block;font-size:18px;margin-bottom:10px}
+.inv-link{padding:11px 12px;border-radius:12px;background:var(--bg-2);border:1px dashed var(--gold-dark);color:var(--gold);font-size:12.5px;font-weight:700;word-break:break-all;user-select:text;-webkit-user-select:text}
+.inv-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.inv-btns .btn{margin-top:0}
+.rew{list-style:none;margin-top:14px;display:grid;gap:9px;font-size:13.5px;line-height:1.35;color:var(--text-dim)}
+.rew li{display:flex;gap:10px}
+.rew li>span{flex:none;font-size:18px}
+.rew b{color:var(--gold)}
+.stats3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.st{padding:12px 6px;text-align:center;border-radius:16px;background:var(--card);border:1px solid var(--border)}
+.st b{display:block;font-size:20px;font-weight:800;color:var(--gold)}
+.st small{font-size:11.5px;color:var(--text-dim);font-weight:700}
+.sec{font-size:17px;font-weight:800;margin:4px 0 10px}
+.friend{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;background:var(--card);border:1px solid var(--border);margin-bottom:8px}
+.fa{width:42px;height:42px;flex:none;padding:8px;border-radius:50%;background:var(--card-2);border:1px solid var(--gold-dark);color:var(--gold)}
+.fa svg{width:100%;height:100%}
+.fi{flex:1;min-width:0}
+.fi b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fi small{font-size:12px;color:var(--text-dim)}
+.fb{flex:none;font-size:11px;font-weight:800;padding:4px 9px;border-radius:10px;color:var(--text-dim);background:var(--bg-2);border:1px solid var(--border)}
+.fb.ok{color:var(--gold);background:var(--ok);border-color:var(--gold-dark)}
+.more-note{text-align:center;font-size:12px;color:var(--text-dim);margin-top:6px}
+
+/* Золотая снежинка: поверх снега, ловится тапом */
+.gsnow{position:fixed;left:0;top:0;z-index:65;width:64px;height:64px;padding:0;pointer-events:auto;will-change:transform;touch-action:manipulation}
+.gs-in{display:block;width:100%;height:100%;color:#ffd978;filter:drop-shadow(0 0 8px #ffc94d) drop-shadow(0 0 18px rgba(255,198,77,.7));animation:gs 1.6s ease-in-out infinite}
+.gs-in svg{width:100%;height:100%;stroke-width:1.5}
+@keyframes gs{50%{transform:scale(1.08);filter:drop-shadow(0 0 14px #ffe08a) drop-shadow(0 0 30px rgba(255,198,77,.9))}}
+.gsnow.caught .gs-in{animation:gcatch .45s ease-out forwards}
+@keyframes gcatch{0%{transform:scale(1);opacity:1}40%{transform:scale(2.2);opacity:1;filter:drop-shadow(0 0 30px #fff) drop-shadow(0 0 50px #ffd978)}100%{transform:scale(3);opacity:0}}
+
+@media (prefers-reduced-motion:reduce){button.tap,.has-dot::after,.day.cur,.gs-in{animation:none}}
