@@ -1,4 +1,5 @@
 """API профиля: GET /api/me, POST /api/register, POST /api/profile."""
+import logging
 import re
 from datetime import datetime, timezone
 
@@ -7,9 +8,11 @@ from pydantic import BaseModel
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+import referral
 from auth import get_current_user
 from db import get_users
 
+log = logging.getLogger("nomer-club.profile")
 router = APIRouter(prefix="/api", tags=["profile"])
 
 # Пресеты аватарок. Те же id должны быть в static/app.js (там нарисованы SVG)
@@ -60,11 +63,13 @@ def check_avatar(avatar: str) -> str:
     return avatar
 
 
-def public_profile(doc: dict) -> dict:
-    """Что отдаём клиенту (без _id и служебных полей)."""
+def public_profile(doc: dict, flags: dict | None = None) -> dict:
+    """Что отдаём клиенту (без _id и служебных полей).
+    flags — индикаторы «Бонусов» из indicators.economy_flags (daily_streak,
+    can_claim_daily, unclaimed_tasks); без них поля не добавляются."""
     created = doc.get("created_at")
     lvl = level_info(doc["xp"])  # уровень всегда считаем из XP, чтобы он не расходился
-    return {
+    profile = {
         "telegram_id": doc["telegram_id"],
         "username": doc.get("username"),
         "nickname": doc["nickname"],
@@ -78,6 +83,20 @@ def public_profile(doc: dict) -> dict:
         "created_at": created.isoformat() if created else None,
         "referrer_id": doc.get("referrer_id"),
     }
+    if flags:
+        profile.update(flags)
+    return profile
+
+
+async def _flags(doc: dict) -> dict:
+    """Индикаторы раздела «Бонусы». Ленивый импорт: indicators -> tasks -> profile (иначе цикл).
+    Сбой не должен ломать профиль: тогда точка-индикатор просто не горит."""
+    try:
+        from routes.indicators import economy_flags
+        return await economy_flags(doc)
+    except Exception:
+        log.exception("Не удалось посчитать индикаторы профиля")
+        return {"daily_streak": 0, "can_claim_daily": False, "unclaimed_tasks": 0}
 
 
 @router.get("/me")
@@ -93,12 +112,13 @@ async def get_me(tg: dict = Depends(get_current_user)):
                 "first_name": tg.get("first_name"),
             },
         }
-    return {"needs_registration": False, "profile": public_profile(doc)}
+    return {"needs_registration": False, "profile": public_profile(doc, await _flags(doc))}
 
 
 @router.post("/register")
 async def register(body: RegisterIn, tg: dict = Depends(get_current_user)):
-    """Создаёт профиль: ник + аватарка. Стартовые значения задаются здесь."""
+    """Создаёт профиль: ник + аватарка. Стартовые значения задаются здесь.
+    Если человек пришёл по реферальной ссылке, referral.apply_on_register выдаёт награды."""
     nickname = check_nickname(body.nickname)
     avatar = check_avatar(body.avatar)
     users = get_users()
@@ -117,7 +137,7 @@ async def register(body: RegisterIn, tg: dict = Depends(get_current_user)):
         "level": 1,
         "is_vip": False,
         "created_at": datetime.now(timezone.utc),
-        "referrer_id": None,
+        # referrer_id НЕ задаём: referral.apply_on_register ставит его условием $exists: False
         "free_spins": START_FREE_SPINS,
         "free_spins_updated_at": datetime.now(timezone.utc),
         "total_spins": 0,
@@ -130,7 +150,10 @@ async def register(body: RegisterIn, tg: dict = Depends(get_current_user)):
             raise HTTPException(409, "Вы уже зарегистрированы.")
         raise HTTPException(409, "Этот ник уже занят. Попробуйте другой.")
 
-    return {"needs_registration": False, "profile": public_profile(doc)}
+    # Рефералка: награды новому (+10) и пригласившему (+20). Исключений не бросает
+    doc = await referral.apply_on_register(doc)
+
+    return {"needs_registration": False, "profile": public_profile(doc, await _flags(doc))}
 
 
 @router.post("/profile")
@@ -157,4 +180,4 @@ async def update_profile(body: ProfileIn, tg: dict = Depends(get_current_user)):
 
     if doc is None:
         raise HTTPException(404, "Профиль не найден. Сначала пройдите регистрацию.")
-    return {"profile": public_profile(doc)}
+    return {"profile": public_profile(doc, await _flags(doc))}

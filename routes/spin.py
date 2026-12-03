@@ -12,9 +12,11 @@ from pydantic import BaseModel
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+import referral
 import rarity as rr
 from auth import get_current_user
 from db import get_plates, get_users
+from routes import tasks
 from routes.profile import level_info
 
 log = logging.getLogger("nomer-club.spin")
@@ -230,6 +232,18 @@ async def spin(body: SpinIn, tg: dict = Depends(get_current_user)):
         await users.update_one({"_id": after["_id"]}, {"$max": {"level": lvl["level"]}})
     except Exception:
         log.exception("Не удалось обновить уровень")  # не критично: уровень считается из XP
+
+    # 4. Прогресс ежедневных заданий. Ошибка здесь не должна ломать прокрутку
+    try:
+        await tasks.on_spin(tg["id"], body.country, saved)
+    except Exception:
+        log.exception("Не удалось обновить прогресс ежедневных заданий")
+
+    # 5. Реферальный бонус пригласившему (друг дошёл до 20 прокруток). Ошибка не ломает прокрутку
+    try:
+        await referral.maybe_pay_activity_bonus(after)
+    except Exception:
+        log.exception("Не удалось проверить реферальный бонус")
 
     return {
         "results": [
