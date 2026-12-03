@@ -18,7 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import config
 import db
 from bot import create_bot, dp
-from routes import profile, spin
+from routes import bonus, friends, profile, spin, tasks
 
 logging.basicConfig(
     level=logging.INFO,
@@ -38,6 +38,13 @@ async def lifespan(app: FastAPI):
 
     bot = create_bot()
     app.state.bot = bot
+    # username бота нужен для реферальных ссылок; если не вышло, friends.py спросит позже
+    app.state.bot_username = None
+    try:
+        app.state.bot_username = (await bot.get_me()).username
+        log.info("Бот: @%s", app.state.bot_username)
+    except Exception:
+        log.exception("Не удалось получить username бота (повторим при запросе /api/friends)")
     try:
         await bot.set_webhook(
             url=f"{config.WEBHOOK_URL}{config.WEBHOOK_PATH}",
@@ -128,6 +135,9 @@ async def telegram_webhook(
 
 app.include_router(profile.router)
 app.include_router(spin.router)
+app.include_router(tasks.router)
+app.include_router(bonus.router)
+app.include_router(friends.router)
 
 
 @app.get("/", include_in_schema=False)

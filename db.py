@@ -1,5 +1,7 @@
-"""Подключение к MongoDB Atlas (motor) и доступ к коллекциям users и plates."""
+"""Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates,
+transactions, daily_tasks и pending_refs."""
 import logging
+from datetime import datetime, timezone
 
 from motor.motor_asyncio import (
     AsyncIOMotorClient,
@@ -38,6 +40,16 @@ async def connect() -> None:
     # Основная сортировка склада: самые редкие первыми, затем новые
     await _db.plates.create_index(
         [("owner_id", 1), ("rarity_rank", -1), ("created_at", -1), ("_id", -1)])
+
+    # Журнал операций: история пользователя, новые записи первыми
+    await _db.transactions.create_index([("user_id", 1), ("created_at", -1)])
+    # Ежедневные задания: одна запись на пользователя в день
+    await _db.daily_tasks.create_index([("user_id", 1), ("day", 1)], unique=True)
+    # Рефералка: приглашение живёт до регистрации; одна запись на человека, старые удаляются сами
+    await _db.pending_refs.create_index("telegram_id", unique=True)
+    await _db.pending_refs.create_index("created_at", expireAfterSeconds=30 * 24 * 3600)
+    # Список приглашённых пользователем (sparse: индекс только у тех, кого кто-то пригласил)
+    await _db.users.create_index("referrer_id", sparse=True)
     log.info("MongoDB подключена, индексы готовы")
 
 
@@ -53,6 +65,46 @@ def get_plates() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.plates
+
+
+def get_transactions() -> AsyncIOMotorCollection:
+    """Журнал операций (выдачи и списания лавров и XP)."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.transactions
+
+
+def get_daily_tasks() -> AsyncIOMotorCollection:
+    """Прогресс ежедневных заданий."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.daily_tasks
+
+
+def get_pending_refs() -> AsyncIOMotorCollection:
+    """Приглашения, ожидающие регистрации (telegram_id -> referrer_id)."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.pending_refs
+
+
+async def log_transaction(user_id: int, type_: str, laurels: int = 0, xp: int = 0,
+                          meta: dict | None = None) -> bool:
+    """Пишет запись в журнал. Не бросает исключений: к этому моменту награда уже выдана,
+    и сбой журнала не должен ломать ответ игроку (ошибка попадёт в лог)."""
+    try:
+        await get_transactions().insert_one({
+            "user_id": user_id,
+            "type": type_,
+            "laurels": laurels,   # может быть отрицательным (списание)
+            "xp": xp,
+            "meta": meta or {},
+            "created_at": datetime.now(timezone.utc),
+        })
+        return True
+    except Exception:
+        log.exception("Не удалось записать операцию %s для пользователя %s", type_, user_id)
+        return False
 
 
 async def close() -> None:
