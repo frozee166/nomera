@@ -1,9 +1,14 @@
-/* Вкладка «Склад»: счётчики, фильтры, поиск, подгрузка по скроллу, окно номера */
+/* Вкладка «Склад»: счётчики, фильтры, поиск, подгрузка по скроллу, окно номера, связь с рынком */
 import { $, api, esc, toast } from './api.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate } from './plate.js';
+import { LAU, busy, cancelListing, fmtNum, getMy, pkey } from './market.js';
 
 const PER_PAGE = 24;
-const S = { rarity: '', country: '', q: '', page: 0, pages: 1, items: [], counts: null, loading: false, req: 0, dirty: true, mounted: false };
+const S = {
+  rarity: '', country: '', q: '', onlyMarket: false, page: 0, pages: 1, items: [], counts: null,
+  listed: new Map(),   // "страна|номер" -> {id, price}: что сейчас выставлено на рынок
+  loading: false, req: 0, dirty: true, mounted: false,
+};
 const goSpin = () => document.dispatchEvent(new CustomEvent('nav', { detail: 'spin' }));
 const fmtDate = (iso) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -19,12 +24,18 @@ export function mountInventory() {
     S.rarity = S.rarity === b.dataset.r ? '' : b.dataset.r; renderChips(); load(true);
   };
   $('#inv-cflt').onclick = (e) => {
+    if (e.target.closest('[data-m]')) { S.onlyMarket = !S.onlyMarket; renderCountryFilter(); load(true); return; }
     const b = e.target.closest('[data-c]'); if (!b) return;
     S.country = S.country === b.dataset.c ? '' : b.dataset.c; renderCountryFilter(); load(true);
   };
   let t;
   $('#inv-q').oninput = (e) => { clearTimeout(t); const v = e.target.value; t = setTimeout(() => { S.q = v; load(true); }, 400); };
   $('#inv-body').onclick = (e) => {
+    const x = e.target.closest('[data-cancel]');
+    if (x) {   // «Снять с продажи» прямо на карточке
+      e.stopPropagation();
+      return busy(x, async () => { await cancelListing(x.dataset.cancel); load(true); });
+    }
     const c = e.target.closest('.icard'); if (c) openPlate(S.items[+c.dataset.i]);
     if (e.target.closest('[data-go]')) goSpin();
   };
@@ -40,8 +51,25 @@ function renderChips() {
     [...RARITY_ORDER].reverse().map((r) => `<button class="chip r-${r} ${S.rarity === r ? 'on' : ''}" data-r="${r}"><i class="dot"></i>${RARITY[r].name} <b>${c[r] ?? 0}</b></button>`).join('');
 }
 function renderCountryFilter() {
-  $('#inv-cflt').innerHTML = `<button data-c="" class="${S.country === '' ? 'on' : ''}">Все страны</button>` +
+  $('#inv-cflt').innerHTML = `<button data-m class="${S.onlyMarket ? 'on' : ''}">🏪 Только на рынке</button>` +
+    `<button data-c="" class="${S.country === '' ? 'on' : ''}">Все страны</button>` +
     Object.keys(COUNTRIES).map((c) => `<button data-c="${c}" class="${S.country === c ? 'on' : ''}">${flag(c)}${c}</button>`).join('');
+}
+
+// Что сейчас выставлено: берём из /api/market/my (кэш сбрасывается событием market:changed)
+async function refreshListed() {
+  try {
+    const my = await getMy();
+    S.listed = new Map(my.listings.map((l) => [pkey(l.country, l.display), { id: l.id, price: l.price }]));
+    return my;
+  } catch { return null; }   // рынок недоступен: просто без пометок
+}
+
+function cardHtml(it, k) {
+  const L = S.listed.get(pkey(it.country, it.display));
+  return `<div class="icard r-${esc(it.rarity)} ${L ? 'listed' : ''}" data-i="${k}" role="button" tabindex="0">${renderPlate(it, 'sm')}
+    <div class="im">${badge(it.rarity)}<span>${flag(it.country)}${esc(it.country)}</span></div>
+    ${L ? `<div class="onmk">На рынке · ${fmtNum(L.price)} ${LAU}</div><button class="icx" data-cancel="${esc(L.id)}">Снять с продажи</button>` : ''}</div>`;
 }
 
 async function load(reset) {
@@ -52,18 +80,30 @@ async function load(reset) {
   const id = ++S.req;   // ответы на устаревшие запросы (фильтр уже сменился) игнорируем
   S.loading = true;
   try {
-    const p = new URLSearchParams({ page: S.page + 1, per_page: PER_PAGE });
-    if (S.rarity) p.set('rarity', S.rarity);
-    if (S.country) p.set('country', S.country);
-    if (S.q.trim()) p.set('q', S.q.trim());
-    const d = await api('/api/inventory?' + p);
-    if (id !== S.req) return;
-    const from = S.items.length;
-    S.page = d.page; S.pages = d.pages; S.counts = d.counts; S.items.push(...d.items);
-    $('#inv-grid').insertAdjacentHTML('beforeend', d.items.map((it, k) =>
-      `<button class="icard r-${it.rarity}" data-i="${from + k}">${renderPlate(it, 'sm')}
-        <div class="im">${badge(it.rarity)}<span>${flag(it.country)}${it.country}</span></div></button>`).join(''));
-    renderChips(); renderEmpty();
+    if (S.onlyMarket) {   // «Только на рынке»: показываем выставленные номера (без пагинации)
+      const my = await refreshListed();
+      if (id !== S.req) return;
+      if (!my) throw new Error('Не удалось загрузить рынок. Попробуйте позже.');
+      const q = S.q.trim().toLowerCase();
+      S.items = my.listings
+        .filter((l) => (!S.rarity || l.rarity === S.rarity) && (!S.country || l.country === S.country) &&
+          (!q || String(l.display).toLowerCase().includes(q)))
+        .map((l) => ({ display: l.display, country: l.country, rarity: l.rarity, region: l.region, created_at: l.created_at, ml: true }));
+      S.page = S.pages = 1;
+      $('#inv-grid').innerHTML = S.items.map(cardHtml).join('');
+    } else {
+      const p = new URLSearchParams({ page: S.page + 1, per_page: PER_PAGE });
+      if (S.rarity) p.set('rarity', S.rarity);
+      if (S.country) p.set('country', S.country);
+      if (S.q.trim()) p.set('q', S.q.trim());
+      const [d] = await Promise.all([api('/api/inventory?' + p), S.page === 0 ? refreshListed() : null]);
+      if (id !== S.req) return;
+      const from = S.items.length;
+      S.page = d.page; S.pages = d.pages; S.counts = d.counts; S.items.push(...d.items);
+      $('#inv-grid').insertAdjacentHTML('beforeend', d.items.map((it, k) => cardHtml(it, from + k)).join(''));
+      renderChips();
+    }
+    renderEmpty();
   } catch (e) { if (id === S.req) toast(e.message); }
   finally {
     if (id === S.req) { S.loading = false; $('#inv-loader')?.setAttribute('hidden', ''); setTimeout(checkMore, 0); }
@@ -72,6 +112,7 @@ async function load(reset) {
 function renderEmpty() {
   const el = $('#inv-empty'); if (!el) return;
   if (S.items.length) { el.innerHTML = ''; return; }
+  if (S.onlyMarket) { el.innerHTML = '<div class="empty"><b>На рынке пусто</b>Здесь появятся номера, которые вы выставили на продажу</div>'; return; }
   el.innerHTML = (S.counts?.total ?? 0) === 0
     ? '<div class="empty"><b>Склад пуст</b>прокрути первый номер<button class="btn" data-go>Крутить</button></div>'
     : '<div class="empty"><b>Ничего не найдено</b>Измените фильтры или запрос</div>';
@@ -84,16 +125,29 @@ function checkMore() {   // подгружаем следующую страни
 /* ---------- Окно номера ---------- */
 function openPlate(it) {
   if (!it) return;
+  const L = S.listed.get(pkey(it.country, it.display));
   let m = $('#plate-modal');
   if (!m) {
     m = document.createElement('div'); m.id = 'plate-modal'; m.className = 'modal';
-    m.onclick = (e) => { if (e.target === m || e.target.closest('[data-x]')) m.classList.remove('show'); };
     document.body.appendChild(m);
   }
-  m.innerHTML = `<div class="mcard r-${it.rarity}"><button class="mx" data-x aria-label="Закрыть">×</button>
+  m.onclick = (e) => {
+    if (e.target === m || e.target.closest('[data-x]')) return m.classList.remove('show');
+    if (e.target.closest('[data-sell]')) {   // окно продажи открывается сразу на шаге цены
+      m.classList.remove('show');
+      document.dispatchEvent(new CustomEvent('sell', { detail: { display: it.display, country: it.country, rarity: it.rarity, region: it.region } }));
+      return;
+    }
+    const u = e.target.closest('[data-unlist]');
+    if (u) busy(u, async () => { await cancelListing(L.id); m.classList.remove('show'); load(true); });
+  };
+  m.innerHTML = `<div class="mcard r-${esc(it.rarity)}"><button class="mx" data-x aria-label="Закрыть">×</button>
     <div class="mplate">${renderPlate(it, 'lg')}</div>${badge(it.rarity, 'lg')}
     <div class="mrow">${flag(it.country)}${COUNTRIES[it.country]?.name ?? esc(it.country)}${it.region ? ` · регион ${esc(it.region)}` : ''}</div>
-    <div class="mrow dim">Получен: ${fmtDate(it.created_at)}</div>
-    <div class="mbtns"><button class="btn" disabled>Продать<small>Скоро</small></button><button class="btn" disabled>На рынок<small>Скоро</small></button></div></div>`;
+    ${L ? `<div class="mrow"><span class="onmk">На рынке · ${fmtNum(L.price)} ${LAU}</span></div>` : ''}
+    <div class="mrow dim">${it.ml ? 'Выставлен' : 'Получен'}: ${fmtDate(it.created_at)}</div>
+    <div class="mbtns">${L
+    ? '<button class="btn gold" data-unlist>Снять с продажи</button>'
+    : '<button class="btn gold" data-sell>Продать</button>'}<button class="btn" data-x>Закрыть</button></div></div>`;
   m.classList.add('show');
 }

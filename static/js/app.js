@@ -6,6 +6,9 @@ import { mountInventory, showInventory } from './inventory.js';
 import { openBonuses, closeBonuses, initBonusBadge } from './bonuses.js';
 import { openFriends } from './friends.js';
 import { initSnowflake } from './snowflake.js';
+import { mountMarket, showMarket } from './market.js';
+import { openSell } from './market-sell.js';
+import { openLookup } from './lookup.js';
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -86,7 +89,7 @@ function initSnow() {
 }
 
 /* ---------- Вкладки ---------- */
-const HOOKS = { spin: showSpin, stash: showInventory };   // вызываются при открытии вкладки
+const HOOKS = { spin: showSpin, stash: showInventory, market: showMarket };   // вызываются при открытии вкладки
 let cur = 'spin';
 function showTab(name, silent = false) {
   if (!$('#tab-' + name)) return;
@@ -132,6 +135,7 @@ function start() {
   started = true;
   mountSpin();         // сам запрашивает /api/spin/status
   mountInventory();    // список грузится при первом открытии вкладки
+  mountMarket();       // лента рынка грузится при первом открытии вкладки
   showTab('spin', true);
   initBonusBadge();    // золотая точка на «Ещё», если есть что забрать
   initSnowflake();     // золотая снежинка
@@ -177,6 +181,8 @@ document.addEventListener('pointerdown', (e) => {
   b.classList.remove('tap'); void b.offsetWidth; b.classList.add('tap');
   setTimeout(() => b.classList.remove('tap'), 260);
 }, { passive: true });
+document.addEventListener('sell', (e) => openSell(e.detail));   // окно продажи (со склада или с рынка)
+document.addEventListener('lookup', () => openLookup());       // окно поиска владельца номера
 document.addEventListener('nav', (e) => showTab(e.detail));   // переходы из модулей (например, «Крутить» на пустом складе)
 $('#shop-btn').onclick = soon;
 $('#hdr-ava').onclick = () => showTab('more');

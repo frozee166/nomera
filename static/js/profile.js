@@ -23,7 +23,7 @@ const SECTIONS = [
   ['carshop', 'Магазин авто', '🏎️'], ['chat', 'Чат', '💬'], ['vip', 'VIP', '👑'], ['friends', 'Друзья', '🤝'],
 ];
 // Работающие разделы (остальные пока серые заглушки «Скоро»)
-const LIVE = { bonuses: 'Задания и награды', friends: 'Бонусы за друзей' };
+const LIVE = { bonuses: 'Задания и награды', friends: 'Бонусы за друзей', search: 'Найти номер в игре' };
 
 export function setProfile(p) { state.profile = p; renderHeader(); renderMore(); }
 
@@ -104,6 +104,7 @@ export function initProfile() {
   $('#more-home').onclick = (e) => {
     if (e.target.closest('#btn-edit')) return openSheet('edit');
     const t = e.target.closest('.tile'); if (!t) return;
+    if (t.dataset.sec === 'search') return document.dispatchEvent(new CustomEvent('lookup'));   // окно поиска владельца
     LIVE[t.dataset.sec] ? document.dispatchEvent(new CustomEvent('screen', { detail: t.dataset.sec })) : soon();
   };
   $('#avatars').onclick = (e) => { const b = e.target.closest('button'); if (b) { picked = b.dataset.id; renderPicker(); } };
