@@ -51,7 +51,12 @@ export function showModal(id, html, full = true) {
   let m = document.getElementById(id);
   if (!m) {
     m = document.createElement('div'); m.id = id;
-    m.onclick = (e) => { if (e.target === m || e.target.closest('[data-x]')) hideModal(m); };
+    m.onclick = (e) => {
+      if (e.target === m || e.target.closest('[data-x]')) {
+        e.preventDefault();   // крестик не должен делать переход/отправку формы (иначе страница перезагружается)
+        hideModal(m);
+      }
+    };
   }
   m.className = 'modal ' + (full ? 'full' : 'top');
   m.innerHTML = html;
