@@ -2,7 +2,7 @@
    поиск игрока, выбор номера для топа, блок «Как считается рейтинг» (данные из /api/info/odds). */
 import { $, api, esc, toast, haptic, soon } from './api.js';
 import { avatarSvg } from './profile.js';
-import { renderPlate, badge } from './plate.js';
+import { renderPlate, badge, flag } from './plate.js';
 import { getMy, pkey } from './market.js';
 
 const TTL = 30000;          // клиентский кэш: старше 30 секунд — обновляем при возвращении на вкладку
@@ -35,9 +35,9 @@ const val = (v, kind) => `<b>${fmt(v)}</b><small>${KINDS[kind].unit(v)}</small>`
 const sk = (n) => Array.from({ length: n }, () => '<div class="tp-row sk"><i style="height:46px;width:100%"></i></div>').join('');
 
 /* ---------- Окна (используем существующие .modal / .mcard / .mx) ---------- */
-function openModal(html, cls = '') {
+function openModal(html, cls = '', full = false) {
   const el = document.createElement('div');
-  el.className = 'modal show top';
+  el.className = 'modal show ' + (full ? 'full' : 'top');   // full — на весь экран, как окна рынка
   el.innerHTML = `<div class="mcard ${cls}"><button class="mx" aria-label="Закрыть">×</button>${html}</div>`;
   document.body.appendChild(el);
   document.body.classList.add('modal-open');
@@ -371,7 +371,7 @@ async function openPicker() {
     <input class="search" id="pk-q" placeholder="Поиск по номеру" autocomplete="off" spellcheck="false">
     <div class="sgrid" id="pk-grid"></div><div id="pk-empty"></div>
     <button class="btn ghost" id="pk-more" hidden>Показать ещё</button>
-    <button class="btn ghost" id="pk-clear" hidden>Убрать номер из топа</button>`, 'big');
+    <button class="btn ghost" id="pk-clear" hidden>Убрать номер из топа</button>`, 'big', true);
   const grid = m.$('#pk-grid'), empty = m.$('#pk-empty'), more = m.$('#pk-more'), clr = m.$('#pk-clear');
   const P = { q: '', page: 0, pages: 1, items: [], total: null, listed: new Set(), req: 0, loading: false, busy: false };
 
@@ -384,7 +384,7 @@ async function openPicker() {
     const f = cur(), sel = f && f.country === p.country && f.display === p.display;
     return `<button class="scell r-${esc(p.rarity)} ${on ? 'off' : ''} ${sel ? 'sel' : ''}" data-k="${i}">
       <span class="pl-w">${renderPlate(p, 'sm')}</span>
-      <span class="im"><span>${badge(p.rarity)}</span>${on ? '<span class="onmk">На рынке</span>' : ''}</span></button>`;
+      <span class="im"><span>${badge(p.rarity)}</span><span>${flag(p.country)}${esc(p.country)}</span></span>${on ? '<small class="onm">На рынке</small>' : ''}</button>`;
   };
 
   async function fetchPage(reset) {
