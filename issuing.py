@@ -1,0 +1,120 @@
+"""Общая выдача номеров и мелкие помощники для транзакций.
+Используется прокрутками (spin.py), Мастерской и дальше Апгрейдером.
+
+issue_plate умеет работать в двух режимах:
+  * без session — как раньше в прокрутках: insert, при DuplicateKeyError повтор;
+  * с session (внутри транзакции) — сначала проверяем, свободен ли ключ, потому что
+    DuplicateKeyError внутри транзакции прерывает её целиком. Если гонка всё же случилась,
+    ошибка уходит наверх, и вызывающий код повторяет всю транзакцию."""
+import random
+from datetime import datetime, timezone
+
+from pymongo.errors import DuplicateKeyError
+from pymongo.read_concern import ReadConcern
+from pymongo.write_concern import WriteConcern
+
+import game_config as gc
+import rarity as rr
+from db import get_client, get_plates
+
+_rng = random.SystemRandom()
+
+
+# ---------- Транзакции ----------
+async def run_tx(callback):
+    """Выполняет callback(session) в транзакции (повторяет при временных конфликтах).
+    Колбэк может быть выполнен повторно, поэтому внутри только операции с БД."""
+    async with await get_client().start_session() as session:
+        return await session.with_transaction(
+            callback,
+            read_concern=ReadConcern("snapshot"),
+            write_concern=WriteConcern("majority"),
+        )
+
+
+# ---------- Публичный id номера ----------
+def public_plate_id(doc: dict) -> str:
+    """Стабильный публичный id для клиента: «страна:ключ». Внутренний _id не раскрываем."""
+    return f"{doc['country']}:{doc['key']}"
+
+
+def parse_public_plate_id(value) -> tuple[str, str]:
+    """«RU:A777AA77» -> ("RU", "A777AA77"). Неверный формат -> ValueError."""
+    if not isinstance(value, str) or ":" not in value:
+        raise ValueError("Некорректный номер.")
+    country, _, key = value.partition(":")
+    country = country.strip().upper()
+    key = rr.normalize_text(key)
+    if country not in rr.COUNTRIES or not key:
+        raise ValueError("Некорректный номер.")
+    return country, key
+
+
+def public_plate(doc: dict) -> dict:
+    """Номер для клиента (без _id и owner_id)."""
+    return {"id": public_plate_id(doc), "display": doc["display"], "country": doc["country"],
+            "rarity": doc["rarity"], "region": doc.get("region")}
+
+
+# ---------- Генерация с заданным регионом ----------
+def region_supports(country: str, rarity: str, region: str) -> bool:
+    """Можно ли получить номер этой редкости с этим регионом (по шаблонам rarity.py)."""
+    cls = rr._region_class(country, region)
+    return any(t[2] == cls for t in rr._templates(country, rarity))
+
+
+def generate_plate(country: str, rarity: str, region: str | None = None) -> dict:
+    """Как rr.generate, но с фиксированным регионом (region=None — регион случайный).
+    Возвращает {"text", "key", "region", "display"}. Нельзя -> ValueError."""
+    if region is None:
+        return rr.generate(country, rarity)
+    cls = rr._region_class(country, region)
+    templates = [t for t in rr._templates(country, rarity) if t[2] == cls]
+    if not templates:
+        raise ValueError("Для этого региона нельзя получить номер такой редкости.")
+    pools = rr._DIGIT_POOLS[rr.COUNTRIES[country]["digits"]]
+    for _ in range(100):
+        dcls, lcls, _rcls = _rng.choice(templates)
+        digits = _rng.choice(pools[dcls])
+        letters = rr._gen_letters(country, lcls)
+        display, text = rr._format(country, letters, digits, region)
+        if rr.classify(country, display) == rarity:  # страховка от ошибки в шаблоне
+            return {"text": text, "key": rr.normalize_key(country, text),
+                    "region": region, "display": display}
+    raise RuntimeError(f"Не удалось сгенерировать номер {country}/{rarity}/{region}")
+
+
+# ---------- Выдача ----------
+async def issue_plate(country: str, rarity: str, owner_id: int, source: str = "spin",
+                      region: str | None = None, session=None) -> dict:
+    """Генерирует и сохраняет один номер. При коллизии: до SAME_RARITY_RETRIES попыток
+    той же редкости, потом редкость понижается на ступень. Если регион задан и для сниженной
+    редкости он не подходит, дальше регион выбирается случайно.
+    Возвращает сохранённый документ (с _id). Реальная редкость может быть ниже запрошенной."""
+    plates = get_plates()
+    current, cur_region = rarity, region
+    while True:
+        for _ in range(gc.SAME_RARITY_RETRIES):
+            g = generate_plate(country, current, cur_region)
+            if session is not None and await plates.find_one(
+                    {"country": country, "key": g["key"]}, {"_id": 1}, session=session):
+                continue  # ключ уже занят, пробуем другой
+            doc = {
+                "country": country, "key": g["key"], "display": g["display"], "region": g["region"],
+                "rarity": current, "rarity_rank": rr.RARITY_RANK[current],
+                "owner_id": owner_id, "created_at": datetime.now(timezone.utc), "source": source,
+                "listed": False,
+            }
+            try:
+                await plates.insert_one(doc, session=session)  # добавит в doc поле _id
+                return doc
+            except DuplicateKeyError:
+                if session is not None:
+                    raise  # внутри транзакции повторять нельзя: пусть повторит вызывающий
+                continue
+        lower = rr.downgrade(current)
+        if lower is None:
+            raise RuntimeError(f"Не удалось выдать номер {country}/{rarity}")
+        current = lower
+        if cur_region is not None and not region_supports(country, lower, cur_region):
+            cur_region = None
