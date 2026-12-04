@@ -1,0 +1,68 @@
+/* Апгрейдер (5Б.3). Подключается после style.css и workshop.css (используются его wk-* классы) */
+.up.up-busy{pointer-events:none}
+.up .chips{margin-bottom:12px}
+
+/* Мини-карточки ставки: нажатие убирает номер */
+.up-mini{position:relative;width:100%}
+.up-x{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;z-index:1;
+  background:var(--bg);border:1px solid var(--border);color:var(--text-dim);font-size:15px;line-height:1}
+
+/* Кольцо шанса */
+.up-chance{margin:12px 0;padding:18px 14px;text-align:center}
+.up-ring{position:relative;width:190px;height:190px;margin:0 auto 12px;--rc:var(--gold);--rc-rgb:232,192,122}
+.up-ring svg,.up-wheel svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.up-trk{fill:none;stroke:var(--bg-2);stroke-width:14}
+.up-arc{fill:none;stroke:var(--rc,var(--gold));stroke-width:14;stroke-linecap:round;stroke-dasharray:100 100;stroke-dashoffset:100;
+  filter:drop-shadow(0 0 6px rgba(var(--rc-rgb,232,192,122),.55));transition:stroke-dashoffset .6s cubic-bezier(.2,.8,.2,1),opacity .3s}
+.up-ring.wait .up-arc{opacity:.45}
+.up-ring.hot{animation:upglow 1.6s ease-in-out infinite}
+@keyframes upglow{50%{filter:drop-shadow(0 0 14px rgba(var(--rc-rgb),.7))}}
+.up-rc{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.up-rc b{font-size:38px;font-weight:800;color:var(--gold);line-height:1}
+.up-rc small{font-size:12px;font-weight:700;color:var(--text-dim);margin-top:4px}
+.up-ring.wait .up-rc b{opacity:.55}
+.up-line{font-size:15px;font-weight:800}
+.up-line b{color:var(--gold)}
+.up-line.dim{font-size:13.5px;font-weight:700;margin-top:4px;color:var(--text-dim)}
+.up-line.dim b{color:var(--text)}
+.up-reason{margin-top:8px;font-size:13px;font-weight:700;color:#ff9d94;min-height:18px}
+.up-link{margin-left:6px;color:var(--gold);text-decoration:underline;font-weight:800;font-size:13px}
+
+/* Кнопка запуска */
+.up-go.pulse{animation:uppulse 1.5s ease-in-out infinite}
+@keyframes uppulse{50%{box-shadow:0 0 22px rgba(232,192,122,.75);transform:scale(1.015)}}
+
+/* Окно выбора номеров */
+.up-pk .mt{padding-right:44px}
+.up-pk .cflt{margin:4px -16px 0;padding:0 16px 6px}
+.up-pk-h{margin:-4px 0 10px}
+.up-pk .wk-acts{margin-top:8px}
+.up-pk-bar{position:sticky;bottom:0;z-index:3;margin:14px -16px calc(var(--bot) * -1);padding:12px 16px calc(var(--bot) + 4px);
+  background:linear-gradient(transparent,var(--bg) 35%)}
+.up-pk-bar .btn{margin:0}
+
+/* Окно результата */
+.up-res{max-height:calc(100dvh - 32px);overflow-y:auto;display:flex;flex-direction:column;gap:14px;text-align:center}
+.up-res.fail{--rc:#b4574e;--rc-rgb:180,87,78}
+.up-res .mt{margin:0}
+.up-res .reel{margin:0}
+.up-t{font-size:22px;font-weight:800;color:var(--gold)}
+.up-t.fail{color:var(--text)}
+.up-bd{margin-top:-4px}
+
+/* Колесо */
+.up-wheel{position:relative;width:150px;height:150px;margin:0 auto;--rc:var(--gold);--rc-rgb:232,192,122}
+.up-wheel.ok .up-arc{filter:drop-shadow(0 0 12px rgba(var(--rc-rgb),.9))}
+.up-wheel.fail .up-arc{opacity:.55}
+.up-orbit{position:absolute;inset:-8px;border-radius:50%;border:2px dashed var(--gold-dark);opacity:0}
+.up-wheel.spin .up-orbit{opacity:.9;animation:upspin 1s linear infinite}
+@keyframes upspin{to{transform:rotate(360deg)}}
+.up-wheel.spin .up-arc{opacity:.5}
+.up-wheel .up-rc b{font-size:30px}
+.up-needle{position:absolute;inset:0;transform:rotate(0deg);pointer-events:none}
+.up-needle i{position:absolute;left:50%;top:-6px;width:0;height:0;margin-left:-8px;border-left:8px solid transparent;border-right:8px solid transparent;
+  border-top:16px solid #fff;filter:drop-shadow(0 0 5px rgba(255,255,255,.8))}
+.up-wheel:not(.stop) .up-needle{opacity:0}
+.up-wheel.fail .up-needle i{border-top-color:#ff9d94}
+
+@media (prefers-reduced-motion:reduce){.up-ring.hot,.up-go.pulse,.up-wheel.spin .up-orbit{animation:none}.up-arc{transition:none}}
