@@ -24,7 +24,6 @@ function initTelegram() {
   if (!tg || !tg.initData) throw new Error('Откройте приложение через Telegram-бота.');
   tg.ready();
   tg.expand();
-  try { tg.disableVerticalSwipes?.(); } catch { /* клиент без Bot API 7.7 */ }   // свайп вниз не сворачивает/перезапускает приложение
   try { tg.setHeaderColor?.('#121212'); tg.setBackgroundColor?.('#121212'); } catch { /* старый клиент */ }
   applyInsets();
   tg.onEvent?.('safeAreaChanged', applyInsets);

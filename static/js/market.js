@@ -47,16 +47,15 @@ export function emitChanged() {
 
 /* ---------- Окна ---------- */
 // full = true: окно на весь экран (продажа, поиск, история); false: компактное окно по центру (подтверждение покупки)
+const MODALS = new Map();
 export function showModal(id, html, full = true) {
-  let m = document.getElementById(id);
+  // Окна хранятся в своём реестре с префиксом в id: раньше getElementById('mk-sell') находил КНОПКУ «+ Продать номер»
+  // на вкладке рынка (тот же id), превращал её в окно, и любой тап внутри окна (в т.ч. ×) заново открывал продажу.
+  let m = MODALS.get(id);
   if (!m) {
-    m = document.createElement('div'); m.id = id;
-    m.onclick = (e) => {
-      if (e.target === m || e.target.closest('[data-x]')) {
-        e.preventDefault();   // крестик не должен делать переход/отправку формы (иначе страница перезагружается)
-        hideModal(m);
-      }
-    };
+    m = document.createElement('div'); m.id = 'modal-' + id;
+    m.onclick = (e) => { if (e.target === m || e.target.closest('[data-x]')) hideModal(m); };
+    MODALS.set(id, m);
   }
   m.className = 'modal ' + (full ? 'full' : 'top');
   m.innerHTML = html;
