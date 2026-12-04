@@ -1,0 +1,52 @@
+/* Типы и шансы (5Б.4). Подключается после style.css и workshop.css (используются wk-* и brow/bal-rows) */
+.od .cflt{margin-bottom:12px}
+
+/* Таблица редкостей */
+.od-list{display:grid;gap:8px}
+.od-row{padding:12px 14px;border-radius:18px;background:linear-gradient(160deg,var(--card-2),var(--card));border:1px solid var(--border);border-left:3px solid var(--rc)}
+.od-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.od-pct{font-size:22px;font-weight:800;color:var(--gold)}
+.od-bar{height:5px;margin:10px 0;border-radius:3px;background:var(--bg-2);overflow:hidden}
+.od-bar i{display:block;min-width:3px;height:100%;border-radius:3px;background:var(--rc);box-shadow:0 0 8px rgba(var(--rc-rgb),.7)}
+.od-bot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.od-meta{text-align:right;font-size:11.5px;font-weight:700;color:var(--text-dim);line-height:1.5;flex:none}
+.od-meta b{color:var(--text)}
+.od-none{font-size:12px}
+
+/* Страна */
+.od-c,.od-blk{padding:14px}
+.od-cn{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:800}
+.od-k{margin:14px 0 6px;font-size:13px;font-weight:700;color:var(--text-dim)}
+.od-k.first{margin-top:0}
+.od-mask{padding:12px;border-radius:14px;background:var(--bg-2);border:1px solid var(--gold-dark);text-align:center;
+  font-family:'Roboto Mono',monospace;font-size:20px;font-weight:700;letter-spacing:.08em;color:var(--gold);overflow-x:auto}
+.od-mask.sm{font-family:'Manrope',sans-serif;font-size:15px;letter-spacing:0}
+.od-ab{display:flex;flex-wrap:wrap;gap:6px}
+.od-ab i{font-style:normal;min-width:30px;padding:5px 7px;border-radius:9px;text-align:center;background:var(--bg-2);border:1px solid var(--border);font-weight:800;font-size:14px}
+.od-ab.sm i{min-width:0;padding:3px 7px;font-size:12.5px}
+.od-txt{font-size:13.5px;line-height:1.5;font-weight:600;color:var(--text-dim);margin-top:6px}
+.od-txt b{color:var(--gold)}
+.od-det{margin-top:10px}
+.od-det summary{cursor:pointer;font-size:13px;font-weight:800;color:var(--gold);margin-bottom:8px}
+.od-det summary b{color:var(--text)}
+.od-c .sgrid{margin-top:2px}
+
+/* Правила */
+.od-rule{margin-bottom:8px;padding:14px;border-left:3px solid var(--rc)}
+.od-rule ul{margin:8px 0 0 18px;font-size:13.5px;line-height:1.5;font-weight:600;color:var(--text-dim)}
+.od-note{margin:10px 2px 0;font-size:12.5px;line-height:1.45;font-weight:600;color:var(--text-dim)}
+
+/* Мастерская и апгрейдер */
+.od-rc{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)}
+.od-rc:first-child{padding-top:0}
+.od-rs{display:flex;align-items:center;gap:6px;font-weight:800}
+.od-ar{color:var(--text-dim);font-weight:800}
+.od-ch{margin-left:auto;font-weight:800;color:var(--gold)}
+.od-pts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.od-pr{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:12px;background:var(--bg-2);border:1px solid var(--border);border-bottom:2px solid var(--rc)}
+.od-pr b{color:var(--gold)}
+
+/* Рынок */
+.od-bal{margin-top:0}
+
+.od-disc{margin:22px 8px 4px;text-align:center;font-size:11px;line-height:1.4;color:var(--text-dim);opacity:.8}
