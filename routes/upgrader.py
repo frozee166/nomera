@@ -1,4 +1,5 @@
-"""Апгрейдер: GET /api/upgrader/config, POST /api/upgrader/preview, POST /api/upgrader/run.
+"""Апгрейдер: GET /api/upgrader/config, GET /api/upgrader/candidates,
+POST /api/upgrader/preview, POST /api/upgrader/run.
 
 Игрок ставит свои номера более низкой редкости и пытается получить номер целевой редкости.
 Шанс = clamp(сумма_очков / (очки_цели * UPGRADE_CHANCE_DIVISOR), мин, макс). Он ВСЕГДА
@@ -13,7 +14,9 @@ MongoDB-транзакции. Случайное число бросается �
 считается уже внутри транзакции по реально прочитанным номерам.
 Улучшение не засчитывается как прокрутка в заданиях (tasks.on_spin не вызывается)."""
 import logging
+import math
 import random
+import re
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
@@ -42,6 +45,7 @@ ERR_UNAVAILABLE = ("Часть выбранных номеров недосту�
 # ---------- Защита от частых запросов (в памяти процесса) ----------
 _run_hits: dict[int, deque] = {}
 _preview_hits: dict[int, deque] = {}
+_candidates_hits: dict[int, deque] = {}
 
 
 def _rate_limit(hits: dict[int, deque], limit: int, user_id: int) -> None:
@@ -162,6 +166,57 @@ async def upgrader_config(tg: dict = Depends(get_current_user)):
         "runs_per_hour": gc.UPGRADE_RUNS_PER_HOUR,
         "countries": [{"code": code, "name": c["name"], "regions": list(c["regions"])}
                       for code, c in rr.COUNTRIES.items()],
+    }
+
+
+@router.get("/upgrader/candidates")
+async def upgrader_candidates(
+    target: str,
+    rarity: str | None = None,
+    country: str | None = None,
+    q: str | None = None,
+    page: int = 1,
+    per_page: int = gc.CANDIDATES_PER_PAGE_DEFAULT,
+    tg: dict = Depends(get_current_user),
+):
+    """Мои номера, которые можно поставить на эту цель: редкость строго ниже целевой, не выставлены
+    на рынок. В отличие от /api/workshop/candidates не зависит от рецептов крафта. Без параметра
+    rarity отдаёт все подходящие редкости сразу. Те же условия, что в _load_bet: сервер всё равно
+    перепроверяет ставку при preview и run."""
+    uid = tg["id"]
+    _rate_limit(_candidates_hits, gc.UPGRADER_PREVIEW_RATE_LIMIT_PER_SECOND, uid)
+    target = _check_target(target)
+    allowed = _lower_rarities(target)
+    if rarity:
+        if rarity not in allowed:
+            raise HTTPException(400, "Эта редкость не подходит для выбранной цели.")
+        rarities = [rarity]
+    else:
+        rarities = allowed
+    page = max(1, page)
+    per_page = min(gc.CANDIDATES_PER_PAGE_MAX, max(1, per_page))
+
+    flt: dict = {"owner_id": uid, "listed": {"$ne": True}, "rarity": {"$in": rarities}}
+    if country:
+        if country not in rr.COUNTRIES:
+            raise HTTPException(400, "Неизвестная страна.")
+        flt["country"] = country
+    if q:
+        norm = rr.normalize_text(q[:32])  # кириллица/латиница в поиске равнозначны
+        if norm:
+            flt["key"] = {"$regex": re.escape(norm)}
+
+    plates = get_plates()
+    total = await plates.count_documents(flt)
+    docs = await (plates.find(flt, {"display": 1, "country": 1, "key": 1, "rarity": 1,
+                                    "region": 1, "created_at": 1})
+                  .sort([("created_at", -1), ("_id", -1)])
+                  .skip((page - 1) * per_page).limit(per_page).to_list(per_page))
+    return {
+        "items": [{**iss.public_plate(d), "created_at": d["created_at"].isoformat()} for d in docs],
+        "page": page, "per_page": per_page, "total": total,
+        "pages": max(1, math.ceil(total / per_page)),
+        "target": target, "allowed_rarities": allowed,
     }
 
 
