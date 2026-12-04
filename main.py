@@ -19,6 +19,8 @@ import config
 import db
 from bot import create_bot, dp
 from routes import bonus, friends, info, market, profile, spin, tasks, top, upgrader, workshop
+
+logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
@@ -137,9 +139,6 @@ app.include_router(tasks.router)
 app.include_router(bonus.router)
 app.include_router(friends.router)
 app.include_router(market.router)
-app.include_router(workshop.router)
-app.include_router(upgrader.router)
-app.include_router(top.router)
 app.include_router(workshop.router)
 app.include_router(upgrader.router)
 app.include_router(info.router)
