@@ -70,6 +70,14 @@ async def connect() -> None:
     # Избранное хранится по номеру (страна + key), поэтому переживает перевыставление
     await _db.favorites.create_index(
         [("user_id", 1), ("country", 1), ("key", 1)], unique=True)
+    # --- Топ ---
+    # Рейтинги игроков: значение по убыванию, при равенстве раньше зарегистрировавшийся выше
+    await _db.users.create_index([("score", -1), ("created_at", 1), ("_id", 1)])
+    await _db.users.create_index([("laurels", -1), ("created_at", 1), ("_id", 1)])
+    await _db.users.create_index([("total_spins", -1), ("created_at", 1), ("_id", 1)])
+    # Топ номеров: самые редкие в игре (без owner_id, в отличие от индексов склада)
+    await _db.plates.create_index([("rarity_rank", -1), ("created_at", -1), ("_id", -1)])
+
     # --- Апгрейдер ---
     # Лог запусков: разбор жалоб и подсчёт лимита запусков за час
     await _db.upgrade_log.create_index([("user_id", 1), ("created_at", -1)])

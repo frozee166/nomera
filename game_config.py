@@ -42,3 +42,15 @@ UPGRADE_RUNS_PER_HOUR = 30     # антифарм: запусков в час н
 UPGRADER_RATE_LIMIT_PER_SECOND = 3          # запросов запуска в секунду на пользователя
 UPGRADER_PREVIEW_RATE_LIMIT_PER_SECOND = 10  # запросов предпросмотра в секунду
 UPGRADER_TX_ATTEMPTS = 3       # повторов запуска при редкой гонке за ключ номера
+
+# ============================ ТОП ИГРОКОВ ============================
+# Очки коллекции (не путать с очками Апгрейдера UPGRADE_POINTS)
+SCORE_POINTS = {"common": 1, "rare": 5, "epic": 25, "legendary": 125, "mythic": 625}
+TOP_LIMIT_DEFAULT = 200
+TOP_LIMIT_MAX = 200
+TOP_CACHE_SECONDS = 60
+TOP_PLATES_LIMIT_DEFAULT = 50
+TOP_PLATES_LIMIT_MAX = 100
+TOP_SEARCH_MIN_LEN = 2
+TOP_SEARCH_LIMIT = 10
+TOP_RATE_LIMIT_PER_SECOND = 5   # запросов /me, /search, /featured в секунду на пользователя

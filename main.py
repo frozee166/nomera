@@ -18,7 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import config
 import db
 from bot import create_bot, dp
-from routes import bonus, friends, market, profile, spin, tasks, upgrader, workshop
+from routes import bonus, friends, market, profile, spin, tasks, top, upgrader, workshop
 
 logging.basicConfig(
     level=logging.INFO,
@@ -141,6 +141,7 @@ app.include_router(friends.router)
 app.include_router(market.router)
 app.include_router(workshop.router)
 app.include_router(upgrader.router)
+app.include_router(top.router)
 
 
 @app.get("/", include_in_schema=False)
