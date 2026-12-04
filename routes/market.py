@@ -48,7 +48,7 @@ from db import (
     get_users,
     make_transaction_doc,
 )
-from routes.profile import level_info
+from routes.profile import is_vip_active, level_info
 
 log = logging.getLogger("nomer-club.market")
 router = APIRouter(prefix="/api", tags=["market"])
@@ -162,7 +162,7 @@ async def list_plate(uid: int, country: str, plate_display: str, price: int) -> 
         if user is None:
             raise HTTPException(404, ERR_NO_PROFILE)
 
-        limit = mr.listing_limit(user.get("is_vip"))
+        limit = mr.listing_limit(is_vip_active(user))
         active = await listings.count_documents(
             {"seller_id": uid, "status": "active"}, session=session)
         if active >= limit:
@@ -497,7 +497,7 @@ async def market_listings(
 async def market_my(tg: dict = Depends(get_current_user)):
     """Мои активные объявления + мои последние продажи и покупки."""
     uid = tg["id"]
-    user = await _get_user(uid, {"laurels": 1, "is_vip": 1})
+    user = await _get_user(uid, {"laurels": 1, "is_vip": 1, "vip_until": 1})
     n = mr.MY_HISTORY_LIMIT
 
     active = await (get_listings().find({"seller_id": uid, "status": "active"})
@@ -516,7 +516,7 @@ async def market_my(tg: dict = Depends(get_current_user)):
     return {
         "listings": listings_out,
         "active_count": len(active),
-        "limit": mr.listing_limit(user.get("is_vip")),
+        "limit": mr.listing_limit(is_vip_active(user)),
         "sales": [{"display": s["display"], "country": s["country"], "rarity": s["rarity"],
                    "price": s["price"], "fee": s["fee"], "payout": s["price"] - s["fee"],
                    "buyer_nickname": s["buyer_nickname"], "sold_at": _iso(s["sold_at"])}

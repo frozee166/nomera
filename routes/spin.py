@@ -10,12 +10,12 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError
 
 import referral
 import rarity as rr
 from auth import get_current_user
 from db import get_listings, get_plates, get_users
+from issuing import issue_plate
 from routes import tasks
 from routes.profile import level_info
 
@@ -26,7 +26,6 @@ router = APIRouter(prefix="/api", tags=["spin"])
 FREE_SPINS_MAX = 10              # максимум бесплатного запаса
 FREE_SPIN_REGEN_SECONDS = 6 * 60  # +1 бесплатная прокрутка каждые 6 минут
 SPIN_RATE_LIMIT = 5              # не больше 5 запросов /api/spin в секунду на пользователя
-SAME_RARITY_RETRIES = 10         # попыток при коллизии номера, потом редкость понижается
 ALLOWED_COUNTS = (1, 10)
 
 
@@ -113,32 +112,6 @@ def _xp_fields(xp: int) -> dict:
     return level_info(xp)
 
 
-# ---------- Выдача номеров ----------
-async def _issue_plate(country: str, rarity: str, owner_id: int) -> dict:
-    """Генерирует и сохраняет один номер. При коллизии: до 10 попыток той же редкости,
-    потом редкость понижается на ступень."""
-    plates = get_plates()
-    current = rarity
-    while True:
-        for _ in range(SAME_RARITY_RETRIES):
-            g = rr.generate(country, current)
-            doc = {
-                "country": country, "key": g["key"], "display": g["display"], "region": g["region"],
-                "rarity": current, "rarity_rank": rr.RARITY_RANK[current],
-                "owner_id": owner_id, "created_at": datetime.now(timezone.utc), "source": "spin",
-                "listed": False,  # выставлен ли номер на рынок (у старых документов поля нет = False)
-            }
-            try:
-                await plates.insert_one(doc)  # insert_one добавит в doc поле _id
-                return doc
-            except DuplicateKeyError:
-                continue  # такой номер уже у кого-то есть
-        lower = rr.downgrade(current)
-        if lower is None:
-            raise RuntimeError(f"Не удалось выдать номер {country}/{rarity}")
-        current = lower
-
-
 async def _refund(user_id, use_free: int, use_laurels: int, count: int, plate_ids: list) -> None:
     """Компенсация: вернуть списанное, откатить XP и счётчик, удалить уже сохранённые номера."""
     try:
@@ -215,7 +188,8 @@ async def spin(body: SpinIn, tg: dict = Depends(get_current_user)):
     rarities = [rr.pick_rarity() for _ in range(count)]
     try:
         results = await asyncio.gather(
-            *(_issue_plate(body.country, r, tg["id"]) for r in rarities), return_exceptions=True)
+            *(issue_plate(body.country, r, tg["id"], source="spin") for r in rarities),
+            return_exceptions=True)
     except BaseException:
         await _refund(after["_id"], use_free, use_laurels, count, [])
         raise

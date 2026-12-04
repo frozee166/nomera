@@ -36,6 +36,17 @@ def level_info(xp: int) -> dict:
     return {"level": level, "xp_into_level": rest, "xp_for_next": 100 * level}
 
 
+def is_vip_active(doc: dict) -> bool:
+    """VIP активен, пока vip_until в будущем. Если vip_until нет (старые профили),
+    работает прежнее поле is_vip."""
+    until = doc.get("vip_until")
+    if until is None:
+        return bool(doc.get("is_vip"))
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=timezone.utc)
+    return until > datetime.now(timezone.utc)
+
+
 class RegisterIn(BaseModel):
     nickname: str
     avatar: str
@@ -79,7 +90,8 @@ def public_profile(doc: dict, flags: dict | None = None) -> dict:
         "level": lvl["level"],
         "xp_into_level": lvl["xp_into_level"],
         "xp_for_next": lvl["xp_for_next"],
-        "is_vip": doc["is_vip"],
+        "is_vip": is_vip_active(doc),
+        "vip_until": doc["vip_until"].isoformat() if doc.get("vip_until") else None,
         "created_at": created.isoformat() if created else None,
         "referrer_id": doc.get("referrer_id"),
     }
