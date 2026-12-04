@@ -38,7 +38,7 @@ from pymongo.write_concern import WriteConcern
 import market_rules as mr
 import rarity as rr
 from auth import get_current_user
-from score import safe_recalc_score
+from services.score import safe_recalc_score
 from db import (
     get_client,
     get_favorites,

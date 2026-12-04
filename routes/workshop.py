@@ -24,7 +24,7 @@ import rarity as rr
 from auth import get_current_user
 from db import get_plates, get_transactions, get_users, make_transaction_doc
 from routes.profile import level_info
-from score import safe_recalc_score
+from services.score import safe_recalc_score
 
 log = logging.getLogger("nomer-club.workshop")
 router = APIRouter(prefix="/api", tags=["workshop"])
