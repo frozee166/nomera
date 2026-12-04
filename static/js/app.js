@@ -11,6 +11,7 @@ import { openSell } from './market-sell.js';
 import { openLookup } from './lookup.js';
 import { mountTop, showTop } from './top.js';
 import { openWorkshop, closeWorkshop } from './workshop.js';
+import { openUpgrader, closeUpgrader } from './upgrader.js';
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -105,8 +106,8 @@ function showTab(name, silent = false) {
   if (!silent && changed) tg?.HapticFeedback?.selectionChanged?.();
 }
 
-/* ---------- Экраны внутри «Ещё» (Бонусы, Друзья, Мастерская) с кнопкой «Назад» ---------- */
-const SCREENS = { bonuses: { open: openBonuses, close: closeBonuses }, friends: { open: openFriends }, workshop: { open: openWorkshop, close: closeWorkshop } };
+/* ---------- Экраны внутри «Ещё» (Бонусы, Друзья, Мастерская, Апгрейдер) с кнопкой «Назад» ---------- */
+const SCREENS = { bonuses: { open: openBonuses, close: closeBonuses }, friends: { open: openFriends }, workshop: { open: openWorkshop, close: closeWorkshop }, upgrader: { open: openUpgrader, close: closeUpgrader } };
 let sub = null;
 function openScreen(name) {
   const s = SCREENS[name]; if (!s) return;
