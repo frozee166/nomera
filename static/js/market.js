@@ -46,18 +46,24 @@ export function emitChanged() {
 }
 
 /* ---------- Окна ---------- */
-export function showModal(id, html) {
+// full = true: окно на весь экран (продажа, поиск, история); false: компактное окно по центру (подтверждение покупки)
+export function showModal(id, html, full = true) {
   let m = document.getElementById(id);
   if (!m) {
-    m = document.createElement('div'); m.id = id; m.className = 'modal';
+    m = document.createElement('div'); m.id = id;
     m.onclick = (e) => { if (e.target === m || e.target.closest('[data-x]')) hideModal(m); };
   }
+  m.className = 'modal ' + (full ? 'full' : 'top');
   m.innerHTML = html;
   document.body.appendChild(m);   // последним в DOM: окно оказывается поверх других
   m.classList.add('show');
+  document.body.classList.add('modal-open');   // страница под окном не прокручивается
   return m;
 }
-export const hideModal = (m) => m.classList.remove('show');
+export function hideModal(m) {
+  m.classList.remove('show');
+  if (!document.querySelector('.modal.show')) document.body.classList.remove('modal-open');
+}
 
 /* ---------- Мои объявления (кэш на один запрос; сбрасывается событием market:changed) ---------- */
 let myP = null;
@@ -145,7 +151,7 @@ export function confirmBuy(it, { onDone, onFail } = {}) {
     <div class="bal-rows"><div class="brow">Ваш баланс<b>${LAU} ${fmtNum(bal)}</b></div>${lack <= 0
     ? `<div class="brow">После покупки останется<b>${LAU} ${fmtNum(bal - it.price)}</b></div>` : ''}</div>
     ${lack > 0 ? `<div class="lack">Не хватает ${fmtNum(lack)} лавров<a data-topup>Пополнить</a></div>` : ''}
-    <div class="mb2"><button class="btn" id="buy-ok" ${lack > 0 ? 'disabled' : ''}>Купить</button><button class="btn ghost" data-x>Отмена</button></div></div>`);
+    <div class="mb2"><button class="btn" id="buy-ok" ${lack > 0 ? 'disabled' : ''}>Купить</button><button class="btn ghost" data-x>Отмена</button></div></div>`, false);
   m.querySelector('[data-topup]')?.addEventListener('click', () => { hideModal(m); soon(); });   // магазин пока заглушка
   const ok = m.querySelector('#buy-ok');
   ok.onclick = () => busy(ok, async () => {
