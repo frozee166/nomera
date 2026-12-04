@@ -95,6 +95,7 @@
 .sr-res{margin-top:8px}
 .sr-res .hint{text-align:center;padding:14px 0}
 .pk-note{margin:0 0 10px}
-.scell{width:100%}
+.scell{width:100%;min-width:0}
+.mcard .sgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .scell.sel{border-color:var(--gold);box-shadow:0 0 12px #e8c07a40}
 .mcard.big .btn.ghost{margin-top:14px}
