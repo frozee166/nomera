@@ -20,7 +20,7 @@ const FLAGS = {
   GE: '<rect width="30" height="20" fill="#fff"/><path d="M15 0v20M0 10h30" stroke="#e8112d" stroke-width="4"/><path d="M7 3v4M5 5h4M23 3v4M21 5h4M7 13v4M5 15h4M23 13v4M21 15h4" stroke="#e8112d" stroke-width="1"/>',
 };
 export const flag = (c) => `<svg class="fl" viewBox="0 0 30 20" aria-hidden="true">${FLAGS[c] || ''}</svg>`;
-export const badge = (r, cls = '') => `<span class="badge r-${r} ${cls}">${RARITY[r]?.name || esc(r)}</span>`;
+export const badge = (r, cls = '') => `<span class="badge r-${esc(r)} ${esc(cls)}">${RARITY[r]?.name || esc(r)}</span>`;
 
 /* renderPlate(plate, size): plate = {display, country, region}, size = 'sm' | 'md' | 'lg'.
    Возвращает HTML-строку. Все размеры внутри знака в em, поэтому он масштабируется от размера шрифта. */

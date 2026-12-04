@@ -5,18 +5,17 @@ import { $, api, esc, toast, haptic } from './api.js';
 import { COUNTRIES, badge, flag } from './plate.js';
 import { burst, emitChanged, hideModal, plateHtml, regionOf, showModal } from './market.js';
 import { applySpin } from './profile.js';
+import { openPlatePicker, closePlatePicker, selectedHtml, removeSelected } from './plate-picker.js';
 
-const PER_PAGE = 24;          // страница списка номеров
 const ALL_PER_PAGE = 100;     // для автовыбора (сервер сам ограничит верхним пределом)
 const ALL_MAX_PAGES = 15;     // защита от бесконечной загрузки склада при автовыборе
 const CONFIRM_DELAY = 1500;   // «Крафтить» активна через 1,5 секунды
 const FORGE_MIN = 1900;       // анимация горна идёт не короче этого времени
 
 const W = {
-  box: null, data: null, rid: null, country: '', region: '', q: '',
+  box: null, data: null, rid: null, country: '', region: '',
   sel: new Map(),             // id номера -> номер (порядок выбора сохраняется)
-  items: [], page: 0, pages: 1, loading: false, req: 0,
-  busy: false, auto: false, obs: null, odds: null, oddsTried: false,
+  busy: false, auto: false, odds: null, oddsTried: false,
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rec = () => W.data.recipes.find((r) => r.id === W.rid);
@@ -25,11 +24,11 @@ const idOf = (it) => it.id ?? it.plate_id;
 const pct = (c) => String(+(c * 100).toFixed(2)).replace('.', ',');
 const fmtDt = (iso) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const vipActive = () => W.data?.vip_until && new Date(W.data.vip_until) > new Date();
-const CK = '<span class="wk-ck"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>';
 
 /* ---------- Вход / выход ---------- */
 export async function openWorkshop(box) {
-  Object.assign(W, { box, data: null, rid: null, country: '', region: '', q: '', sel: new Map(), items: [], page: 0, pages: 1, loading: false, req: 0, busy: false, auto: false });
+  closePlatePicker(false);
+  Object.assign(W, { box, data: null, rid: null, country: '', region: '', sel: new Map(), busy: false, auto: false });
   box.innerHTML = '<div class="loader">Загрузка…</div>';
   try {
     W.data = await api('/api/workshop/recipes');
@@ -45,11 +44,10 @@ export async function openWorkshop(box) {
   W.country = W.data.countries.some((c) => c.code === 'RU') ? 'RU' : (W.data.countries[0]?.code || '');
   buildShell();
   paintAll();
-  loadList(true);
 }
 
 export function closeWorkshop() {
-  W.obs?.disconnect(); W.obs = null; W.box = null; W.items = [];
+  closePlatePicker(false); W.box = null; W.sel = new Map();
 }
 
 /* ---------- Каркас ---------- */
@@ -62,16 +60,15 @@ function buildShell() {
     <div class="wk-recipes" id="wk-rcs"></div>
     <div class="card wk-info" id="wk-info"></div>
     <div class="card wk-dest" id="wk-dest"></div>
-    <h2 class="wk-h2">Найти свои номера для сжигания</h2>
-    <input class="search" id="wk-q" placeholder="Комбинация или регион" autocomplete="off" spellcheck="false">
+    <h2 class="wk-h2">Номера для сжигания</h2>
+    <button class="btn" id="wk-pick">Выбрать номера</button>
     <div class="wk-acts">
-      <button class="btn" id="wk-auto"></button>
+      <button class="btn ghost" id="wk-auto"></button>
       <button class="btn ghost" id="wk-clear">Снять весь выбор</button>
     </div>
     <div class="wk-count" id="wk-count"></div>
     <div class="sgrid" id="wk-grid"></div>
     <div id="wk-empty"></div>
-    <div id="wk-more"></div>
     <div class="wk-cta"><button class="btn" id="wk-check" disabled></button></div>
   </div>`;
   const root = $('#wk');
@@ -79,7 +76,7 @@ function buildShell() {
   $('#wk-rcs').onclick = (e) => {
     const b = e.target.closest('[data-r]'); if (!b || W.busy || b.dataset.r === W.rid) return;
     haptic.sel(); W.rid = b.dataset.r; W.sel.clear();
-    paintRecipes(); paintInfo(); paintDest(); paintCount(); loadList(true);
+    paintRecipes(); paintInfo(); paintDest(); paintSel(); paintCount();
   };
   $('#wk-dest').onclick = (e) => {
     if (W.busy) return;
@@ -91,27 +88,18 @@ function buildShell() {
     if (e.target.id !== 'wk-reg') return;
     W.region = e.target.value.trim(); paintRnd();
   };
-  let t;
-  $('#wk-q').oninput = (e) => { clearTimeout(t); const v = e.target.value; t = setTimeout(() => { W.q = v; loadList(true); }, 400); };
+  $('#wk-pick').onclick = pickPlates;
   $('#wk-auto').onclick = autoPick;
-  $('#wk-clear').onclick = () => { if (W.busy) return; W.sel.clear(); syncCells(); paintCount(); haptic.tap(); };
+  $('#wk-clear').onclick = () => { if (W.busy || !W.sel.size) return; W.sel.clear(); paintSel(); paintCount(); haptic.tap(); };
   $('#wk-check').onclick = () => { if (!W.busy && W.sel.size === need()) openConfirm(); };
-  $('#wk-grid').onclick = (e) => {
-    const b = e.target.closest('.wk-cell'); if (!b || W.busy) return;
-    const it = W.items[+b.dataset.i]; if (!it) return;
-    const id = idOf(it);
-    if (id == null) return toast('Не удалось определить номер. Обновите экран.');
-    if (W.sel.has(id)) { W.sel.delete(id); b.classList.remove('sel'); }
-    else {
-      if (W.sel.size >= need()) { haptic.err(); return toast(`Уже выбрано ${need()} номеров`); }
-      W.sel.set(id, it); b.classList.add('sel');
-    }
-    haptic.sel(); paintCount();
+  $('#wk-grid').onclick = (e) => {   // нажатие на номер убирает его из выбора
+    if (W.busy) return;
+    if (removeSelected(W.sel, e.target)) { haptic.tap(); paintSel(); paintCount(); }
   };
   root.dataset.ready = '1';
 }
 
-function paintAll() { paintRecipes(); paintInfo(); paintDest(); paintCount(); }
+function paintAll() { paintRecipes(); paintInfo(); paintDest(); paintSel(); paintCount(); }
 
 /* ---------- Рецепты и описание (всё из API) ---------- */
 function paintRecipes() {
@@ -164,7 +152,8 @@ function paintCount() {
   const b = $('#wk-check');
   b.textContent = `Проверить крафт · ${n} / ${r.need}`;
   b.disabled = n !== r.need || W.busy;
-  $('#wk-auto').textContent = `Выбрать автоматически ${r.need}`;
+  $('#wk-auto').textContent = `Автовыбор ${r.need}`;
+  $('#wk-clear').disabled = !n || W.busy;
 }
 function lock(on) {
   $('#wk')?.classList.toggle('wk-busy', on);
@@ -172,50 +161,25 @@ function lock(on) {
   if (!on && W.box) { document.querySelectorAll('#wk button, #wk input').forEach((el) => { el.disabled = false; }); paintCount(); }
 }
 
-/* ---------- Список номеров нужной редкости (без выставленных на рынок: так отдаёт API) ---------- */
-const cell = (it, i) => `<button class="scell wk-cell r-${esc(it.rarity)} ${W.sel.has(idOf(it)) ? 'sel' : ''}" data-i="${i}">${CK}
-  <span class="pl-w">${plateHtml(it, 'sm')}</span>
-  <span class="im"><span>${badge(it.rarity)}</span><span>${flag(it.country)}${esc(it.country)}</span></span></button>`;
-
-function syncCells() {
-  document.querySelectorAll('#wk-grid .wk-cell').forEach((b) => {
-    const it = W.items[+b.dataset.i];
-    b.classList.toggle('sel', !!it && W.sel.has(idOf(it)));
-  });
-}
-
-async function loadList(reset) {
+/* ---------- Выбранные номера и окно выбора (общий компонент plate-picker.js) ---------- */
+function paintSel() {
   const grid = $('#wk-grid'); if (!grid) return;
-  if (reset) {
-    W.page = 0; W.pages = 1; W.items = []; grid.innerHTML = '';
-    $('#wk-empty').innerHTML = '<div class="loader">Загрузка…</div>';
-    W.obs?.disconnect();
-  } else if (W.loading || W.page >= W.pages) return;
-  const my = ++W.req; W.loading = true;
-  try {
-    const p = new URLSearchParams({ rarity: rec().from, page: W.page + 1, per_page: PER_PAGE });
-    if (W.q.trim()) p.set('q', W.q.trim());
-    const d = await api('/api/workshop/candidates?' + p);
-    if (my !== W.req || !$('#wk-grid')) return;
-    const from = W.items.length;
-    W.page = d.page; W.pages = d.pages; W.items.push(...d.items);
-    grid.insertAdjacentHTML('beforeend', d.items.map((it, k) => cell(it, from + k)).join(''));
-    $('#wk-empty').innerHTML = W.items.length ? '' : (W.q.trim()
-      ? '<div class="empty slim"><b>Ничего не найдено</b>Измените запрос</div>'
-      : `<div class="empty slim"><b>Нет подходящих номеров</b>Здесь появятся ваши номера редкости «${esc(rec().from_name)}», не выставленные на рынок</div>`);
-    armMore();
-  } catch (e) {
-    if (my === W.req) { toast(e.message); $('#wk-empty') && ($('#wk-empty').innerHTML = `<div class="error">${esc(e.message)}</div>`); }
-  } finally { if (my === W.req) W.loading = false; }
+  grid.innerHTML = selectedHtml(W.sel);
+  $('#wk-empty').innerHTML = W.sel.size ? '' : `<div class="empty slim"><b>Номера не выбраны</b>Нажмите «Выбрать номера» или «Автовыбор». Подойдут ваши номера редкости «${esc(rec().from_name)}», не выставленные на рынок</div>`;
 }
 
-// Подгрузка при прокрутке: следим за пустым блоком под списком
-function armMore() {
-  W.obs?.disconnect();
-  const more = $('#wk-more');
-  if (!more || W.page >= W.pages) return;
-  W.obs = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) loadList(false); }, { rootMargin: '400px' });
-  W.obs.observe(more);
+async function pickPlates() {
+  if (W.busy || W.auto) return;
+  const r = rec(), rid = W.rid;
+  const res = await openPlatePicker({
+    title: 'Номера для крафта',
+    hint: `Нужно выбрать ровно ${r.need}. Здесь только ваши номера редкости «${r.from_name}», не выставленные на рынок.`,
+    rarities: [r.from], limit: r.need, min: r.need, selected: W.sel,
+    countries: W.data.countries, selectAll: true,
+    confirmText: (n, lim) => `Готово · ${n} / ${lim}`,
+  });
+  if (!res || !W.box || !$('#wk') || rid !== W.rid) return;
+  W.sel = res; paintSel(); paintCount();
 }
 
 /* ---------- Автовыбор: самые «незначительные» номера нужной редкости ----------
@@ -248,7 +212,7 @@ async function autoPick() {
     if (!W.box || rid !== W.rid) return;
     all.sort((a, b) => weight(a) - weight(b) || String(a.created_at).localeCompare(String(b.created_at)));
     W.sel = new Map(all.slice(0, nd).map((it) => [idOf(it), it]));
-    syncCells(); paintCount(); haptic.ok();
+    paintSel(); paintCount(); haptic.ok();
     toast(all.length < nd ? `Доступно только ${all.length} из ${nd} номеров` : `Выбрано автоматически: ${nd}`);
   } catch (e) { haptic.err(); toast(e.message); }
   finally { W.auto = false; if ($('#wk-auto')) $('#wk-auto').disabled = W.busy; }
@@ -307,7 +271,7 @@ async function refreshCounts() {
 async function refreshAfter() {
   W.sel.clear();
   await refreshCounts();
-  if (W.box && $('#wk')) { paintDest(); paintCount(); loadList(true); }
+  if (W.box && $('#wk')) { paintDest(); paintSel(); paintCount(); }
 }
 
 function showResult(m, res) {

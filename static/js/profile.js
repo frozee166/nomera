@@ -19,11 +19,11 @@ export const avatarSvg = (id) => `<svg viewBox="0 0 48 48">${AVATARS[id] || AVAT
 
 const SECTIONS = [
   ['bonuses', 'Бонусы', '🎁'], ['duels', 'Дуэли', '⚔️'], ['workshop', 'Мастерская', '🛠️'], ['upgrader', 'Апгрейдер', '⬆️'],
-  ['odds', 'Типы и шансы', '🎯'], ['garage', 'Мой гараж', '🚗'], ['search', 'Поиск', '🔍'], ['shop', 'Магазин', '🛒'],
+  ['odds', 'Типы и шансы', '🎯'], ['top', 'Топ', '🏆'], ['garage', 'Мой гараж', '🚗'], ['search', 'Поиск', '🔍'], ['shop', 'Магазин', '🛒'],
   ['carshop', 'Магазин авто', '🏎️'], ['chat', 'Чат', '💬'], ['vip', 'VIP', '👑'], ['friends', 'Друзья', '🤝'],
 ];
 // Работающие разделы (остальные пока серые заглушки «Скоро»)
-const LIVE = { bonuses: 'Задания и награды', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости' };
+const LIVE = { bonuses: 'Задания и награды', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры' };
 
 export function setProfile(p) { state.profile = p; renderHeader(); renderMore(); }
 
@@ -99,7 +99,7 @@ async function saveSheet() {
 }
 
 export function initProfile() {
-  // Вкладка «Ещё»: главный экран + контейнер для вложенных экранов (Бонусы, Друзья)
+  // Вкладка «Ещё»: главный экран + контейнер для вложенных экранов (Бонусы, Друзья, Мастерская, Апгрейдер, Типы и шансы)
   $('#tab-more').innerHTML = '<div id="more-home"></div><div id="more-sub" hidden></div>';
   $('#more-home').onclick = (e) => {
     if (e.target.closest('#btn-edit')) return openSheet('edit');

@@ -7,8 +7,8 @@ import { $, api, esc, toast, haptic } from './api.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate } from './plate.js';
 import { burst, emitChanged, hideModal, showModal } from './market.js';
 import { setProfile } from './profile.js';
+import { openPlatePicker, closePlatePicker, selectedHtml, removeSelected } from './plate-picker.js';
 
-const PER_PAGE = 24;        // страница списка в окне выбора
 const PV_DELAY = 300;       // задержка перед запросом шанса после изменения ставки
 const CONFIRM_DELAY = 1500; // кнопка подтверждения активна через 1,5 секунды
 const SPIN_MIN = 1600;      // колесо крутится не короче этого времени
@@ -20,10 +20,6 @@ const U = {
   busy: false,
   pv: { state: 'empty' },   // empty | wait | ok | err
   pvT: 0, pvReq: 0,
-};
-const P = {                 // окно выбора номеров
-  el: null, sel: null, rar: '', country: '', q: '', items: [], queue: [],
-  page: 0, pages: 1, loading: false, req: 0, obs: null,
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,7 +58,7 @@ export async function openUpgrader(box) {
 
 export function closeUpgrader() {
   clearTimeout(U.pvT); U.pvReq++;
-  closePicker(false);
+  closePlatePicker(false);
   U.box = null; U.bet = new Map();
 }
 
@@ -109,10 +105,8 @@ function buildShell() {
     U.region = e.target.value.trim(); paintRnd();
   };
   $('#up-bet').onclick = (e) => {   // нажатие на номер в ставке убирает его
-    const b = e.target.closest('.up-mini'); if (!b || U.busy) return;
-    const k = [...U.bet.keys()].find((x) => String(x) === b.dataset.id);
-    if (k === undefined) return;
-    U.bet.delete(k); haptic.tap(); betChanged();
+    if (U.busy) return;
+    if (removeSelected(U.bet, e.target)) { haptic.tap(); betChanged(); }
   };
   $('#up-add').onclick = openPicker;
   $('#up-clear').onclick = () => { if (U.busy || !U.bet.size) return; U.bet.clear(); haptic.tap(); betChanged(); };
@@ -163,11 +157,7 @@ function paintBet() {
   const cnt = $('#up-count');
   cnt.classList.toggle('full', n >= maxN());
   cnt.innerHTML = `Номеров: <b>${n} / ${maxN()}</b> · минимум ${minN()}`;
-  $('#up-bet').innerHTML = [...U.bet.values()].map((it) =>
-    `<button class="scell up-mini r-${esc(it.rarity)}" data-id="${esc(idOf(it))}" aria-label="Убрать номер ${esc(it.display)}">
-      <span class="up-x" aria-hidden="true">×</span>
-      <span class="pl-w">${renderPlate(it, 'sm')}</span>
-      <span class="im"><span>${badge(it.rarity)}</span><span>${flag(it.country)}${esc(it.country)}</span></span></button>`).join('');
+  $('#up-bet').innerHTML = selectedHtml(U.bet);
   const lows = (tg()?.allowed_rarities || []).slice().sort((a, b) => RARITY_ORDER.indexOf(a) - RARITY_ORDER.indexOf(b)).map(rname).join(', ');
   $('#up-bempty').innerHTML = n ? '' : `<div class="empty slim"><b>Ставка пуста</b>Подойдут ваши номера редкости: ${esc(lows)}. Нажмите на номер в ставке, чтобы убрать его</div>`;
   $('#up-clear').disabled = !n || U.busy;
@@ -247,158 +237,20 @@ function paintInfo() {
     <p><b>Награда.</b> При успехе вы получите один номер целевой редкости выбранной страны и региона.${c.runs_per_hour ? ` Лимит: ${c.runs_per_hour} запусков в час.` : ''}</p>`;
 }
 
-/* ---------- Окно выбора номеров ---------- */
-const CK = '<span class="wk-ck"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>';
-const pkAllowed = () => RARITY_ORDER.filter((r) => tg().allowed_rarities.includes(r));
-const pkCell = (it, i) => `<button class="scell wk-cell r-${esc(it.rarity)} ${P.sel.has(idOf(it)) ? 'sel' : ''}" data-i="${i}">${CK}
-  <span class="pl-w">${renderPlate(it, 'sm')}</span>
-  <span class="im"><span>${badge(it.rarity)}</span><span>${flag(it.country)}${esc(it.country)}</span></span></button>`;
-
-function openPicker() {
-  if (U.busy || !alive() || P.el) return;
-  Object.assign(P, { sel: new Map(U.bet), rar: '', country: '', q: '', items: [], queue: [], page: 0, pages: 1, loading: false });
-  const el = document.createElement('div');
-  el.className = 'modal full show'; el.id = 'up-picker';
-  el.innerHTML = `<div class="mcard big up-pk">
-    <button class="mx" data-x aria-label="Закрыть без изменений">×</button>
-    <div class="mt">Номера для ставки</div>
-    <p class="hint up-pk-h">Цель: ${esc(rname(U.target))}. Здесь только ваши номера ниже этой редкости, не выставленные на рынок.</p>
-    <div class="chips" id="up-pk-r"></div>
-    <div class="cflt" id="up-pk-c"></div>
-    <input class="search" id="up-pk-q" placeholder="Комбинация или регион" autocomplete="off" spellcheck="false">
-    <div class="wk-acts"><button class="btn" id="up-pk-all">Выбрать все видимые</button><button class="btn ghost" id="up-pk-none">Снять весь выбор</button></div>
-    <div class="wk-count" id="up-pk-count"></div>
-    <div class="sgrid" id="up-pk-grid"></div>
-    <div id="up-pk-empty"></div>
-    <div id="up-pk-more"></div>
-    <div class="up-pk-bar"><button class="btn" id="up-pk-done">Готово</button></div>
-  </div>`;
-  document.body.appendChild(el);
-  document.body.classList.add('modal-open');
-  P.el = el;
-
-  el.onclick = (e) => { if (e.target.closest('[data-x]')) closePicker(false); };
-  $('#up-pk-r', el).onclick = (e) => {
-    const b = e.target.closest('[data-r]'); if (!b) return;
-    P.rar = b.dataset.r; pkFilters(); pkLoad(true);
-  };
-  $('#up-pk-c', el).onclick = (e) => {
-    const b = e.target.closest('[data-c]'); if (!b) return;
-    P.country = P.country === b.dataset.c ? '' : b.dataset.c; pkFilters(); pkLoad(true);
-  };
-  let t;
-  $('#up-pk-q', el).oninput = (e) => { clearTimeout(t); const v = e.target.value; t = setTimeout(() => { P.q = v; pkLoad(true); }, 400); };
-  $('#up-pk-all', el).onclick = pkAll;
-  $('#up-pk-none', el).onclick = () => { P.sel.clear(); pkSync(); pkCount(); haptic.tap(); };
-  $('#up-pk-done', el).onclick = () => closePicker(true);
-  $('#up-pk-grid', el).onclick = (e) => {
-    const b = e.target.closest('.wk-cell'); if (!b) return;
-    const it = P.items[+b.dataset.i]; if (!it) return;
-    const id = idOf(it);
-    if (id == null) return toast('Не удалось определить номер. Обновите окно.');
-    if (P.sel.has(id)) { P.sel.delete(id); b.classList.remove('sel'); }
-    else {
-      if (P.sel.size >= maxN()) { haptic.err(); return toast(`В ставке не больше ${maxN()} номеров`); }
-      P.sel.set(id, it); b.classList.add('sel');
-    }
-    haptic.sel(); pkCount();
-  };
-  pkFilters(); pkCount(); pkLoad(true);
-}
-
-function closePicker(apply) {
-  if (!P.el) return;
-  P.obs?.disconnect(); P.obs = null; P.req++;
-  P.el.remove(); P.el = null;
-  document.body.classList.remove('modal-open');
-  const sel = P.sel; P.sel = null; P.items = []; P.queue = [];
-  if (apply && sel && alive()) {
-    const same = sel.size === U.bet.size && [...sel.keys()].every((k) => U.bet.has(k));
-    if (!same) { U.bet = new Map(sel); betChanged(); }
-  }
-}
-
-function pkFilters() {
-  const el = P.el; if (!el) return;
-  $('#up-pk-r', el).innerHTML = `<button class="chip ${P.rar === '' ? 'on' : ''}" data-r="">Все</button>` +
-    pkAllowed().map((r) => `<button class="chip r-${r} ${P.rar === r ? 'on' : ''}" data-r="${r}"><i class="dot"></i>${esc(rname(r))}</button>`).join('');
-  $('#up-pk-c', el).innerHTML = `<button data-c="" class="${P.country === '' ? 'on' : ''}">Все страны</button>` +
-    U.cfg.countries.map((c) => `<button data-c="${esc(c.code)}" class="${P.country === c.code ? 'on' : ''}">${flag(c.code)}${esc(c.code)}</button>`).join('');
-}
-function pkCount() {
-  if (!P.el) return;
-  const n = P.sel.size, c = $('#up-pk-count', P.el);
-  c.classList.toggle('full', n >= maxN());
-  c.innerHTML = `Выбрано <b>${n} / ${maxN()}</b> · Показано: <b>${P.items.length}</b>`;
-  $('#up-pk-done', P.el).textContent = `Готово · ${n}`;
-}
-function pkSync() {
-  if (!P.el) return;
-  P.el.querySelectorAll('#up-pk-grid .wk-cell').forEach((b) => {
-    const it = P.items[+b.dataset.i];
-    b.classList.toggle('sel', !!it && P.sel.has(idOf(it)));
+/* ---------- Окно выбора номеров (общий компонент plate-picker.js) ---------- */
+async function openPicker() {
+  if (U.busy || !alive()) return;
+  const target = U.target, t = tg();
+  const res = await openPlatePicker({
+    title: 'Номера для ставки',
+    hint: `Цель: ${rname(target)}. Здесь только ваши номера ниже этой редкости, не выставленные на рынок.`,
+    rarities: t.allowed_rarities, limit: maxN(), min: 0, selected: U.bet,
+    countries: U.cfg.countries, rarityFilter: true, selectAll: true,
+    confirmText: (n) => `Готово · ${n}`,
   });
-}
-function pkAll() {
-  let add = 0, limited = false;
-  for (const it of P.items) {
-    const id = idOf(it); if (id == null || P.sel.has(id)) continue;
-    if (P.sel.size >= maxN()) { limited = true; break; }
-    P.sel.set(id, it); add++;
-  }
-  pkSync(); pkCount(); haptic.ok();
-  toast(limited ? `Лимит ${maxN()} номеров: добавлено ${add}` : add ? `Добавлено: ${add}` : 'Все показанные номера уже выбраны');
-}
-
-/* Загрузка: «Все» = по очереди все допустимые редкости (от низшей), каждая постранично */
-async function pkLoad(reset) {
-  const el = P.el; if (!el) return;
-  const grid = $('#up-pk-grid', el);
-  if (reset) {
-    P.items = []; P.page = 0; P.pages = 1;
-    P.queue = P.rar ? [P.rar] : pkAllowed();
-    grid.innerHTML = '';
-    $('#up-pk-empty', el).innerHTML = '<div class="loader">Загрузка…</div>';
-    P.obs?.disconnect(); pkCount();
-  } else if (P.loading || !P.queue.length) return;
-  const my = ++P.req; P.loading = true;
-  try {
-    let got = 0;
-    while (P.queue.length && got === 0) {   // идём дальше, пока не найдём номера или не кончатся редкости
-      const rar = P.queue[0];
-      const p = new URLSearchParams({ rarity: rar, page: P.page + 1, per_page: PER_PAGE });
-      if (P.country) p.set('country', P.country);
-      if (P.q.trim()) p.set('q', P.q.trim());
-      let d;
-      try { d = await api('/api/workshop/candidates?' + p); }
-      catch (e) {
-        if (my !== P.req || !P.el) return;
-        if (String(e.message).startsWith('Для этой редкости')) { P.queue.shift(); P.page = 0; P.pages = 1; continue; }   // у редкости нет рецептов: пропускаем
-        throw e;
-      }
-      if (my !== P.req || !P.el) return;
-      const allowed = new Set(tg().allowed_rarities);
-      const fresh = d.items.filter((it) => allowed.has(it.rarity));
-      const from = P.items.length;
-      P.items.push(...fresh); got += fresh.length;
-      grid.insertAdjacentHTML('beforeend', fresh.map((it, k) => pkCell(it, from + k)).join(''));
-      P.page = d.page; P.pages = d.pages;
-      if (P.page >= P.pages) { P.queue.shift(); P.page = 0; P.pages = 1; }
-    }
-    $('#up-pk-empty', el).innerHTML = P.items.length ? '' : (P.q.trim()
-      ? '<div class="empty slim"><b>Ничего не найдено</b>Измените запрос или фильтры</div>'
-      : `<div class="empty slim"><b>Нет подходящих номеров</b>Здесь появятся ваши номера редкостью ниже «${esc(rname(U.target))}», не выставленные на рынок</div>`);
-    pkCount(); pkArm();
-  } catch (e) {
-    if (my === P.req && P.el) { toast(e.message); $('#up-pk-empty', P.el).innerHTML = `<div class="error">${esc(e.message)}</div>`; }
-  } finally { if (my === P.req) P.loading = false; }
-}
-function pkArm() {
-  P.obs?.disconnect();
-  const more = P.el && $('#up-pk-more', P.el);
-  if (!more || !P.queue.length) return;
-  P.obs = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) pkLoad(false); }, { rootMargin: '400px' });
-  P.obs.observe(more);
+  if (!res || !alive() || target !== U.target) return;
+  const same = res.size === U.bet.size && [...res.keys()].every((k) => U.bet.has(k));
+  if (!same) { U.bet = res; betChanged(); }
 }
 
 /* ---------- Подтверждение ---------- */

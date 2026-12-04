@@ -81,6 +81,8 @@ export function mountTop() {
     <div id="tp-body"></div>
     <button class="tp-me" id="tp-me" data-act="me" hidden></button>`;
   root.addEventListener('click', onClick);
+  // Крафт, апгрейд, покупка и продажа меняют очки и номера: кэш топа считаем устаревшим
+  document.addEventListener('plates:changed', staleAll);
   // Вернулись в приложение, а вкладка «Топ» открыта — обновляем устаревшие данные
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && root.classList.contains('active')) load(false);
