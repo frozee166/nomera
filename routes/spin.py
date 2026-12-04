@@ -15,7 +15,7 @@ from pymongo.errors import DuplicateKeyError
 import referral
 import rarity as rr
 from auth import get_current_user
-from db import get_plates, get_users
+from db import get_listings, get_plates, get_users
 from routes import tasks
 from routes.profile import level_info
 
@@ -126,6 +126,7 @@ async def _issue_plate(country: str, rarity: str, owner_id: int) -> dict:
                 "country": country, "key": g["key"], "display": g["display"], "region": g["region"],
                 "rarity": current, "rarity_rank": rr.RARITY_RANK[current],
                 "owner_id": owner_id, "created_at": datetime.now(timezone.utc), "source": "spin",
+                "listed": False,  # выставлен ли номер на рынок (у старых документов поля нет = False)
             }
             try:
                 await plates.insert_one(doc)  # insert_one добавит в doc поле _id
@@ -266,9 +267,11 @@ async def inventory(
     rarity: str | None = None,
     country: str | None = None,
     q: str | None = None,
+    listed: bool | None = None,
     tg: dict = Depends(get_current_user),
 ):
-    """Склад: сначала самые редкие, внутри редкости — новые выше."""
+    """Склад: сначала самые редкие, внутри редкости — новые выше.
+    listed=true — только выставленные на рынок, listed=false — только не выставленные."""
     page = max(1, page)
     per_page = min(100, max(1, per_page))
     flt: dict = {"owner_id": tg["id"]}
@@ -284,20 +287,41 @@ async def inventory(
         norm = rr.normalize_text(q)  # кириллица/латиница в поиске равнозначны
         if norm:
             flt["key"] = {"$regex": re.escape(norm)}
+    if listed is True:
+        flt["listed"] = True
+    elif listed is False:
+        flt["listed"] = {"$ne": True}  # у старых документов поля нет: считаем «не выставлен»
 
     plates = get_plates()
     total = await plates.count_documents(flt)
     cursor = (
-        plates.find(flt, {"display": 1, "country": 1, "rarity": 1, "region": 1, "created_at": 1})
+        plates.find(flt, {"display": 1, "country": 1, "rarity": 1, "region": 1, "created_at": 1,
+                          "listed": 1})
         .sort([("rarity_rank", -1), ("created_at", -1), ("_id", -1)])
         .skip((page - 1) * per_page)
         .limit(per_page)
     )
-    items = [
-        {"display": d["display"], "country": d["country"], "rarity": d["rarity"], "region": d.get("region"),
-         "created_at": d["created_at"].isoformat()}
-        for d in await cursor.to_list(per_page)
-    ]
+    docs = await cursor.to_list(per_page)
+
+    # Цена и id объявления для выставленных номеров этой страницы (один запрос на страницу).
+    # Среди активных объявлений plate_id уникален (частичный индекс), так что путаницы нет.
+    listing_by_plate: dict = {}
+    listed_ids = [d["_id"] for d in docs if d.get("listed")]
+    if listed_ids:
+        async for lst in get_listings().find(
+                {"plate_id": {"$in": listed_ids}, "status": "active"}, {"plate_id": 1, "price": 1}):
+            listing_by_plate[lst["plate_id"]] = lst
+
+    items = []
+    for d in docs:
+        lst = listing_by_plate.get(d["_id"])
+        items.append({
+            "display": d["display"], "country": d["country"], "rarity": d["rarity"],
+            "region": d.get("region"), "created_at": d["created_at"].isoformat(),
+            "listed": bool(d.get("listed")),
+            "price": lst["price"] if lst else None,
+            "listing_id": str(lst["_id"]) if lst else None,  # нужен для «Снять с продажи»
+        })
 
     # Счётчики по всему складу (без учёта фильтров), чтобы вкладки показывали числа
     counts = {r: 0 for r in rr.RARITIES}
