@@ -24,6 +24,7 @@ import rarity as rr
 from auth import get_current_user
 from db import get_plates, get_transactions, get_users, make_transaction_doc
 from routes.profile import level_info
+from score import safe_recalc_score
 
 log = logging.getLogger("nomer-club.workshop")
 router = APIRouter(prefix="/api", tags=["workshop"])
@@ -273,6 +274,10 @@ async def workshop_craft(body: CraftIn, tg: dict = Depends(get_current_user)):
     if out is None:
         raise HTTPException(409, "Не удалось выдать результат. Номера не сожжены, "
                                  "попробуйте ещё раз.")
+
+    # Очки коллекции: номера сожжены (и, возможно, выдан новый), пересчитываем после коммита.
+    # Featured-номер, если он сгорел, сбрасывается внутри recalc_score
+    await safe_recalc_score(uid)
 
     lvl = level_info(out["xp"])
     try:  # уровень в профиле только растёт ($max), как в spin.py

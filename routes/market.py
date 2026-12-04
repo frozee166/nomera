@@ -38,6 +38,7 @@ from pymongo.write_concern import WriteConcern
 import market_rules as mr
 import rarity as rr
 from auth import get_current_user
+from score import safe_recalc_score
 from db import (
     get_client,
     get_favorites,
@@ -388,6 +389,10 @@ async def market_buy(body: ListingIdIn, request: Request, tg: dict = Depends(get
     uid = tg["id"]
     _rate_limit("trade", uid)
     res = await buy_listing(uid, _oid(body.listing_id))
+
+    # Очки коллекции обоих участников, уже после коммита сделки. Для продавца заодно
+    # сбрасывается users.featured, если проданный номер был «номером для топа»
+    await asyncio.gather(safe_recalc_score(uid), safe_recalc_score(res["seller_id"]))
 
     listing = res["listing"]
     bot = getattr(request.app.state, "bot", None)

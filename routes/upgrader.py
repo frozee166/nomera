@@ -28,6 +28,7 @@ import issuing as iss
 import rarity as rr
 from auth import get_current_user
 from db import get_plates, get_upgrade_log, get_users, get_transactions, make_transaction_doc
+from score import safe_recalc_score
 
 log = logging.getLogger("nomer-club.upgrader")
 router = APIRouter(prefix="/api", tags=["upgrader"])
@@ -278,6 +279,10 @@ async def upgrader_run(body: RunIn, tg: dict = Depends(get_current_user)):
     if out is None:
         raise HTTPException(409, "Не удалось выдать результат. Номера не сожжены, "
                                  "попробуйте ещё раз.")
+
+    # Очки коллекции: ставка сожжена (и, возможно, выдан результат), пересчёт после коммита.
+    # Featured-номер, если он сгорел, сбрасывается внутри recalc_score
+    await safe_recalc_score(uid)
 
     return {
         "success": out["success"],

@@ -16,6 +16,7 @@ import rarity as rr
 from auth import get_current_user
 from db import get_listings, get_plates, get_users
 from issuing import issue_plate
+from score import safe_recalc_score
 from routes import tasks
 from routes.profile import level_info
 
@@ -200,6 +201,9 @@ async def spin(body: SpinIn, tg: dict = Depends(get_current_user)):
                 log.error("Ошибка выдачи номера: %r", r)
         await _refund(after["_id"], use_free, use_laurels, count, [p["_id"] for p in saved])
         raise HTTPException(500, "Не удалось выдать номера. Списанное возвращено, попробуйте ещё раз.")
+
+    # 2а. Очки коллекции: пересчёт после выдачи (ошибка пересчёта не ломает прокрутку)
+    await safe_recalc_score(tg["id"])
 
     # 3. Уровень хранится в профиле; $max гарантирует, что он только растёт
     lvl = _xp_fields(after["xp"])
