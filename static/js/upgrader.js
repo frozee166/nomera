@@ -1,13 +1,13 @@
 /* Апгрейдер (часть 5Б.3): цель, страна/регион результата, ставка, шанс с сервера, подтверждение,
    колесо и результат. Открывается как экран внутри «Ещё»: openUpgrader(box) / closeUpgrader().
    API: GET /api/upgrader/config, POST /api/upgrader/preview, POST /api/upgrader/run.
-   Список своих номеров для ставки: GET /api/workshop/candidates (только свои, без выставленных на рынок).
+   Список своих номеров для ставки: GET /api/upgrader/candidates (только свои, ниже цели, без выставленных на рынок).
    Шанс клиент НЕ считает: он приходит только от сервера. */
 import { $, api, esc, toast, haptic } from './api.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate } from './plate.js';
 import { burst, emitChanged, hideModal, showModal } from './market.js';
 import { setProfile } from './profile.js';
-import { openPlatePicker, closePlatePicker, selectedHtml, removeSelected } from './plate-picker.js';
+import { openPlatePicker, closePlatePicker, selectedHtml, removeSelected, fetchAllCandidates, isStaleError, pruneUnavailable } from './plate-picker.js';
 
 const PV_DELAY = 300;       // задержка перед запросом шанса после изменения ставки
 const CONFIRM_DELAY = 1500; // кнопка подтверждения активна через 1,5 секунды
@@ -22,6 +22,7 @@ const U = {
   pvT: 0, pvReq: 0,
 };
 
+const CAND_URL = '/api/upgrader/candidates';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pct = (x) => String(+Number(x).toFixed(2)).replace('.', ',');
 const plural = (n, f) => { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? f[2] : b > 1 && b < 5 ? f[1] : b === 1 ? f[0] : f[2]; };
@@ -181,6 +182,11 @@ async function doPreview(my) {
     U.pv = { state: 'ok', key, d };
   } catch (e) {
     if (my !== U.pvReq || !alive()) return;
+    if (isStaleError(e.message) && (await dropStale()).length) {   // в ставке были недоступные номера: убрали, считаем заново
+      if (my === U.pvReq && alive()) betChanged();
+      return;
+    }
+    if (my !== U.pvReq || !alive()) return;
     U.pv = { state: 'err', msg: e.message };
     toast(e.message); haptic.err();
   }
@@ -238,6 +244,9 @@ function paintInfo() {
 }
 
 /* ---------- Окно выбора номеров (общий компонент plate-picker.js) ---------- */
+// Убирает из ставки номера, которые стали недоступны (выставлены на рынок, проданы). Показывает уведомление
+const dropStale = () => pruneUnavailable(U.bet, () => fetchAllCandidates(CAND_URL, { target: U.target }));
+
 async function openPicker() {
   if (U.busy || !alive()) return;
   const target = U.target, t = tg();
@@ -245,6 +254,7 @@ async function openPicker() {
     title: 'Номера для ставки',
     hint: `Цель: ${rname(target)}. Здесь только ваши номера ниже этой редкости, не выставленные на рынок.`,
     rarities: t.allowed_rarities, limit: maxN(), min: 0, selected: U.bet,
+    url: CAND_URL, params: { target }, allRarities: true,
     countries: U.cfg.countries, rarityFilter: true, selectAll: true,
     confirmText: (n) => `Готово · ${n}`,
   });
@@ -295,7 +305,8 @@ async function run() {
     refreshProfile();                                   // профиль: очки коллекции, шапка
     await reveal(rm, res);
   } catch (e) {
-    hideModal(rm); haptic.err(); toast(e.message);      // при ошибке сервер ничего не сжигает
+    hideModal(rm); haptic.err();                        // при ошибке сервер ничего не сжигает
+    if (!(isStaleError(e.message) && (await dropStale()).length)) toast(e.message);
   } finally {
     U.busy = false;
     if (U.box) { lock(false); paintBet(); schedulePreview(0); }   // синхронизируем ставку и шанс с сервером

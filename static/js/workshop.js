@@ -5,10 +5,9 @@ import { $, api, esc, toast, haptic } from './api.js';
 import { COUNTRIES, badge, flag } from './plate.js';
 import { burst, emitChanged, hideModal, plateHtml, regionOf, showModal } from './market.js';
 import { applySpin } from './profile.js';
-import { openPlatePicker, closePlatePicker, selectedHtml, removeSelected } from './plate-picker.js';
+import { openPlatePicker, closePlatePicker, selectedHtml, removeSelected, fetchAllCandidates, isStaleError, pruneUnavailable } from './plate-picker.js';
 
-const ALL_PER_PAGE = 100;     // для автовыбора (сервер сам ограничит верхним пределом)
-const ALL_MAX_PAGES = 15;     // защита от бесконечной загрузки склада при автовыборе
+const CAND_URL = '/api/workshop/candidates';   // Мастерская остаётся на старом API
 const CONFIRM_DELAY = 1500;   // «Крафтить» активна через 1,5 секунды
 const FORGE_MIN = 1900;       // анимация горна идёт не короче этого времени
 
@@ -194,14 +193,7 @@ function weight(it) {
   const reg = it.region ?? regionOf(it.country, it.display);
   return c.capital_regions?.includes(reg) ? 2 : c.beauty_regions?.includes(reg) ? 1 : 0;
 }
-async function fetchAll(rarity) {
-  const out = []; let page = 1, pages = 1;
-  do {
-    const d = await api('/api/workshop/candidates?' + new URLSearchParams({ rarity, page, per_page: ALL_PER_PAGE }));
-    out.push(...d.items); pages = d.pages; page++;
-  } while (page <= pages && page <= ALL_MAX_PAGES);
-  return out;
-}
+const fetchAll = async (rarity) => (await fetchAllCandidates(CAND_URL, { rarity })).items;
 async function autoPick() {
   if (W.busy || W.auto) return;
   W.auto = true;
@@ -258,7 +250,10 @@ async function craft() {
     showResult(rm, res);
     refreshAfter();
   } catch (e) {
-    hideModal(rm); haptic.err(); toast(e.message);
+    hideModal(rm); haptic.err();
+    // Номер успели выставить на рынок или он пропал: убираем такие из выбора, склад обновится
+    const gone = isStaleError(e.message) ? await pruneUnavailable(W.sel, () => fetchAllCandidates(CAND_URL, { rarity: r.from })) : [];
+    if (gone.length) { if (W.box && $('#wk')) paintSel(); } else toast(e.message);
     refreshCounts();
   } finally { W.busy = false; lock(false); }
 }

@@ -1,6 +1,7 @@
 /* Общий выбор номеров (часть 5Б.5): окно на весь экран для Мастерской и Апгрейдера.
-   Список: GET /api/workshop/candidates (только свои номера, без выставленных на рынок: так отдаёт API).
-   Дополнительно номера, которые сейчас стоят на рынке (GET /api/market/my), убираются и на клиенте.
+   Список по умолчанию: GET /api/workshop/candidates (Мастерская: редкость обязательна, берём по одной).
+   Апгрейдер передаёт url '/api/upgrader/candidates' и allRarities: true: сервер сам отдаёт все подходящие редкости.
+   Оба API отдают только свои номера без выставленных на рынок; номера с рынка (GET /api/market/my) дополнительно убираются на клиенте.
    Шанс и права на номера клиент не проверяет: всё проверяет сервер при крафте и апгрейде.
 
    openPlatePicker(opts) -> Promise<Map | null>
@@ -9,6 +10,9 @@
      title         заголовок окна
      hint          подсказка под заголовком (простой текст, экранируется внутри)
      rarities      допустимые редкости, например ['common', 'rare'] (обязательно)
+     url           адрес списка номеров (по умолчанию '/api/workshop/candidates')
+     params        постоянные параметры запроса, например { target: 'epic' }
+     allRarities   true: запрос без rarity, сервер сам отдаёт все допустимые (для /api/upgrader/candidates)
      limit         максимум номеров в выборе (по умолчанию 50)
      min           минимум для кнопки «Готово» (0 = можно любое число; для крафта min = limit)
      selected      уже выбранные: Map или массив пар [id, номер]
@@ -17,10 +21,11 @@
      selectAll     кнопка «Выбрать все видимые» (по умолчанию да)
      confirmText   (n, limit) => текст кнопки «Готово»
      perPage       размер страницы (по умолчанию 24)
-   Также: closePlatePicker(apply), isPlatePickerOpen(), selectedHtml(map), removeSelected(map, button). */
+   Также: closePlatePicker(apply), isPlatePickerOpen(), selectedHtml(map), removeSelected(map, button),
+   fetchAllCandidates(url, params), isStaleError(msg), pruneUnavailable(map, loader). */
 import { $, api, esc, toast, haptic } from './api.js';
 import { RARITY, RARITY_ORDER, badge, flag } from './plate.js';
-import { getMy, pkey, plateHtml } from './market.js';
+import { emitChanged, getMy, pkey, plateHtml } from './market.js';
 
 const rname = (r) => RARITY[r]?.name ?? r;
 const idOf = (it) => it.id ?? it.plate_id;
@@ -43,6 +48,41 @@ export function selectedHtml(sel) {
       <span class="pl-w">${plateHtml(it, 'sm')}</span>
       <span class="im"><span>${badge(it.rarity)}</span><span>${flag(it.country)}${esc(it.country)}</span></span></button>`).join('');
 }
+/* ---------- Устаревший выбор ---------- */
+// Сервер отклоняет операцию, если номер уже на рынке, продан или сожжён (тексты из workshop.py / upgrader.py)
+export const isStaleError = (msg) => /^(Часть выбранных номеров недоступна|Номера изменились)/.test(String(msg ?? ''));
+
+// Все доступные номера постранично: { items, complete }. complete = false, если упёрлись в предел страниц
+export async function fetchAllCandidates(url, params = {}, { perPage = 100, maxPages = 15 } = {}) {
+  const items = []; let page = 1, pages = 1;
+  do {
+    const d = await api(url + '?' + new URLSearchParams({ ...params, page, per_page: perPage }));
+    items.push(...(d.items || [])); pages = d.pages || 1; page++;
+  } while (page <= pages && page <= maxPages);
+  return { items, complete: pages < page };
+}
+
+/* Убирает из выбора номера, которые уже недоступны: стоят на рынке или пропали со склада.
+   loader() -> { items, complete } со свежим списком доступных номеров. Склад и рынок помечаются на обновление.
+   Возвращает убранные номера и сам показывает уведомление (если что-то убрано). */
+export async function pruneUnavailable(sel, loader) {
+  let listed = new Set(), avail = null;
+  try { listed = new Set(((await getMy(true)).listings || []).map((l) => pkey(l.country, l.display))); } catch { /* рынок недоступен */ }
+  try { const r = await loader(); if (r.complete) avail = new Set(r.items.map(idOf)); } catch { /* без сверки со складом */ }
+  const gone = [];
+  for (const [k, it] of [...sel]) {
+    if (listed.has(pkey(it.country, it.display)) || (avail && !avail.has(k))) { sel.delete(k); gone.push(it); }
+  }
+  emitChanged();   // склад и рынок перечитаются при следующем открытии
+  if (gone.length) {
+    haptic.err();
+    toast(gone.length === 1
+      ? `Номер ${gone[0].display} недоступен: он выставлен на рынок или изменился. Убран из выбора`
+      : `Убрано из выбора: ${gone.length}. Эти номера выставлены на рынок или изменились`);
+  }
+  return gone;
+}
+
 export function removeSelected(sel, target) {
   const b = target.closest?.('.up-mini'); if (!b) return false;
   const k = [...sel.keys()].find((x) => String(x) === b.dataset.id);
@@ -62,6 +102,7 @@ export function openPlatePicker(o = {}) {
     const min = Math.min(limit, Math.max(0, Number(o.min) || 0));
     const perPage = Math.min(100, Math.max(1, Number(o.perPage) || 24));
     const countries = o.countries || [];
+    const url = o.url || '/api/workshop/candidates', base = o.params || {}, multi = !!o.allRarities;
     const showRar = o.rarityFilter ?? rars.length > 1;
     const bulk = o.selectAll !== false;
     const doneText = o.confirmText || ((n) => `Готово · ${n}`);
@@ -139,7 +180,7 @@ export function openPlatePicker(o = {}) {
     async function load(reset) {
       if (reset) {
         P.items = []; P.seen = new Set(); P.page = 0; P.pages = 1;
-        P.queue = P.rar ? [P.rar] : rars.slice();
+        P.queue = multi ? [P.rar] : (P.rar ? [P.rar] : rars.slice());   // '' = все редкости одним запросом
         grid.innerHTML = '';
         q('#pp-empty').innerHTML = '<div class="loader">Загрузка…</div>';
         P.obs?.disconnect(); count();
@@ -153,11 +194,12 @@ export function openPlatePicker(o = {}) {
         let got = 0;
         while (P.queue.length && got === 0) {   // идём дальше, пока не найдём номера или не кончатся редкости
           const rar = P.queue[0];
-          const p = new URLSearchParams({ rarity: rar, page: P.page + 1, per_page: perPage });
+          const p = new URLSearchParams({ ...base, page: P.page + 1, per_page: perPage });
+          if (rar) p.set('rarity', rar);
           if (P.country) p.set('country', P.country);
           if (P.q.trim()) p.set('q', P.q.trim());
           let d;
-          try { d = await api('/api/workshop/candidates?' + p); }
+          try { d = await api(url + '?' + p); }
           catch (e) {
             if (my !== P.req || active !== api_) return;
             if (String(e.message).startsWith('Для этой редкости')) { P.queue.shift(); P.page = 0; P.pages = 1; continue; }   // у редкости нет рецептов: пропускаем
