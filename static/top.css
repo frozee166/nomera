@@ -1,0 +1,100 @@
+/* Топ игроков (5Б.1). Подключается после style.css; использует переменные из :root */
+.tp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:10px 0 12px}
+.tp-head .h1{margin:0 0 4px}
+.tp-sub{font-size:13px;color:var(--text-dim);font-weight:600;line-height:1.35}
+.ib.tp-find{flex:none;width:42px;height:42px;border-radius:14px;margin-top:4px}
+.tp-find svg{width:20px;height:20px}
+
+.tp-tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;padding:4px;border-radius:18px;background:var(--bg-2);border:1px solid var(--border);margin-bottom:10px}
+.tp-tabs button{padding:10px 4px;border-radius:14px;font-weight:800;font-size:13px;color:var(--text-dim);border:1px solid transparent;display:flex;flex-direction:column;align-items:center;gap:1px;transition:.2s}
+.tp-tabs button.on{color:var(--gold);background:var(--card-2);border-color:var(--gold-dark)}
+.tp-tabs button.soon{opacity:.5}
+.tp-tabs small{font-size:10px;color:var(--gold-2);font-weight:800}
+.tp-kinds{margin-bottom:10px}
+
+.tp-acc{margin-bottom:6px;border-radius:16px;overflow:hidden;background:linear-gradient(160deg,var(--card-2),var(--card));border:1px solid var(--border)}
+.tp-acc.open{border-color:var(--gold-dark)}
+.tp-acc-h{width:100%;display:flex;align-items:center;justify-content:space-between;padding:13px 14px;font-weight:800;font-size:14px;text-align:left}
+.tp-acc-h svg{width:18px;height:18px;color:var(--gold);transition:.2s}
+.tp-acc.open .tp-acc-h svg{transform:rotate(180deg)}
+.tp-acc-b{display:none;padding:0 14px 14px;font-size:13px;color:var(--text-dim);font-weight:600;line-height:1.45}
+.tp-acc.open .tp-acc-b{display:block}
+.tp-acc-b p+p{margin-top:8px}
+.tp-pts{display:grid;gap:6px;margin:10px 0}
+.tp-pt{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:12px;background:var(--bg-2);border:1px solid var(--border)}
+.tp-pt b{color:var(--gold);font-size:14px}
+.tp-pick{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:6px 2px 12px;color:var(--gold);font-weight:800;font-size:14px;text-align:left}
+.tp-pick u{text-underline-offset:3px}
+.tp-pick .pl{flex:none}
+
+#tp-body{padding-bottom:72px}
+
+/* Подиум */
+.podium{display:grid;grid-template-columns:1fr 1.12fr 1fr;gap:8px;align-items:end;margin:6px 0 14px}
+.pd{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;text-align:center}
+.pd-1{--pc:#e8c07a;--pcr:232,192,122}
+.pd-2{--pc:#c9ced3;--pcr:201,206,211}
+.pd-3{--pc:#cd8a55;--pcr:205,138,85}
+.pd-ava{position:relative;display:block;width:58px;height:58px;border-radius:50%;padding:11px;border:2px solid var(--pc);background:var(--card-2);color:var(--pc);box-shadow:0 0 16px rgba(var(--pcr),.35)}
+.pd-1 .pd-ava{width:76px;height:76px;padding:15px}
+.pd-ava svg{width:100%;height:100%}
+.pd-medal{position:absolute;right:-4px;bottom:-4px;width:22px;height:22px;border-radius:50%;background:var(--pc);color:#1a1608;font-style:normal;font-weight:800;font-size:12px;display:grid;place-items:center}
+.pd-nick{max-width:100%;display:flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px}
+.pd-pl{width:100%;display:flex;justify-content:center;overflow:hidden}
+.podium .pl{font-size:8.5px}
+.pd-nopl{height:21px;display:grid;place-items:center;color:var(--text-dim);font-size:12px}
+.pd-val{display:flex;flex-direction:column;align-items:center;line-height:1.15}
+.pd-val b{font-size:16px;color:var(--pc)}
+.pd-val small{font-size:10.5px;color:var(--text-dim);font-weight:700}
+.pd-base{width:100%;height:54px;border-radius:14px 14px 6px 6px;display:grid;place-items:center;font-size:26px;font-weight:800;color:#1a1608;background:linear-gradient(180deg,var(--pc),rgba(var(--pcr),.55))}
+.pd-1 .pd-base{height:84px;font-size:34px}
+.pd-3 .pd-base{height:40px;font-size:22px}
+.pd.flash .pd-ava{animation:tpflash 1.4s ease}
+
+/* Строки списка */
+.tp-row{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;margin-bottom:8px;border-radius:16px;background:var(--card);border:1px solid var(--border);text-align:left}
+.tp-row.me{border-color:var(--gold);background:linear-gradient(160deg,var(--card-2),var(--card));box-shadow:0 0 12px #e8c07a30}
+.tp-row.flash{animation:tpflash 1.4s ease}
+@keyframes tpflash{0%,100%{box-shadow:0 0 0 rgba(232,192,122,0)}30%{box-shadow:0 0 22px rgba(232,192,122,.9)}}
+.tp-pos{flex:none;min-width:30px;text-align:center;font-weight:800;font-size:15px;color:var(--text-dim)}
+.tp-ava{flex:none;display:inline-block;width:40px;height:40px;border-radius:50%;padding:8px;border:1px solid var(--gold-dark);background:var(--card-2);color:var(--gold);vertical-align:middle}
+.tp-ava svg{width:100%;height:100%}
+.tp-ava.xs{width:26px;height:26px;padding:5px;margin-right:4px}
+.tp-main{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.tp-main .pl{margin-top:4px}
+.tp-nick{max-width:100%;display:flex;align-items:center;gap:6px;font-weight:800;font-size:14.5px}
+.tp-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tp-sub{font-size:11.5px;color:var(--text-dim);font-weight:600}
+.tp-val{flex:none;display:flex;flex-direction:column;align-items:flex-end;line-height:1.15}
+.tp-val b{font-size:16px;color:var(--gold)}
+.tp-val small{font-size:11px;color:var(--text-dim);font-weight:700}
+.tp-vip{flex:none;padding:1px 6px;border-radius:7px;font-size:10px;font-weight:800;letter-spacing:.04em;color:#1a1608;background:linear-gradient(90deg,var(--gold),#f3d9a0)}
+.tp-rank{font-weight:800;color:var(--gold);font-size:15px}
+
+/* «Ваше место» — закреплённая полоска над навигацией */
+.tp-me{position:fixed;left:0;right:0;margin:0 auto;bottom:calc(var(--bot) + 88px);z-index:25;width:min(calc(100% - 24px),420px);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 16px;border-radius:18px;
+  background:rgba(39,44,38,.96);backdrop-filter:blur(10px);border:1px solid var(--gold);box-shadow:0 8px 24px #000a;font-weight:800;font-size:14px;text-align:left}
+.tp-me b{color:var(--gold)}
+.tp-me svg{width:18px;height:18px;color:var(--gold);flex:none}
+
+/* Карточка игрока и окна */
+.pc{display:flex;flex-direction:column;align-items:center;gap:6px}
+.pc-ava{width:84px;height:84px;padding:16px;border-radius:50%;border:2px solid var(--gold);background:var(--card-2);color:var(--gold);box-shadow:0 0 18px #e8c07a40}
+.pc-ava svg{width:100%;height:100%}
+.pc-nick{display:flex;align-items:center;gap:8px;font-size:22px;font-weight:800}
+.pc-lvl{font-size:13px;font-weight:700;color:var(--text-dim)}
+.pc-place{margin-top:4px;padding:6px 14px;border-radius:14px;border:1px solid var(--gold-dark);background:var(--ok);color:var(--gold);font-weight:800;font-size:13px}
+.pc-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;margin-top:10px}
+.pc-st{padding:10px;border-radius:14px;background:var(--bg-2);border:1px solid var(--border);text-align:center}
+.pc-st.on{border-color:var(--gold)}
+.pc-st b{display:block;font-size:18px;color:var(--gold)}
+.pc-st small{font-size:11.5px;color:var(--text-dim);font-weight:700}
+.pc-pl{width:100%;margin-top:12px;padding:16px 6px;border-radius:14px;background:var(--bg-2);display:flex;justify-content:center;overflow:hidden}
+.pc-no{color:var(--text-dim);font-weight:700;font-size:13px}
+.sr-res{margin-top:8px}
+.sr-res .hint{text-align:center;padding:14px 0}
+.pk-note{margin:0 0 10px}
+.scell{width:100%}
+.scell.sel{border-color:var(--gold);box-shadow:0 0 12px #e8c07a40}
+.mcard.big .btn.ghost{margin-top:14px}
