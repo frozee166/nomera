@@ -9,3 +9,16 @@
 .pp-bar .btn{margin-top:0}
 /* 13 плиток в «Ещё»: последняя нечётная занимает всю ширину, без дыры в сетке */
 #more-home .grid .tile:last-child:nth-child(odd){grid-column:1/-1}
+
+/* ---- Адаптив 360–430px (5Б.5, правки по результатам проверки CSS) ---- */
+/* Фильтры страны внутри окна: те же отступы, что у чипов редкости (были -14px вместо -16px) */
+.pp .cflt{margin:4px -16px 0;padding:0 16px 6px}
+/* Глобальное .mcard.big .btn.ghost{margin-top:14px} (top.css) сдвигало «Снять весь выбор» ниже соседней кнопки */
+.pp .wk-acts .btn,.pp .wk-acts .btn.ghost{margin:0;min-width:0}
+/* Значок «выбрано» и крестик «убрать» (22px в углу) на 360px залезали на широкие знаки UA/GE/KZ: опускаем знак */
+.wk-cell,.up-mini{padding-top:28px}
+.wk-ck,.up-x{top:5px;right:5px;width:20px;height:20px}
+/* Узкие экраны: карточки рецептов и строки «Типов и шансов» переносятся, а не вылезают за край */
+.wk-rc-r{flex-wrap:wrap;justify-content:center}
+.od-rc{flex-wrap:wrap;row-gap:6px}
+.od-rs{flex-wrap:wrap}
