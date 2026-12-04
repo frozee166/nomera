@@ -39,8 +39,8 @@
 .wk-ck{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;background:var(--gold);color:#1a1608;display:none;place-items:center;z-index:1}
 .wk-ck svg{width:14px;height:14px;stroke-width:3}
 .wk-cell.sel .wk-ck{display:grid}
-.wk-cta{position:sticky;bottom:calc(var(--bot) + 88px);z-index:5;margin-top:12px;padding:4px 0}
-.wk-cta .btn{margin:0;box-shadow:0 8px 24px #000a}
+.wk-cta{margin-top:16px}   /* обычный блок в конце страницы, не закреплён */
+.wk-cta .btn{margin:0}
 .wk.wk-busy{pointer-events:none}
 
 /* Окно подтверждения */
