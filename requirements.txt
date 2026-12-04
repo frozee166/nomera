@@ -1,7 +1,7 @@
-fastapi>=0.110,<1
+fastapi>=0.143.0
 uvicorn[standard]>=0.29
 aiogram>=3.4,<4
 motor>=3.3,<4
 pymongo>=4.6,<5
-opentelemetry-api>=1.30
-opentelemetry-sdk>=1.30
+opentelemetry-api==1.45.0
+opentelemetry-sdk==1.45.0
