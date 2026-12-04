@@ -1,0 +1,11 @@
+/* Общий выбор номеров (plate-picker.js) и сетка разделов «Ещё». Остальные классы окна
+   (.modal.full, .mcard.big, .chips, .cflt, .sgrid, .scell, .wk-cell, .wk-count, .wk-acts) уже есть в style.css / workshop.css. */
+.pp .mt{padding-right:46px;font-size:20px;font-weight:800;line-height:34px;color:var(--gold)}   /* справа место под крестик */
+.pp .pp-h{margin:4px 0 12px}
+.pp .wk-acts .btn{min-width:0}
+/* Нижняя панель «Готово»: прилипает к низу окна над системной полосой Telegram / жестом «домой» */
+.pp-bar{position:sticky;bottom:0;z-index:2;margin:14px -16px calc(-1 * (var(--bot) + 24px));
+  padding:14px 16px calc(var(--bot) + 14px);background:linear-gradient(to bottom,transparent,var(--bg) 30%)}
+.pp-bar .btn{margin-top:0}
+/* 13 плиток в «Ещё»: последняя нечётная занимает всю ширину, без дыры в сетке */
+#more-home .grid .tile:last-child:nth-child(odd){grid-column:1/-1}
