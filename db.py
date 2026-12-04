@@ -1,5 +1,6 @@
 """Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates,
-transactions, daily_tasks и pending_refs."""
+transactions, daily_tasks, pending_refs, listings, sales и favorites.
+get_client() нужен рынку: сделки выполняются в транзакциях (client.start_session)."""
 import logging
 from datetime import datetime, timezone
 
@@ -50,6 +51,25 @@ async def connect() -> None:
     await _db.pending_refs.create_index("created_at", expireAfterSeconds=30 * 24 * 3600)
     # Список приглашённых пользователем (sparse: индекс только у тех, кого кто-то пригласил)
     await _db.users.create_index("referrer_id", sparse=True)
+
+    # --- Рынок номеров ---
+    # Лента объявлений: новые первыми
+    await _db.listings.create_index([("status", 1), ("created_at", -1)])
+    # Сортировка «по редкости» (затем дешёвые) и по цене
+    await _db.listings.create_index([("status", 1), ("rarity_rank", -1), ("price", 1)])
+    await _db.listings.create_index([("status", 1), ("price", 1)])
+    # Мои объявления
+    await _db.listings.create_index([("seller_id", 1), ("status", 1)])
+    # Один номер не может быть выставлен дважды: уникальность только среди АКТИВНЫХ объявлений
+    await _db.listings.create_index(
+        [("plate_id", 1)], unique=True, partialFilterExpression={"status": "active"})
+    # История продаж: общая и личные
+    await _db.sales.create_index([("sold_at", -1)])
+    await _db.sales.create_index([("seller_id", 1), ("sold_at", -1)])
+    await _db.sales.create_index([("buyer_id", 1), ("sold_at", -1)])
+    # Избранное хранится по номеру (страна + key), поэтому переживает перевыставление
+    await _db.favorites.create_index(
+        [("user_id", 1), ("country", 1), ("key", 1)], unique=True)
     log.info("MongoDB подключена, индексы готовы")
 
 
@@ -88,19 +108,55 @@ def get_pending_refs() -> AsyncIOMotorCollection:
     return _db.pending_refs
 
 
+def get_client() -> AsyncIOMotorClient:
+    """Клиент Mongo. Нужен для транзакций: async with await get_client().start_session()."""
+    if _client is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _client
+
+
+def get_listings() -> AsyncIOMotorCollection:
+    """Объявления рынка."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.listings
+
+
+def get_sales() -> AsyncIOMotorCollection:
+    """Завершённые продажи на рынке."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.sales
+
+
+def get_favorites() -> AsyncIOMotorCollection:
+    """Избранные номера игроков."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.favorites
+
+
+def make_transaction_doc(user_id: int, type_: str, laurels: int = 0, xp: int = 0,
+                         meta: dict | None = None) -> dict:
+    """Документ журнала операций. Вынесен отдельно, чтобы рынок мог записать его
+    ВНУТРИ транзакции покупки (log_transaction глотает ошибки и для этого не подходит)."""
+    return {
+        "user_id": user_id,
+        "type": type_,
+        "laurels": laurels,   # может быть отрицательным (списание)
+        "xp": xp,
+        "meta": meta or {},
+        "created_at": datetime.now(timezone.utc),
+    }
+
+
 async def log_transaction(user_id: int, type_: str, laurels: int = 0, xp: int = 0,
                           meta: dict | None = None) -> bool:
     """Пишет запись в журнал. Не бросает исключений: к этому моменту награда уже выдана,
     и сбой журнала не должен ломать ответ игроку (ошибка попадёт в лог)."""
     try:
-        await get_transactions().insert_one({
-            "user_id": user_id,
-            "type": type_,
-            "laurels": laurels,   # может быть отрицательным (списание)
-            "xp": xp,
-            "meta": meta or {},
-            "created_at": datetime.now(timezone.utc),
-        })
+        await get_transactions().insert_one(
+            make_transaction_doc(user_id, type_, laurels, xp, meta))
         return True
     except Exception:
         log.exception("Не удалось записать операцию %s для пользователя %s", type_, user_id)
