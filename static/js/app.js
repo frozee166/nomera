@@ -9,6 +9,7 @@ import { initSnowflake } from './snowflake.js';
 import { mountMarket, showMarket } from './market.js';
 import { openSell } from './market-sell.js';
 import { openLookup } from './lookup.js';
+import { mountTop, showTop } from './top.js';
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -89,7 +90,7 @@ function initSnow() {
 }
 
 /* ---------- Вкладки ---------- */
-const HOOKS = { spin: showSpin, stash: showInventory, market: showMarket };   // вызываются при открытии вкладки
+const HOOKS = { spin: showSpin, stash: showInventory, market: showMarket, top: showTop };   // вызываются при открытии вкладки
 let cur = 'spin';
 function showTab(name, silent = false) {
   if (!$('#tab-' + name)) return;
@@ -136,6 +137,7 @@ function start() {
   mountSpin();         // сам запрашивает /api/spin/status
   mountInventory();    // список грузится при первом открытии вкладки
   mountMarket();       // лента рынка грузится при первом открытии вкладки
+  mountTop();          // топ грузится при каждом открытии вкладки (кэш 30 с)
   showTab('spin', true);
   initBonusBadge();    // золотая точка на «Ещё», если есть что забрать
   initSnowflake();     // золотая снежинка
