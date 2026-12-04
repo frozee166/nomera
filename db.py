@@ -1,5 +1,5 @@
 """Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates,
-transactions, daily_tasks, pending_refs, listings, sales и favorites.
+transactions, daily_tasks, pending_refs, listings, sales, favorites и upgrade_log.
 get_client() нужен рынку: сделки выполняются в транзакциях (client.start_session)."""
 import logging
 from datetime import datetime, timezone
@@ -70,6 +70,9 @@ async def connect() -> None:
     # Избранное хранится по номеру (страна + key), поэтому переживает перевыставление
     await _db.favorites.create_index(
         [("user_id", 1), ("country", 1), ("key", 1)], unique=True)
+    # --- Апгрейдер ---
+    # Лог запусков: разбор жалоб и подсчёт лимита запусков за час
+    await _db.upgrade_log.create_index([("user_id", 1), ("created_at", -1)])
     log.info("MongoDB подключена, индексы готовы")
 
 
@@ -134,6 +137,13 @@ def get_favorites() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.favorites
+
+
+def get_upgrade_log() -> AsyncIOMotorCollection:
+    """Журнал запусков Апгрейдера (для разбора жалоб)."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.upgrade_log
 
 
 def make_transaction_doc(user_id: int, type_: str, laurels: int = 0, xp: int = 0,
