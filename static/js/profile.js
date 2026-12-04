@@ -23,7 +23,7 @@ const SECTIONS = [
   ['carshop', 'Магазин авто', '🏎️'], ['chat', 'Чат', '💬'], ['vip', 'VIP', '👑'], ['friends', 'Друзья', '🤝'],
 ];
 // Работающие разделы (остальные пока серые заглушки «Скоро»)
-const LIVE = { bonuses: 'Задания и награды', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости' };
+const LIVE = { bonuses: 'Задания и награды', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости' };
 
 export function setProfile(p) { state.profile = p; renderHeader(); renderMore(); }
 
