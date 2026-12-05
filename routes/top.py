@@ -93,7 +93,7 @@ def _public_featured(feat: dict | None) -> dict | None:
 
 
 def _card(doc: dict, place: int, field: str) -> dict:
-    """Карточка игрока. _tid — служебный telegram_id (в ответ не уходит, нужен для is_me)."""
+    """Карточка игрока. _tid — служебный telegram_id для публичного id и is_me."""
     return {
         "place": place,
         "nickname": doc["nickname"],
@@ -114,6 +114,7 @@ def _card(doc: dict, place: int, field: str) -> dict:
 
 def _out(card: dict, uid: int) -> dict:
     out = {k: v for k, v in card.items() if k != "_tid"}
+    out["id"] = card["_tid"]
     out["is_me"] = card["_tid"] == uid
     return out
 

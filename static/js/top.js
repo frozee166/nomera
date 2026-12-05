@@ -339,7 +339,9 @@ function openPlayerCard(it, kind) {
     <div class="pc-place">Место ${fmt(it.place)} · по ${KINDS[k].label}</div>
     <div class="pc-stats">${stats}</div>
     <div class="pc-pl">${it.featured ? `<span class="pl-w">${renderPlate(it.featured, 'md')}</span>` : '<span class="pc-no">Номер не выбран</span>'}</div>
+    ${it.id && !it.is_me ? '<button class="btn pc-trade" data-trade>Предложить обмен</button>' : ''}
   </div>`);
+  m.el.querySelector('[data-trade]')?.addEventListener('click', () => { m.close(); document.dispatchEvent(new CustomEvent('screen', { detail: { name: 'trades', player: { id: it.id, nickname: it.nickname, avatar: it.avatar, level: it.level }, source: 'top' } })); });
   return m;
 }
 

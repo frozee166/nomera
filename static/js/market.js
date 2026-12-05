@@ -125,7 +125,7 @@ function card(it, note = '') {
     ? '<button class="btn ghost lb" data-act="cancel">Снять</button>'
     : '<button class="btn lb" data-act="buy">Купить</button>'}</div>
     ${note ? `<div class="l-note">${note}</div>` : ''}
-    ${mine ? '' : `<div class="l-sub"><button class="fav ${it.is_favorite ? 'on' : ''}" data-act="fav" aria-label="Избранное"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.6-9-9.2A5 5 0 0112 7.5a5 5 0 019 3.3C19 15.4 12 20 12 20z"/></svg></button><button class="lx" data-act="soon">Предложить обмен<small>Скоро</small></button></div>`}
+    ${mine ? '' : `<div class="l-sub"><button class="fav ${it.is_favorite ? 'on' : ''}" data-act="fav" aria-label="Избранное"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.6-9-9.2A5 5 0 0112 7.5a5 5 0 019 3.3C19 15.4 12 20 12 20z"/></svg></button><button class="lx" data-act="trade">Предложить обмен</button></div>`}
   </article>`;
 }
 
@@ -438,6 +438,7 @@ async function onBodyClick(e) {
   const btn = e.target.closest('[data-act]'); if (!btn) return;
   const it = S.byId.get(btn.closest('.lcard')?.dataset.id); if (!it) return;
   const act = btn.dataset.act;
+  if (act === 'trade') return document.dispatchEvent(new CustomEvent('screen', { detail: { name: 'trades', player: { id: it.seller_id, nickname: it.seller_nickname }, source: 'market' } }));
   if (act === 'soon') return soon();
   if (act === 'clock') { haptic.tap(); return openSales(it.rarity); }
   if (act === 'buy') return confirmBuy(it, { onDone: () => removeCard(it.id), onFail: loadTab });

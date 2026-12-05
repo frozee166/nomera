@@ -114,9 +114,10 @@ async def _get_user(uid: int, projection: dict | None = None) -> dict:
 
 
 def public_listing(doc: dict, uid: int, fav_keys: set) -> dict:
-    """Объявление для клиента. Без seller_id и внутренних _id номеров."""
+    """Объявление для клиента. Внутренние _id номеров не раскрываем."""
     return {
         "id": str(doc["_id"]),
+        "seller_id": doc["seller_id"],
         "display": doc["display"],
         "country": doc["country"],
         "region": doc.get("region"),
@@ -132,6 +133,22 @@ def public_listing(doc: dict, uid: int, fav_keys: set) -> dict:
 def _public_plate(doc: dict) -> dict:
     return {"display": doc["display"], "country": doc["country"],
             "rarity": doc["rarity"], "region": doc.get("region")}
+
+
+def _public_lookup(plate: dict, owner: dict | None, listing: dict | None) -> dict:
+    """Публичный результат поиска номера с Telegram ID владельца, если профиль есть."""
+    return {
+        "exists": True,
+        "display": plate["display"],
+        "country": plate["country"],
+        "rarity": plate["rarity"],
+        "owner_id": owner["telegram_id"] if owner else None,
+        "owner_nickname": owner["nickname"] if owner else None,
+        "owner_level": level_info(owner.get("xp", 0))["level"] if owner else None,
+        "listed": bool(plate.get("listed")),
+        "price": listing["price"] if listing else None,
+        "listing_id": str(listing["_id"]) if listing else None,
+    }
 
 
 async def _fav_keys(uid: int, docs: list[dict]) -> set:
@@ -600,7 +617,7 @@ async def market_favorites(tg: dict = Depends(get_current_user)):
 
 @router.get("/plates/lookup")
 async def plates_lookup(country: str, q: str, tg: dict = Depends(get_current_user)):
-    """Кто владеет номером. Telegram id владельца не раскрываем."""
+    """Кто владеет номером."""
     uid = tg["id"]
     _rate_limit("lookup", uid)
     if country not in rr.COUNTRIES:
@@ -615,20 +632,11 @@ async def plates_lookup(country: str, q: str, tg: dict = Depends(get_current_use
     if plate is None:
         return {"exists": False, "message": "Номер свободен, его можно выбить в прокрутках"}
 
-    owner = await get_users().find_one({"telegram_id": plate["owner_id"]}, {"nickname": 1, "xp": 1})
+    owner = await get_users().find_one(
+        {"telegram_id": plate["owner_id"]}, {"telegram_id": 1, "nickname": 1, "xp": 1})
     listed = bool(plate.get("listed"))
     listing = None
     if listed:
         listing = await get_listings().find_one(
             {"plate_id": plate["_id"], "status": "active"}, {"price": 1})
-    return {
-        "exists": True,
-        "display": plate["display"],
-        "country": plate["country"],
-        "rarity": plate["rarity"],
-        "owner_nickname": owner["nickname"] if owner else None,
-        "owner_level": level_info(owner.get("xp", 0))["level"] if owner else None,
-        "listed": listed,
-        "price": listing["price"] if listing else None,
-        "listing_id": str(listing["_id"]) if listing else None,
-    }
+    return _public_lookup(plate, owner, listing)

@@ -208,6 +208,19 @@ class NotifyIn(BaseModel):
     enabled: bool
 
 
+# ---------- Конфигурация ----------
+@router.get("/trades/config")
+async def trades_config(tg: dict = Depends(get_current_user)):
+    """Публичные для Mini App лимиты обменов. Числа читаются только из trade_config."""
+    return {
+        "max_items_per_side": tc.TRADE_MAX_PLATES,
+        "max_laurels": tc.TRADE_MAX_LAURELS,
+        "ttl_hours": tc.TRADE_TTL_HOURS,
+        "max_active_out": tc.TRADE_MAX_ACTIVE_OUT,
+        "daily_limit": tc.TRADE_DAILY_LIMIT,
+    }
+
+
 # ---------- Чужой склад ----------
 @router.get("/trades/player/{user_id}/plates")
 async def player_plates(

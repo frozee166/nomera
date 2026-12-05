@@ -1,7 +1,7 @@
 /* Профиль: состояние, шапка, карточка во вкладке «Ещё», окно регистрации/редактирования */
 import { $, api, esc, toast, haptic, soon } from './api.js';
 
-export const state = { profile: null, badge: {}, isAdmin: false };   // badge: точки-индикаторы по разделам
+export const state = { profile: null, badge: {}, isAdmin: false, tradeCount: 0 };   // badge: точки-индикаторы по разделам
 const NICK_RE = /^[A-Za-z0-9_А-Яа-яЁё]{3,16}$/;
 
 // 8 аватарок-пресетов (id совпадают с бэкендом)
@@ -20,11 +20,11 @@ export const avatarSvg = (id) => `<svg viewBox="0 0 48 48">${AVATARS[id] || AVAT
 const SECTIONS = [
   ['bonuses', 'Бонусы', '🎁'], ['duels', 'Дуэли', '⚔️'], ['workshop', 'Мастерская', '🛠️'], ['upgrader', 'Апгрейдер', '⬆️'],
   ['odds', 'Типы и шансы', '🎯'], ['top', 'Топ', '🏆'], ['garage', 'Мой гараж', '🚗'], ['search', 'Поиск', '🔍'], ['shop', 'Магазин', '🛒'],
-  ['carshop', 'Магазин авто', '🏎️'], ['chat', 'Чат', '💬'], ['vip', 'VIP', '👑'], ['friends', 'Друзья', '🤝'],
+  ['carshop', 'Магазин авто', '🏎️'], ['trades', 'Обмены', '🔄'], ['chat', 'Чат', '💬'], ['vip', 'VIP', '👑'], ['friends', 'Друзья', '🤝'],
 ];
 const ADMIN_SECTION = ['admin', 'Админ', '🧪'];   // в DOM только у админа (state.isAdmin)
 // Работающие разделы (остальные пока серые заглушки «Скоро»)
-const LIVE = { bonuses: 'Задания и награды', duels: 'Заезд на 402 метра', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд', admin: 'Только для тестов' };
+const LIVE = { bonuses: 'Задания и награды', duels: 'Заезд на 402 метра', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд', trades: 'Предложения игроков', admin: 'Только для тестов' };
 
 export function setProfile(p) { state.profile = p; renderHeader(); renderMore(); }
 
@@ -36,6 +36,20 @@ export function setBadge(key, on) {
   state.badge[key] = !!on;
   document.querySelector(`#more-home [data-sec="${key}"]`)?.classList.toggle('has-dot', !!on);
   document.querySelector('#nav [data-tab="more"]')?.classList.toggle('has-dot', Object.values(state.badge).some(Boolean));
+}
+
+export function setTradeCount(value) {
+  const n = Math.max(0, Number(value) || 0);
+  state.tradeCount = n;
+  setBadge('trades', n > 0);
+  const count = n > 99 ? '99+' : String(n);
+  const tile = document.querySelector('#more-home [data-sec="trades"]');
+  const nav = document.querySelector('#nav [data-tab="more"]');
+  for (const el of [tile, nav]) {
+    if (!el) continue;
+    el.classList.toggle('has-count', n > 0);
+    if (n > 0) el.dataset.count = count; else delete el.dataset.count;
+  }
 }
 
 // Обновить профиль данными из ответа API (лавры, XP, уровень, победы/поражения в дуэлях), остальное не трогаем
@@ -68,7 +82,8 @@ function renderMore() {
       <div class="st"><b>${esc(p.duel_wins ?? 0)}</b><small>Победы в дуэлях</small></div>
       <div class="st"><b>${esc(p.duel_losses ?? 0)}</b><small>Поражения</small></div>
     </div>
-    <div class="grid">${sections.map(([id, n, e]) => `<button class="tile ${LIVE[id] ? '' : 'soon'} ${state.badge[id] ? 'has-dot' : ''}" data-sec="${id}"><span class="e">${e}</span><b>${n}</b><small>${LIVE[id] || 'Скоро'}</small></button>`).join('')}</div>`;
+    <div class="grid">${sections.map(([id, n, e]) => `<button class="tile ${LIVE[id] ? '' : 'soon'} ${state.badge[id] ? 'has-dot' : ''} ${id === 'trades' && state.tradeCount ? 'has-count' : ''}" data-sec="${id}" ${id === 'trades' && state.tradeCount ? `data-count="${state.tradeCount > 99 ? '99+' : state.tradeCount}"` : ''}><span class="e">${e}</span><b>${n}</b><small>${LIVE[id] || 'Скоро'}</small></button>`).join('')}</div>`;
+  if (state.tradeCount) setTradeCount(state.tradeCount);
 }
 
 /* ---------- Окно регистрации / редактирования ---------- */

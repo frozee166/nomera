@@ -51,6 +51,7 @@ export function openLookup() {
       <div class="mrow">${flag(d.country)}${esc(COUNTRIES[d.country]?.name ?? d.country)}</div>
       <div class="mrow">Владелец: <b>${esc(d.owner_nickname ?? '—')}</b>${mine ? ' <em class="mine">Это вы</em>' : ''}</div>
       ${d.owner_level != null ? `<div class="mrow dim">Уровень ${esc(d.owner_level)}</div>` : ''}
+      ${d.owner_id && !mine ? '<button class="btn ghost lk-trade" id="lk-trade">Предложить обмен</button>' : ''}
       ${d.listed && d.price != null
     ? `<div class="lk-sale"><span class="price">${LAU} ${fmtNum(d.price)}</span>${mine ? '<span class="dim">на продаже</span>' : '<button class="btn lb" id="lk-buy">Купить</button>'}</div>`
     : (d.listed ? '<div class="mrow dim">Выставлен на продажу</div>' : '<div class="mrow dim">Не продаётся</div>')}
@@ -59,5 +60,6 @@ export function openLookup() {
       { id: d.listing_id, display: d.display, country: d.country, region: it.region, rarity: d.rarity, price: d.price },
       { onDone: search, onFail: search },   // после покупки или ошибки показываем актуальный результат
     ));
+    $('#lk-trade', res)?.addEventListener('click', () => { hideModal(m); document.dispatchEvent(new CustomEvent('screen', { detail: { name: 'trades', player: { id: d.owner_id, nickname: d.owner_nickname, level: d.owner_level }, source: 'lookup' } })); });
   }
 }

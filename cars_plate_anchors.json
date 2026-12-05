@@ -1,0 +1,350 @@
+[
+ {
+  "car_id": 1,
+  "image": "2107.jpg",
+  "slot": {
+   "cx": 0.499,
+   "cy": 0.6431,
+   "w": 0.2266,
+   "h": 0.0459
+  },
+  "plate_w": 0.2266,
+  "mode": "fit"
+ },
+ {
+  "car_id": 2,
+  "image": "21099.jpg",
+  "slot": {
+   "cx": 0.5015,
+   "cy": 0.5933,
+   "w": 0.2334,
+   "h": 0.0498
+  },
+  "plate_w": 0.2334,
+  "mode": "fit"
+ },
+ {
+  "car_id": 3,
+  "image": "2112.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.6143,
+   "w": 0.2207,
+   "h": 0.0469
+  },
+  "plate_w": 0.2207,
+  "mode": "fit"
+ },
+ {
+  "car_id": 4,
+  "image": "priora.jpg",
+  "slot": {
+   "cx": 0.4995,
+   "cy": 0.6372,
+   "w": 0.2139,
+   "h": 0.0439
+  },
+  "plate_w": 0.2139,
+  "mode": "fit"
+ },
+ {
+  "car_id": 5,
+  "image": "lada_granta.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.5908,
+   "w": 0.1934,
+   "h": 0.041
+  },
+  "plate_w": 0.1934,
+  "mode": "fit"
+ },
+ {
+  "car_id": 6,
+  "image": "vesta.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.6318,
+   "w": 0.1855,
+   "h": 0.041
+  },
+  "plate_w": 0.1855,
+  "mode": "fit"
+ },
+ {
+  "car_id": 7,
+  "image": "skyline_gtr33.jpg",
+  "slot": {
+   "cx": 0.5005,
+   "cy": 0.6201,
+   "w": 0.1455,
+   "h": 0.0664
+  },
+  "plate_w": 0.17,
+  "mode": "center"
+ },
+ {
+  "car_id": 8,
+  "image": "bmw_e34.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.6211,
+   "w": 0.1992,
+   "h": 0.041
+  },
+  "plate_w": 0.1992,
+  "mode": "fit"
+ },
+ {
+  "car_id": 9,
+  "image": "bmw_e38_750i.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.6089,
+   "w": 0.2168,
+   "h": 0.0459
+  },
+  "plate_w": 0.2168,
+  "mode": "fit"
+ },
+ {
+  "car_id": 10,
+  "image": "mercedes_c200_matic.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.6475,
+   "w": 0.207,
+   "h": 0.043
+  },
+  "plate_w": 0.207,
+  "mode": "fit"
+ },
+ {
+  "car_id": 11,
+  "image": "Silvia_s13.jpg",
+  "slot": {
+   "cx": 0.499,
+   "cy": 0.6328,
+   "w": 0.1348,
+   "h": 0.0605
+  },
+  "plate_w": 0.17,
+  "mode": "center"
+ },
+ {
+  "car_id": 12,
+  "image": "mustang.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.627,
+   "w": 0.1191,
+   "h": 0.0527
+  },
+  "plate_w": 0.17,
+  "mode": "center"
+ },
+ {
+  "car_id": 13,
+  "image": "audi_rs2.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.6157,
+   "w": 0.207,
+   "h": 0.0439
+  },
+  "plate_w": 0.207,
+  "mode": "fit"
+ },
+ {
+  "car_id": 14,
+  "image": "tayota_mark2.jpg",
+  "slot": {
+   "cx": 0.5005,
+   "cy": 0.6265,
+   "w": 0.1338,
+   "h": 0.0557
+  },
+  "plate_w": 0.17,
+  "mode": "center"
+ },
+ {
+  "car_id": 15,
+  "image": "gtr_2.6L.jpg",
+  "slot": {
+   "cx": 0.5005,
+   "cy": 0.627,
+   "w": 0.1338,
+   "h": 0.0566
+  },
+  "plate_w": 0.17,
+  "mode": "center"
+ },
+ {
+  "car_id": 16,
+  "image": "mercedes_w140_s600.jpg",
+  "slot": {
+   "cx": 0.4995,
+   "cy": 0.7148,
+   "w": 0.2451,
+   "h": 0.0527
+  },
+  "plate_w": 0.2451,
+  "mode": "fit"
+ },
+ {
+  "car_id": 17,
+  "image": "audi_a8.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.6504,
+   "w": 0.2012,
+   "h": 0.041
+  },
+  "plate_w": 0.2012,
+  "mode": "fit"
+ },
+ {
+  "car_id": 18,
+  "image": "bmw_m3_g81.jpg",
+  "slot": {
+   "cx": 0.4995,
+   "cy": 0.646,
+   "w": 0.208,
+   "h": 0.0439
+  },
+  "plate_w": 0.208,
+  "mode": "fit"
+ },
+ {
+  "car_id": 19,
+  "image": "bmw_m5_f90.jpg",
+  "slot": {
+   "cx": 0.4995,
+   "cy": 0.646,
+   "w": 0.208,
+   "h": 0.0439
+  },
+  "plate_w": 0.208,
+  "mode": "fit"
+ },
+ {
+  "car_id": 20,
+  "image": "bmw_e61_touring.jpg",
+  "slot": {
+   "cx": 0.4995,
+   "cy": 0.6147,
+   "w": 0.2021,
+   "h": 0.042
+  },
+  "plate_w": 0.2021,
+  "mode": "fit"
+ },
+ {
+  "car_id": 21,
+  "image": "supra_a80.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.6016,
+   "w": 0.1211,
+   "h": 0.0547
+  },
+  "plate_w": 0.17,
+  "mode": "center"
+ },
+ {
+  "car_id": 22,
+  "image": "bmw_m4.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.6025,
+   "w": 0.1211,
+   "h": 0.0547
+  },
+  "plate_w": 0.17,
+  "mode": "center"
+ },
+ {
+  "car_id": 23,
+  "image": "bmw_e60.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.6025,
+   "w": 0.1738,
+   "h": 0.0352
+  },
+  "plate_w": 0.1738,
+  "mode": "fit"
+ },
+ {
+  "car_id": 24,
+  "image": "mercedes_c63_amg.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.6147,
+   "w": 0.1738,
+   "h": 0.0342
+  },
+  "plate_w": 0.1738,
+  "mode": "fit"
+ },
+ {
+  "car_id": 25,
+  "image": "bmw_f10.jpg",
+  "slot": {
+   "cx": 0.5005,
+   "cy": 0.5864,
+   "w": 0.1846,
+   "h": 0.0381
+  },
+  "plate_w": 0.1846,
+  "mode": "fit"
+ },
+ {
+  "car_id": 26,
+  "image": "audi_rs6.jpg",
+  "slot": {
+   "cx": 0.5,
+   "cy": 0.5542,
+   "w": 0.1602,
+   "h": 0.0342
+  },
+  "plate_w": 0.1602,
+  "mode": "fit"
+ },
+ {
+  "car_id": 27,
+  "image": "gelik.jpg",
+  "slot": {
+   "cx": 0.5005,
+   "cy": 0.6152,
+   "w": 0.1748,
+   "h": 0.0352
+  },
+  "plate_w": 0.1748,
+  "mode": "fit"
+ },
+ {
+  "car_id": 28,
+  "image": "ford_fokus_rs_mk3_2018.jpg",
+  "slot": {
+   "cx": 0.5029,
+   "cy": 0.6055,
+   "w": 0.1914,
+   "h": 0.0391
+  },
+  "plate_w": 0.1914,
+  "mode": "fit"
+ },
+ {
+  "car_id": 29,
+  "image": "tayota_camri3.5.jpg",
+  "slot": {
+   "cx": 0.5029,
+   "cy": 0.6323,
+   "w": 0.1914,
+   "h": 0.0381
+  },
+  "plate_w": 0.1914,
+  "mode": "fit"
+ }
+]

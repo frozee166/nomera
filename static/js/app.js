@@ -18,6 +18,7 @@ import { openCarShop, closeCarShop } from './cars-shop.js';
 import { openGarage, closeGarage } from './garage.js';
 import { openDuels, closeDuels } from './duels.js';
 import { openAdmin, closeAdmin, initAdmin } from './admin.js';
+import { openTrades, closeTrades, initTradeBadge, refreshTradeSummary } from './trades.js';
 import { hasModals, closeTopModal } from './car-view.js';   // общий выбор номеров (его импортируют workshop.js и upgrader.js)
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
@@ -110,16 +111,18 @@ function showTab(name, silent = false) {
   const changed = name !== cur;
   cur = name;
   if (!silent && (changed || name === 'spin')) HOOKS[name]?.();
+  if (!silent && name === 'more') refreshTradeSummary();
   if (!silent && changed) tg?.HapticFeedback?.selectionChanged?.();
 }
 
 /* ---------- Экраны внутри «Ещё» (Бонусы, Друзья, Мастерская, Апгрейдер, Типы и шансы, Магазин авто, Гараж, Дуэли, Админ) с кнопкой «Назад».
    «Топ» — отдельная вкладка нижней навигации: плитка в «Ещё» просто переключает на неё. ---------- */
-const SCREENS = { bonuses: { open: openBonuses, close: closeBonuses }, friends: { open: openFriends }, workshop: { open: openWorkshop, close: closeWorkshop }, upgrader: { open: openUpgrader, close: closeUpgrader }, odds: { open: openOdds, close: closeOdds },
+const SCREENS = { bonuses: { open: openBonuses, close: closeBonuses }, friends: { open: openFriends }, trades: { open: openTrades, close: closeTrades }, workshop: { open: openWorkshop, close: closeWorkshop }, upgrader: { open: openUpgrader, close: closeUpgrader }, odds: { open: openOdds, close: closeOdds },
   carshop: { open: openCarShop, close: closeCarShop }, garage: { open: openGarage, close: closeGarage }, duels: { open: openDuels, close: closeDuels },
   admin: { open: openAdmin, close: closeAdmin } };
 let sub = null;
-function openScreen(name) {
+function openScreen(detail) {
+  const name = typeof detail === 'string' ? detail : detail?.name;
   if (name === 'top') return showTab('top');   // плитка «Топ» в «Ещё»
   const s = SCREENS[name]; if (!s) return;
   if (sub) closeScreen();
@@ -131,7 +134,7 @@ function openScreen(name) {
   $('#sub-back').onclick = closeScreen;
   window.scrollTo(0, 0);
   tg?.BackButton?.show?.();   // системная кнопка «Назад» Telegram
-  s.open($('#sub-body'));
+  s.open($('#sub-body'), typeof detail === 'object' ? detail : null);
 }
 function closeScreen() {
   if (!sub) return;
@@ -156,6 +159,7 @@ function start() {
   initBonusBadge();    // золотая точка на «Ещё», если есть что забрать
   initSnowflake();     // золотая снежинка
   initAdmin();         // один запрос GET /api/admin/me; не админ (404) — молча игнорируем
+  initTradeBadge();
 }
 
 async function loadProfile() {
