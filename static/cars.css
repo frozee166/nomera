@@ -1,0 +1,99 @@
+/* NOMER CLUB — шаг 6Б: машины, магазин авто, гараж */
+
+/* Классы машин (tier): от серого к золоту. --rc / --rc-rgb используют рамки, чипы и окна */
+.t-1{--rc:#8d9298;--rc-rgb:141,146,152}
+.t-2{--rc:#a9a58f;--rc-rgb:169,165,143}
+.t-3{--rc:#c0a76b;--rc-rgb:192,167,107}
+.t-4{--rc:#d8b45f;--rc-rgb:216,180,95}
+.t-5{--rc:#f2c75e;--rc-rgb:242,199,94}
+
+/* ---------- Машина с номером (car-view.js) ---------- */
+.cv{position:relative;display:block;width:100%;aspect-ratio:1/1;overflow:hidden;border-radius:14px;
+  background:radial-gradient(ellipse at 50% 72%,rgba(232,192,122,.13),transparent 62%)}
+.cv img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .35s;
+  user-select:none;-webkit-user-drag:none;pointer-events:none}
+.cv.rdy img{opacity:1}
+/* скелетон, пока картинка грузится */
+.cv::before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 0,rgba(255,255,255,.07) 50%,transparent 100%);
+  background-size:200% 100%;animation:shim 1.2s linear infinite}
+.cv.rdy::before{display:none}
+/* номер: позиция и размер задаёт JS */
+.cv-plate{position:absolute;transform:translate(-50%,-50%);pointer-events:none}
+.cv-plate-in{position:absolute;left:0;top:0;width:max-content;transform-origin:0 0}
+.cv-plate-in .pl{max-width:none;box-shadow:0 .08em .25em rgba(0,0,0,.5)}
+.cv.flash .cv-plate{animation:cvpop .8s ease-out}
+.cv.flash::after{content:'';position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(circle at 50% 62%,rgba(255,224,138,.85) 0,rgba(255,224,138,.25) 35%,transparent 60%);animation:flash .8s ease-out forwards}
+@keyframes cvpop{0%{filter:brightness(3) drop-shadow(0 0 10px #ffe08a)}100%{filter:none}}
+
+/* ---------- Характеристики ---------- */
+.sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.sp-t{display:flex;flex-direction:column;gap:3px;min-width:0;padding:10px 12px;border-radius:14px;background:var(--bg-2);border:1px solid var(--border)}
+.sp-t small{font-size:11px;font-weight:700;color:var(--text-dim)}
+.sp-t b{font-size:16px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-bar{display:block;height:3px;margin-top:5px;border-radius:2px;background:var(--bg);overflow:hidden}
+.sp-bar i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,var(--gold-2),var(--gold));transition:width .5s}
+
+/* ---------- Окно машины ---------- */
+.cw .cw-img{margin:0 -4px 6px}
+.cw-title b{display:block;padding-right:34px;font-size:21px;font-weight:800;line-height:1.2;color:var(--gold)}
+.cw-title small{display:block;margin-top:2px;font-size:13px;font-weight:600;color:var(--text-dim)}
+.cw-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
+.cw-tier{padding:4px 11px;border-radius:10px;font-size:12px;font-weight:800;color:var(--rc);background:rgba(var(--rc-rgb),.14);border:1px solid rgba(var(--rc-rgb),.55)}
+.cw-buy{margin-top:16px}
+.cw-buy .btn{margin-top:0}
+.btn.off{background:var(--card-2);color:var(--text-dim);border:1px solid var(--border)}
+.btn.off:disabled{opacity:1}
+.btn.ghost.dng{border-color:#7a3a35;color:#ff9d94}
+.gw-btns{display:grid;gap:0;margin-top:8px}
+.gw-btns .btn{margin-top:10px}
+
+/* ---------- Магазин авто ---------- */
+.cs-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.cs-head .sub-p{margin:-8px 0 12px}
+.cs-bal{flex:none;margin-top:12px;padding:7px 12px;border-radius:16px;background:var(--card);border:1px solid var(--gold-dark);font-weight:800;font-size:14px;color:var(--gold);white-space:nowrap}
+.cs .search{margin:0 0 10px}
+.cs-lab{margin:6px 0 4px;font-size:12px;font-weight:700;color:var(--text-dim)}
+.cs-count{margin:6px 2px 10px;font-size:13px;font-weight:700;color:var(--text-dim)}
+.cs-count b{color:var(--gold)}
+.cs-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.cs-card{display:flex;flex-direction:column;gap:3px;min-width:0;padding:8px 8px 11px;border-radius:18px;text-align:left;
+  background:linear-gradient(160deg,var(--card-2),var(--card));border:1px solid rgba(var(--rc-rgb),.45);border-bottom:2px solid var(--rc)}
+.cs-card.t-4,.cs-card.t-5{box-shadow:0 0 14px rgba(var(--rc-rgb),.25)}
+.cs-card.sk{border-bottom-color:var(--border)}
+.cs-img{position:relative;display:block;margin-bottom:4px}
+.cs-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.4em;font-size:14px;font-weight:800;line-height:1.2}
+.cs-sub{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:11.5px;font-weight:600;color:var(--text-dim)}
+.cs-price{display:flex;align-items:center;gap:5px;margin-top:4px;font-size:16px;font-weight:800;color:var(--gold)}
+.cs-own{position:absolute;top:2px;right:2px;font-style:normal;padding:3px 8px;border-radius:10px;font-size:10.5px;font-weight:800;color:var(--gold);background:var(--ok);border:1px solid var(--gold-dark)}
+.cs-own.in{position:static;margin-left:8px}
+
+/* ---------- Мой гараж ---------- */
+.g-sum{margin:0 0 12px;padding:12px 14px;font-size:14px;font-weight:700;color:var(--text-dim)}
+.g-sum b{color:var(--gold)}
+.g-card{display:flex;flex-direction:column;gap:8px;width:100%;margin-bottom:10px;padding:10px 10px 14px;border-radius:20px;text-align:left;
+  background:linear-gradient(160deg,var(--card-2),var(--card));border:1px solid rgba(var(--rc-rgb),.45);border-bottom:2px solid var(--rc)}
+.g-card.t-4,.g-card.t-5{box-shadow:0 0 14px rgba(var(--rc-rgb),.25)}
+.g-card.sk{border-bottom-color:var(--border)}
+.g-img{display:block}
+.g-name{display:block;padding:0 4px}
+.g-name b{display:block;font-size:17px;font-weight:800}
+.g-name small{font-size:12.5px;font-weight:600;color:var(--text-dim)}
+.g-stats{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0 4px;font-size:13px;font-weight:700;color:var(--text-dim)}
+.g-stats b{color:var(--text)}
+.g-plate{padding:0 4px;font-size:13.5px;font-weight:700;color:var(--text-dim)}
+.g-plate b{font-family:'Roboto Mono',ui-monospace,monospace;color:var(--gold)}
+.g-plate.none{font-weight:600}
+.cw-meta .g-plate{padding:0;text-align:right}
+.g-note{margin:14px 4px 0;font-size:12px;line-height:1.4;color:var(--text-dim)}
+
+/* ---------- Покупка: вспышка и конфетти из снежинок ---------- */
+.cburst{position:fixed;inset:0;z-index:90;pointer-events:none;overflow:hidden}
+.cburst .cbf{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,rgba(232,192,122,.7) 0,rgba(232,192,122,.22) 40%,transparent 70%);animation:flash .9s ease-out forwards}
+.cburst .cbs{position:absolute;left:50%;top:45%;width:var(--s);height:var(--s);margin:calc(var(--s) / -2) 0 0 calc(var(--s) / -2);color:var(--c);opacity:0;
+  animation:cbs 1.5s ease-out forwards;animation-delay:var(--dl)}
+.cburst .cbs svg{width:100%;height:100%;stroke-width:1.8}
+@keyframes cbs{0%{opacity:1;transform:translate(0,0) rotate(0) scale(.6)}
+  70%{opacity:1}
+  100%{opacity:0;transform:translate(var(--x),calc(var(--y) + 140px)) rotate(var(--r)) scale(1)}}
+@media (prefers-reduced-motion:reduce){.cburst{display:none}.cv::before{animation:none}.cv.flash::after,.cv.flash .cv-plate{animation:none}}
