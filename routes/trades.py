@@ -322,11 +322,22 @@ async def trade_create(body: CreateIn, request: Request, tg: dict = Depends(get_
         "day": today,
         "created_at": now, "expires_at": tr.calc_expires_at(now), "resolved_at": None,
     }
+    async def insert_offer(session):
+        # Синхронизация по профилям не даёт создать обмен параллельно транзакционной блокировке.
+        await get_users().update_one({"telegram_id": uid}, {"$inc": {"blocks_lock": 1}},
+                                     session=session)
+        await get_users().update_one({"telegram_id": body.to_id}, {"$inc": {"blocks_lock": 1}},
+                                     session=session)
+        if await blocks.is_blocked(uid, body.to_id, session=session):
+            raise HTTPException(403, ERR_BLOCKED)
+        result = await trades.insert_one(doc, session=session)
+        return result.inserted_id
+
     try:
-        res = await trades.insert_one(doc)
+        inserted_id = await iss.run_tx(insert_offer)
     except DuplicateKeyError:
         raise HTTPException(409, "Такое предложение этому игроку уже отправлено и ещё действует.")
-    doc["_id"] = res.inserted_id
+    doc["_id"] = inserted_id
 
     # Уведомление: best effort, сбой не ломает создание предложения
     bot = getattr(request.app.state, "bot", None)
@@ -418,6 +429,8 @@ async def trade_accept(trade_id: str, tg: dict = Depends(get_current_user)):
             if cur is None or cur["to_id"] != uid:
                 raise HTTPException(404, ERR_NOT_FOUND)
             raise _status_error(cur["status"])
+        if await blocks.is_blocked(uid, t["from_id"], session=session):
+            raise HTTPException(403, ERR_BLOCKED)
         if tr.is_expired(t["expires_at"], now):
             raise _TradeFail("expired", "Срок предложения истёк.")
 

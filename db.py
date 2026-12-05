@@ -1,5 +1,6 @@
 """Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates,
-transactions, daily_tasks, pending_refs, listings, sales, favorites, upgrade_log, garage, duels, trades и admin_log.
+transactions, daily_tasks, pending_refs, listings, sales, favorites, upgrade_log, garage, duels,
+trades, blocks, dm_threads, dm_messages, reports и admin_log.
 get_client() нужен рынку: сделки выполняются в транзакциях (client.start_session)."""
 import logging
 from datetime import datetime, timezone
@@ -11,6 +12,7 @@ from motor.motor_asyncio import (
 )
 
 import config
+import dm_config as dc
 
 log = logging.getLogger("nomer-club.db")
 
@@ -112,6 +114,22 @@ async def connect() -> None:
     # Одинаковое предложение между теми же игроками не может быть активным дважды (защита от гонки)
     await _db.trades.create_index(
         [("offer_key", 1)], unique=True, partialFilterExpression={"status": "pending"})
+    # Блокировки игроков
+    await _db.blocks.create_index([("blocker_id", 1), ("blocked_id", 1)], unique=True)
+    await _db.blocks.create_index([("blocked_id", 1)])
+    # Личные диалоги: одна отсортированная пара пользователей
+    await _db.dm_threads.create_index([("user_lo", 1), ("user_hi", 1)], unique=True)
+    await _db.dm_threads.create_index([("user_lo", 1), ("last_at", -1)])
+    await _db.dm_threads.create_index([("user_hi", 1), ("last_at", -1)])
+    # Сообщения и автоматическое удаление через 90 дней
+    await _db.dm_messages.create_index([("thread_id", 1), ("created_at", -1)])
+    await _db.dm_messages.create_index([("from_id", 1), ("created_at", -1)])
+    await _db.dm_messages.create_index(
+        "created_at", expireAfterSeconds=dc.DM_TTL_DAYS * 24 * 3600)
+    # Жалобы для очереди модерации и истории репортёра
+    await _db.reports.create_index([("status", 1), ("created_at", -1)])
+    await _db.reports.create_index([("reporter_id", 1), ("created_at", -1)])
+    await _db.reports.create_index([("reporter_id", 1), ("day", 1)])
     log.info("MongoDB подключена, индексы готовы")
 
 
@@ -211,6 +229,34 @@ def get_admin_log() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.admin_log
+
+
+def get_blocks() -> AsyncIOMotorCollection:
+    """Блокировки (blocker_id, blocked_id — Telegram ID)."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.blocks
+
+
+def get_dm_threads() -> AsyncIOMotorCollection:
+    """Диалоги личных сообщений."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.dm_threads
+
+
+def get_dm_messages() -> AsyncIOMotorCollection:
+    """Сообщения личных диалогов."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.dm_messages
+
+
+def get_reports() -> AsyncIOMotorCollection:
+    """Жалобы игроков и снимки жалуемых диалогов."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.reports
 
 
 def make_transaction_doc(user_id: int, type_: str, laurels: int = 0, xp: int = 0,

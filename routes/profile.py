@@ -170,6 +170,7 @@ async def register(body: RegisterIn, tg: dict = Depends(get_current_user)):
         "free_spins_updated_at": datetime.now(timezone.utc),
         "total_spins": 0,
         "notify_trades": True,  # уведомления об обменах номерами
+        "notify_dm": True,  # уведомления о личных сообщениях
     }
     try:
         await users.insert_one(doc)

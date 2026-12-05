@@ -21,8 +21,8 @@ import config
 import db
 from services import race
 from bot import create_bot, dp
-from routes import (admin, bonus, cars, duels, friends, garage, info, market, profile, spin, tasks,
-                    top, trades, upgrader, workshop)
+from routes import (admin, blocks, bonus, cars, dm, duels, friends, garage, info, market,
+                    profile, reports, spin, tasks, top, trades, upgrader, workshop)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -158,6 +158,10 @@ app.include_router(cars.router)
 app.include_router(garage.router)
 app.include_router(duels.router)
 app.include_router(trades.router)
+app.include_router(blocks.router)
+app.include_router(dm.router)
+app.include_router(reports.router)
+app.include_router(reports.admin_router)
 app.include_router(admin.router)   # тестовая админка: только для ADMIN_TG_IDS, остальным 404
 
 

@@ -15,6 +15,12 @@ WEBAPP_URL: str = os.getenv("WEBAPP_URL", "").rstrip("/")
 # Имя базы данных (необязательная переменная)
 DB_NAME: str = os.getenv("DB_NAME", "nomer_club")
 
+# Настройки проверки текста. Список стоп-слов задаётся через запятую; по умолчанию пуст.
+ALLOW_LINKS: bool = os.getenv("ALLOW_LINKS", "false").strip().lower() in {"1", "true", "yes"}
+STOP_WORDS: tuple[str, ...] = tuple(
+    word.strip().casefold() for word in os.getenv("STOP_WORDS", "").split(",") if word.strip()
+)
+
 # Путь, на который Telegram присылает обновления
 WEBHOOK_PATH: str = "/webhook"
 # Секрет для заголовка X-Telegram-Bot-Api-Secret-Token. Выводим из токена бота,
