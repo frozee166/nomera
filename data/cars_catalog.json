@@ -8,7 +8,7 @@
    "title": "ВАЗ-2107",
    "subtitle": "1.6",
    "full_name": "ВАЗ-2107 (1.6)",
-   "image": "2107.jpg",
+   "image": "2107.webp",
    "tier": 1,
    "specs": {
     "power_hp": 75,
@@ -39,7 +39,7 @@
    "title": "ВАЗ-21099",
    "subtitle": "1.5, инжектор",
    "full_name": "ВАЗ-21099 (1.5, инжектор)",
-   "image": "21099.jpg",
+   "image": "21099.webp",
    "tier": 1,
    "specs": {
     "power_hp": 78,
@@ -70,7 +70,7 @@
    "title": "ВАЗ-2112",
    "subtitle": "1.5 16V",
    "full_name": "ВАЗ-2112 (1.5 16V)",
-   "image": "2112.jpg",
+   "image": "2112.webp",
    "tier": 1,
    "specs": {
     "power_hp": 93,
@@ -101,7 +101,7 @@
    "title": "LADA Priora",
    "subtitle": "1.6 16V",
    "full_name": "LADA Priora (1.6 16V)",
-   "image": "priora.jpg",
+   "image": "priora.webp",
    "tier": 1,
    "specs": {
     "power_hp": 106,
@@ -132,7 +132,7 @@
    "title": "LADA Granta",
    "subtitle": "1.6 16V, 106 л.с.",
    "full_name": "LADA Granta (1.6 16V, 106 л.с.)",
-   "image": "lada_granta.jpg",
+   "image": "lada_granta.webp",
    "tier": 1,
    "specs": {
     "power_hp": 106,
@@ -163,7 +163,7 @@
    "title": "LADA Vesta",
    "subtitle": "1.8, 122 л.с.",
    "full_name": "LADA Vesta (1.8, 122 л.с.)",
-   "image": "vesta.jpg",
+   "image": "vesta.webp",
    "tier": 1,
    "specs": {
     "power_hp": 122,
@@ -194,7 +194,7 @@
    "title": "Nissan Skyline GT-R R33",
    "subtitle": "RB26DETT, заводская",
    "full_name": "Nissan Skyline GT-R R33 (RB26DETT, заводская)",
-   "image": "skyline_gtr33.jpg",
+   "image": "skyline_gtr33.webp",
    "tier": 3,
    "specs": {
     "power_hp": 280,
@@ -225,7 +225,7 @@
    "title": "BMW E34",
    "subtitle": "525i, M50",
    "full_name": "BMW E34 (525i, M50)",
-   "image": "bmw_e34.jpg",
+   "image": "bmw_e34.webp",
    "tier": 2,
    "specs": {
     "power_hp": 192,
@@ -256,7 +256,7 @@
    "title": "BMW E38 750i",
    "subtitle": "5.4 V12",
    "full_name": "BMW E38 750i (5.4 V12)",
-   "image": "bmw_e38_750i.jpg",
+   "image": "bmw_e38_750i.webp",
    "tier": 3,
    "specs": {
     "power_hp": 326,
@@ -287,7 +287,7 @@
    "title": "Mercedes-Benz C200 4Matic",
    "subtitle": "W205, 2.0 turbo",
    "full_name": "Mercedes-Benz C200 4Matic (W205, 2.0 turbo)",
-   "image": "mercedes_c200_matic.jpg",
+   "image": "mercedes_c200_matic.webp",
    "tier": 2,
    "specs": {
     "power_hp": 184,
@@ -318,7 +318,7 @@
    "title": "Nissan Silvia S13",
    "subtitle": "1.8 turbo CA18DET",
    "full_name": "Nissan Silvia S13 (1.8 turbo CA18DET)",
-   "image": "Silvia_s13.jpg",
+   "image": "Silvia_s13.webp",
    "tier": 2,
    "specs": {
     "power_hp": 175,
@@ -349,7 +349,7 @@
    "title": "Ford Mustang GT",
    "subtitle": "S550, 5.0 V8, 450 л.с.",
    "full_name": "Ford Mustang GT (S550, 5.0 V8, 450 л.с.)",
-   "image": "mustang.jpg",
+   "image": "mustang.webp",
    "tier": 4,
    "specs": {
     "power_hp": 450,
@@ -380,7 +380,7 @@
    "title": "Audi RS2 Avant",
    "subtitle": "2.2 turbo",
    "full_name": "Audi RS2 Avant (2.2 turbo)",
-   "image": "audi_rs2.jpg",
+   "image": "audi_rs2.webp",
    "tier": 3,
    "specs": {
     "power_hp": 315,
@@ -411,7 +411,7 @@
    "title": "Toyota Mark II",
    "subtitle": "JZX100 Tourer V, 2.5 turbo",
    "full_name": "Toyota Mark II (JZX100 Tourer V, 2.5 turbo)",
-   "image": "tayota_mark2.jpg",
+   "image": "tayota_mark2.webp",
    "tier": 3,
    "specs": {
     "power_hp": 280,
@@ -442,7 +442,7 @@
    "title": "Nissan Skyline GT-R 2.6",
    "subtitle": "R32, RB26DETT",
    "full_name": "Nissan Skyline GT-R 2.6 (R32, RB26DETT)",
-   "image": "gtr_2.6L.jpg",
+   "image": "gtr_2.6L.webp",
    "tier": 3,
    "specs": {
     "power_hp": 280,
@@ -473,7 +473,7 @@
    "title": "Mercedes-Benz S600",
    "subtitle": "W140, 6.0 V12",
    "full_name": "Mercedes-Benz S600 (W140, 6.0 V12)",
-   "image": "mercedes_w140_s600.jpg",
+   "image": "mercedes_w140_s600.webp",
    "tier": 3,
    "specs": {
     "power_hp": 394,
@@ -504,7 +504,7 @@
    "title": "Audi A8",
    "subtitle": "D3, 4.2 V8",
    "full_name": "Audi A8 (D3, 4.2 V8)",
-   "image": "audi_a8.jpg",
+   "image": "audi_a8.webp",
    "tier": 3,
    "specs": {
     "power_hp": 335,
@@ -535,7 +535,7 @@
    "title": "BMW M3 Touring",
    "subtitle": "G81, Competition xDrive",
    "full_name": "BMW M3 Touring (G81, Competition xDrive)",
-   "image": "bmw_m3_g81.jpg",
+   "image": "bmw_m3_g81.webp",
    "tier": 4,
    "specs": {
     "power_hp": 510,
@@ -566,7 +566,7 @@
    "title": "BMW M5",
    "subtitle": "F90, Competition",
    "full_name": "BMW M5 (F90, Competition)",
-   "image": "bmw_m5_f90.jpg",
+   "image": "bmw_m5_f90.webp",
    "tier": 5,
    "specs": {
     "power_hp": 625,
@@ -597,7 +597,7 @@
    "title": "BMW M5 Touring",
    "subtitle": "E61, 5.0 V10",
    "full_name": "BMW M5 Touring (E61, 5.0 V10)",
-   "image": "bmw_e61_touring.jpg",
+   "image": "bmw_e61_touring.webp",
    "tier": 4,
    "specs": {
     "power_hp": 507,
@@ -628,7 +628,7 @@
    "title": "Toyota Supra",
    "subtitle": "A80, 3.0 twin-turbo, европейская",
    "full_name": "Toyota Supra (A80, 3.0 twin-turbo, европейская)",
-   "image": "supra_a80.jpg",
+   "image": "supra_a80.webp",
    "tier": 3,
    "specs": {
     "power_hp": 330,
@@ -659,7 +659,7 @@
    "title": "BMW M440i",
    "subtitle": "G22, xDrive",
    "full_name": "BMW M440i (G22, xDrive)",
-   "image": "bmw_m4.jpg",
+   "image": "bmw_m4.webp",
    "tier": 3,
    "specs": {
     "power_hp": 374,
@@ -690,7 +690,7 @@
    "title": "BMW E60",
    "subtitle": "530i, 3.0",
    "full_name": "BMW E60 (530i, 3.0)",
-   "image": "bmw_e60.jpg",
+   "image": "bmw_e60.webp",
    "tier": 2,
    "specs": {
     "power_hp": 258,
@@ -721,7 +721,7 @@
    "title": "Mercedes-AMG C63",
    "subtitle": "W204, 6.2 V8",
    "full_name": "Mercedes-AMG C63 (W204, 6.2 V8)",
-   "image": "mercedes_c63_amg.jpg",
+   "image": "mercedes_c63_amg.webp",
    "tier": 4,
    "specs": {
     "power_hp": 457,
@@ -752,7 +752,7 @@
    "title": "BMW F10",
    "subtitle": "535i, 3.0 turbo",
    "full_name": "BMW F10 (535i, 3.0 turbo)",
-   "image": "bmw_f10.jpg",
+   "image": "bmw_f10.webp",
    "tier": 3,
    "specs": {
     "power_hp": 306,
@@ -783,7 +783,7 @@
    "title": "Audi RS6",
    "subtitle": "C7, 4.0 TFSI",
    "full_name": "Audi RS6 (C7, 4.0 TFSI)",
-   "image": "audi_rs6.jpg",
+   "image": "audi_rs6.webp",
    "tier": 5,
    "specs": {
     "power_hp": 560,
@@ -814,7 +814,7 @@
    "title": "Mercedes-Benz G-Class",
    "subtitle": "W463, G500 5.5 V8",
    "full_name": "Mercedes-Benz G-Class (W463, G500 5.5 V8)",
-   "image": "gelik.jpg",
+   "image": "gelik.webp",
    "tier": 4,
    "specs": {
     "power_hp": 388,
@@ -845,7 +845,7 @@
    "title": "Ford Focus RS Mk3",
    "subtitle": "2018, 2.3 turbo",
    "full_name": "Ford Focus RS Mk3 (2018, 2.3 turbo)",
-   "image": "ford_fokus_rs_mk3_2018.jpg",
+   "image": "ford_fokus_rs_mk3_2018.webp",
    "tier": 3,
    "specs": {
     "power_hp": 350,
@@ -876,7 +876,7 @@
    "title": "Toyota Camry",
    "subtitle": "XV70, 3.5 V6",
    "full_name": "Toyota Camry (XV70, 3.5 V6)",
-   "image": "tayota_camri3.5.jpg",
+   "image": "tayota_camri3.5.webp",
    "tier": 2,
    "specs": {
     "power_hp": 249,
