@@ -1,0 +1,185 @@
+/* Тестовая админка. Экран внутри «Ещё»: openAdmin(box) / closeAdmin(). Только для владельца (ADMIN_TG_IDS).
+   API: GET /api/admin/me, POST /api/admin/laurels, POST /api/admin/car/grant, POST /api/admin/car/remove,
+        POST /api/admin/duels/reset, GET /api/cars?page= */
+import { $, api, esc, toast, haptic } from './api.js';
+import { applySpin, setAdmin, state } from './profile.js';
+import { emitChanged } from './market.js';
+import { openModal, closeAllModals, cid, TIER_ROMAN } from './car-view.js';
+
+const LAU = '🌿';
+const fmt = (n) => Number(n || 0).toLocaleString('ru-RU');
+const A = { box: null, items: [], page: 0, pages: 1, loading: false, busy: false, req: 0, obs: null };
+
+/* ---------- Проверка при старте приложения: 404 игнорируем молча ---------- */
+export async function initAdmin() {
+  try {
+    const d = await api('/api/admin/me');
+    if (d?.is_admin) setAdmin(true);
+  } catch { /* не админ */ }
+}
+
+/* ---------- Вход / выход ---------- */
+export function openAdmin(box) {
+  A.obs?.disconnect();
+  Object.assign(A, { box, items: [], page: 0, pages: 1, loading: false, busy: false, obs: null });
+  const my = ++A.req;
+  box.innerHTML = `<div class="ad">
+    <h1 class="h1 sm">Тестовая админка</h1>
+    <p class="sub-p ad-warn">Действия только для вашего аккаунта</p>
+
+    <div class="card ad-sec">
+      <div class="sec-head">Лавры <small id="ad-bal"></small></div>
+      <div class="ad-grid">
+        <button class="btn" data-act data-lau="1000">+1 000</button>
+        <button class="btn" data-act data-lau="100000">+100 000</button>
+        <button class="btn" data-act data-lau="1000000">+1 000 000</button>
+        <button class="btn ghost ad-dng" data-act data-zero>Обнулить</button>
+      </div>
+    </div>
+
+    <div class="card ad-sec">
+      <div class="sec-head">Машины <small id="ad-cnt"></small></div>
+      <div class="ad-grid">
+        <button class="btn" data-act data-all="grant">Выдать все</button>
+        <button class="btn ghost ad-dng" data-act data-all="remove">Забрать все</button>
+      </div>
+      <div id="ad-list"></div>
+      <div id="ad-more"></div>
+    </div>
+
+    <div class="card ad-sec">
+      <div class="sec-head">Дуэли</div>
+      <button class="btn" data-act data-reset>Сбросить лимит атак</button>
+    </div>
+  </div>`;
+  paintBal();
+  $('#ad-list', box).innerHTML = '<div class="loader">Загрузка…</div>';
+  box.onclick = onClick;
+  loadCars(true, my);
+}
+
+export function closeAdmin() {
+  A.obs?.disconnect(); A.obs = null;
+  A.box = null; A.req++; A.loading = false;
+  closeAllModals();
+}
+
+/* ---------- Отрисовка ---------- */
+function paintBal() {
+  const el = A.box && $('#ad-bal', A.box);
+  if (el) el.innerHTML = `${LAU} ${esc(fmt(state.profile?.laurels))}`;
+}
+
+function paintList() {
+  const el = A.box && $('#ad-list', A.box); if (!el) return;
+  const owned = A.items.filter((c) => c.owned).length;
+  $('#ad-cnt', A.box).textContent = `В гараже: ${owned} из ${A.items.length}${A.page < A.pages ? '+' : ''}`;
+  el.innerHTML = A.items.map((c) => `<div class="ad-row">
+    <div class="ad-info"><b>${esc(c.title)}</b><small>${esc(c.subtitle || '')} · Класс ${esc(TIER_ROMAN[c.tier] ?? c.tier)}</small></div>
+    <button class="btn ad-btn ${c.owned ? 'ghost ad-dng' : ''}" data-act data-car="${esc(cid(c))}">${c.owned ? 'Забрать' : 'Выдать'}</button></div>`).join('');
+}
+
+async function loadCars(reset, my = A.req) {
+  const box = A.box; if (!box) return;
+  if (reset) { A.items = []; A.page = 0; A.pages = 1; }
+  else if (A.loading || A.page >= A.pages) return;
+  A.loading = true;
+  try {
+    const d = await api('/api/cars?' + new URLSearchParams({ sort: 'price', page: A.page + 1, per_page: 30 }));
+    if (my !== A.req || A.box !== box) return;
+    A.page = d.page; A.pages = d.pages; A.items.push(...(d.items || []));
+    paintList();
+    A.obs?.disconnect(); A.obs = null;
+    if (A.page < A.pages) {
+      A.obs = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) loadCars(false); }, { rootMargin: '400px' });
+      A.obs.observe($('#ad-more', box));
+    }
+  } catch (e) {
+    if (my !== A.req || A.box !== box) return;
+    toast(e.message);
+    if (!A.items.length) {
+      $('#ad-list', box).innerHTML = `<div class="empty slim"><b>Не удалось загрузить</b>${esc(e.message)}<br><button class="btn" data-retry>Повторить</button></div>`;
+    }
+  } finally { A.loading = false; }
+}
+
+/* ---------- Действия ---------- */
+function lockAll(on) {
+  A.box?.querySelectorAll('button[data-act]').forEach((b) => { b.disabled = on; });
+}
+
+// Выполнить запрос: блокировка кнопок, тост «Готово» или текст ошибки
+async function act(fn) {
+  if (A.busy) return null;
+  A.busy = true; lockAll(true);
+  try {
+    const r = await fn();
+    haptic.ok(); toast('Готово');
+    return r;
+  } catch (e) { haptic.err(); toast(e.message); return null; }
+  finally { A.busy = false; lockAll(false); }
+}
+
+function confirmBox(title, text, okText) {
+  return new Promise((resolve) => {
+    let done = false;
+    const m = openModal(`<div class="mcard gold"><button class="mx" data-x aria-label="Закрыть">×</button>
+      <div class="mt">${esc(title)}</div><p class="ask">${esc(text)}</p>
+      <div class="mb2"><button class="btn ghost" data-x>Отмена</button><button class="btn" id="ad-ok">${esc(okText)}</button></div></div>`,
+      { top: true, onClose: () => { if (!done) resolve(false); } });
+    m.el.querySelector('#ad-ok').onclick = () => { done = true; m.close(); resolve(true); };
+  });
+}
+
+const setLaurels = (r) => { applySpin({ laurels: r.laurels }); paintBal(); };
+
+async function addLaurels(amount) {
+  const r = await act(() => api('/api/admin/laurels', { method: 'POST', body: { amount } }));
+  if (r) setLaurels(r);
+}
+
+async function zeroLaurels() {
+  let have;
+  try { have = (await api('/api/me')).profile?.laurels ?? 0; }   // свежий баланс с сервера
+  catch (e) { return toast(e.message); }
+  if (have <= 0) return toast('Баланс уже 0');
+  if (!(await confirmBox('Обнулить баланс?', `Будет списано ${fmt(have)} лавров.`, 'Обнулить'))) return;
+  const r = await act(() => api('/api/admin/laurels', { method: 'POST', body: { amount: -have } }));
+  if (r) setLaurels(r);
+}
+
+async function oneCar(id, remove) {
+  const r = await act(() => api(`/api/admin/car/${remove ? 'remove' : 'grant'}`, { method: 'POST', body: { car_id: id } }));
+  if (!r) return;
+  const it = A.items.find((c) => String(cid(c)) === String(id));
+  if (it) it.owned = !remove;
+  paintList();
+  if (remove) emitChanged();   // освобождённые номера появятся на складе
+}
+
+async function allCars(remove) {
+  const ok = await confirmBox(remove ? 'Забрать все машины?' : 'Выдать все машины?',
+    remove ? 'Все машины уйдут из гаража, установленные номера вернутся на склад. Лавры не начисляются.' : 'Все машины каталога будут выданы бесплатно.',
+    remove ? 'Забрать' : 'Выдать');
+  if (!ok) return;
+  const r = await act(() => api(`/api/admin/car/${remove ? 'remove' : 'grant'}`, { method: 'POST', body: { car_id: 'all' } }));
+  if (!r) return;
+  A.items.forEach((c) => { c.owned = !remove; });
+  paintList();
+  if (remove) emitChanged();
+}
+
+function onClick(e) {
+  const t = e.target;
+  if (t.closest('[data-retry]')) return loadCars(true);
+  const b = t.closest('button[data-act]'); if (!b || b.disabled) return;
+  haptic.tap();
+  if (b.dataset.lau) return addLaurels(+b.dataset.lau);
+  if (b.dataset.zero !== undefined) return zeroLaurels();
+  if (b.dataset.all) return allCars(b.dataset.all === 'remove');
+  if (b.dataset.car) {
+    const it = A.items.find((c) => String(cid(c)) === b.dataset.car);
+    return oneCar(+b.dataset.car, !!it?.owned);
+  }
+  if (b.dataset.reset !== undefined) return act(() => api('/api/admin/duels/reset', { method: 'POST', body: {} }));
+}
