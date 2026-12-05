@@ -1,0 +1,905 @@
+{
+ "version": 1,
+ "note": "vmax_kmh и часть значений ориентировочные; плашки номера заданы долями картинки 1024x1024 (0..1)",
+ "cars": [
+  {
+   "car_id": 1,
+   "slug": "2107",
+   "title": "ВАЗ-2107",
+   "subtitle": "1.6",
+   "full_name": "ВАЗ-2107 (1.6)",
+   "image": "2107.jpg",
+   "tier": 1,
+   "specs": {
+    "power_hp": 75,
+    "t0_100_s": 15.0,
+    "t0_200_s": null,
+    "mass_kg": 1030,
+    "torque_nm": 116,
+    "cx": 0.45,
+    "vmax_kmh": 150
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 5,
+    "raw": "5-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.499,
+    "cy": 0.6431,
+    "slot_w": 0.2266,
+    "slot_h": 0.0459,
+    "plate_w": 0.2266,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 2,
+   "slug": "21099",
+   "title": "ВАЗ-21099",
+   "subtitle": "1.5, инжектор",
+   "full_name": "ВАЗ-21099 (1.5, инжектор)",
+   "image": "21099.jpg",
+   "tier": 1,
+   "specs": {
+    "power_hp": 78,
+    "t0_100_s": 13.5,
+    "t0_200_s": null,
+    "mass_kg": 960,
+    "torque_nm": 115,
+    "cx": 0.35,
+    "vmax_kmh": 160
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 5,
+    "raw": "5-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.5015,
+    "cy": 0.5933,
+    "slot_w": 0.2334,
+    "slot_h": 0.0498,
+    "plate_w": 0.2334,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 3,
+   "slug": "2112",
+   "title": "ВАЗ-2112",
+   "subtitle": "1.5 16V",
+   "full_name": "ВАЗ-2112 (1.5 16V)",
+   "image": "2112.jpg",
+   "tier": 1,
+   "specs": {
+    "power_hp": 93,
+    "t0_100_s": 12.5,
+    "t0_200_s": null,
+    "mass_kg": 1060,
+    "torque_nm": 128,
+    "cx": 0.3,
+    "vmax_kmh": 180
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 5,
+    "raw": "5-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.6143,
+    "slot_w": 0.2207,
+    "slot_h": 0.0469,
+    "plate_w": 0.2207,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 4,
+   "slug": "priora",
+   "title": "LADA Priora",
+   "subtitle": "1.6 16V",
+   "full_name": "LADA Priora (1.6 16V)",
+   "image": "priora.jpg",
+   "tier": 1,
+   "specs": {
+    "power_hp": 106,
+    "t0_100_s": 11.5,
+    "t0_200_s": null,
+    "mass_kg": 1185,
+    "torque_nm": 148,
+    "cx": 0.32,
+    "vmax_kmh": 190
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 5,
+    "raw": "5-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.4995,
+    "cy": 0.6372,
+    "slot_w": 0.2139,
+    "slot_h": 0.0439,
+    "plate_w": 0.2139,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 5,
+   "slug": "lada_granta",
+   "title": "LADA Granta",
+   "subtitle": "1.6 16V, 106 л.с.",
+   "full_name": "LADA Granta (1.6 16V, 106 л.с.)",
+   "image": "lada_granta.jpg",
+   "tier": 1,
+   "specs": {
+    "power_hp": 106,
+    "t0_100_s": 10.5,
+    "t0_200_s": null,
+    "mass_kg": 1120,
+    "torque_nm": 148,
+    "cx": 0.36,
+    "vmax_kmh": 190
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 5,
+    "raw": "5-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.5908,
+    "slot_w": 0.1934,
+    "slot_h": 0.041,
+    "plate_w": 0.1934,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 6,
+   "slug": "vesta",
+   "title": "LADA Vesta",
+   "subtitle": "1.8, 122 л.с.",
+   "full_name": "LADA Vesta (1.8, 122 л.с.)",
+   "image": "vesta.jpg",
+   "tier": 1,
+   "specs": {
+    "power_hp": 122,
+    "t0_100_s": 12.1,
+    "t0_200_s": null,
+    "mass_kg": 1230,
+    "torque_nm": 170,
+    "cx": 0.33,
+    "vmax_kmh": 190
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 5,
+    "raw": "5-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.6318,
+    "slot_w": 0.1855,
+    "slot_h": 0.041,
+    "plate_w": 0.1855,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 7,
+   "slug": "skyline_gtr33",
+   "title": "Nissan Skyline GT-R R33",
+   "subtitle": "RB26DETT, заводская",
+   "full_name": "Nissan Skyline GT-R R33 (RB26DETT, заводская)",
+   "image": "skyline_gtr33.jpg",
+   "tier": 3,
+   "specs": {
+    "power_hp": 280,
+    "t0_100_s": 5.2,
+    "t0_200_s": 20.5,
+    "mass_kg": 1540,
+    "torque_nm": 368,
+    "cx": 0.35,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 5,
+    "raw": "5-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.5005,
+    "cy": 0.6201,
+    "slot_w": 0.1455,
+    "slot_h": 0.0664,
+    "plate_w": 0.17,
+    "mode": "center"
+   }
+  },
+  {
+   "car_id": 8,
+   "slug": "bmw_e34",
+   "title": "BMW E34",
+   "subtitle": "525i, M50",
+   "full_name": "BMW E34 (525i, M50)",
+   "image": "bmw_e34.jpg",
+   "tier": 2,
+   "specs": {
+    "power_hp": 192,
+    "t0_100_s": 8.6,
+    "t0_200_s": 33.0,
+    "mass_kg": 1470,
+    "torque_nm": 250,
+    "cx": 0.3,
+    "vmax_kmh": 230
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 5,
+    "raw": "5-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.6211,
+    "slot_w": 0.1992,
+    "slot_h": 0.041,
+    "plate_w": 0.1992,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 9,
+   "slug": "bmw_e38_750i",
+   "title": "BMW E38 750i",
+   "subtitle": "5.4 V12",
+   "full_name": "BMW E38 750i (5.4 V12)",
+   "image": "bmw_e38_750i.jpg",
+   "tier": 3,
+   "specs": {
+    "power_hp": 326,
+    "t0_100_s": 6.6,
+    "t0_200_s": 24.5,
+    "mass_kg": 1995,
+    "torque_nm": 490,
+    "cx": 0.3,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 5,
+    "raw": "5-ступенчатый автомат"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.6089,
+    "slot_w": 0.2168,
+    "slot_h": 0.0459,
+    "plate_w": 0.2168,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 10,
+   "slug": "mercedes_c200_matic",
+   "title": "Mercedes-Benz C200 4Matic",
+   "subtitle": "W205, 2.0 turbo",
+   "full_name": "Mercedes-Benz C200 4Matic (W205, 2.0 turbo)",
+   "image": "mercedes_c200_matic.jpg",
+   "tier": 2,
+   "specs": {
+    "power_hp": 184,
+    "t0_100_s": 7.9,
+    "t0_200_s": 30.5,
+    "mass_kg": 1570,
+    "torque_nm": 300,
+    "cx": 0.26,
+    "vmax_kmh": 230
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 9,
+    "raw": "9-ступенчатый автомат"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.6475,
+    "slot_w": 0.207,
+    "slot_h": 0.043,
+    "plate_w": 0.207,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 11,
+   "slug": "Silvia_s13",
+   "title": "Nissan Silvia S13",
+   "subtitle": "1.8 turbo CA18DET",
+   "full_name": "Nissan Silvia S13 (1.8 turbo CA18DET)",
+   "image": "Silvia_s13.jpg",
+   "tier": 2,
+   "specs": {
+    "power_hp": 175,
+    "t0_100_s": 7.5,
+    "t0_200_s": 31.0,
+    "mass_kg": 1190,
+    "torque_nm": 225,
+    "cx": 0.32,
+    "vmax_kmh": 220
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 5,
+    "raw": "5-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.499,
+    "cy": 0.6328,
+    "slot_w": 0.1348,
+    "slot_h": 0.0605,
+    "plate_w": 0.17,
+    "mode": "center"
+   }
+  },
+  {
+   "car_id": 12,
+   "slug": "mustang",
+   "title": "Ford Mustang GT",
+   "subtitle": "S550, 5.0 V8, 450 л.с.",
+   "full_name": "Ford Mustang GT (S550, 5.0 V8, 450 л.с.)",
+   "image": "mustang.jpg",
+   "tier": 4,
+   "specs": {
+    "power_hp": 450,
+    "t0_100_s": 4.3,
+    "t0_200_s": 14.0,
+    "mass_kg": 1740,
+    "torque_nm": 529,
+    "cx": 0.36,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 10,
+    "raw": "10-ступенчатый автомат"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.627,
+    "slot_w": 0.1191,
+    "slot_h": 0.0527,
+    "plate_w": 0.17,
+    "mode": "center"
+   }
+  },
+  {
+   "car_id": 13,
+   "slug": "audi_rs2",
+   "title": "Audi RS2 Avant",
+   "subtitle": "2.2 turbo",
+   "full_name": "Audi RS2 Avant (2.2 turbo)",
+   "image": "audi_rs2.jpg",
+   "tier": 3,
+   "specs": {
+    "power_hp": 315,
+    "t0_100_s": 5.4,
+    "t0_200_s": 21.5,
+    "mass_kg": 1595,
+    "torque_nm": 410,
+    "cx": 0.34,
+    "vmax_kmh": 262
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 6,
+    "raw": "6-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.6157,
+    "slot_w": 0.207,
+    "slot_h": 0.0439,
+    "plate_w": 0.207,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 14,
+   "slug": "tayota_mark2",
+   "title": "Toyota Mark II",
+   "subtitle": "JZX100 Tourer V, 2.5 turbo",
+   "full_name": "Toyota Mark II (JZX100 Tourer V, 2.5 turbo)",
+   "image": "tayota_mark2.jpg",
+   "tier": 3,
+   "specs": {
+    "power_hp": 280,
+    "t0_100_s": 5.5,
+    "t0_200_s": 21.0,
+    "mass_kg": 1490,
+    "torque_nm": 378,
+    "cx": 0.3,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 5,
+    "raw": "5-ступенчатая механика (существовала также 4-ступ. АКПП)"
+   },
+   "plate": {
+    "cx": 0.5005,
+    "cy": 0.6265,
+    "slot_w": 0.1338,
+    "slot_h": 0.0557,
+    "plate_w": 0.17,
+    "mode": "center"
+   }
+  },
+  {
+   "car_id": 15,
+   "slug": "gtr_2.6L",
+   "title": "Nissan Skyline GT-R 2.6",
+   "subtitle": "R32, RB26DETT",
+   "full_name": "Nissan Skyline GT-R 2.6 (R32, RB26DETT)",
+   "image": "gtr_2.6L.jpg",
+   "tier": 3,
+   "specs": {
+    "power_hp": 280,
+    "t0_100_s": 5.6,
+    "t0_200_s": 22.0,
+    "mass_kg": 1430,
+    "torque_nm": 353,
+    "cx": 0.4,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 5,
+    "raw": "5-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.5005,
+    "cy": 0.627,
+    "slot_w": 0.1338,
+    "slot_h": 0.0566,
+    "plate_w": 0.17,
+    "mode": "center"
+   }
+  },
+  {
+   "car_id": 16,
+   "slug": "mercedes_w140_s600",
+   "title": "Mercedes-Benz S600",
+   "subtitle": "W140, 6.0 V12",
+   "full_name": "Mercedes-Benz S600 (W140, 6.0 V12)",
+   "image": "mercedes_w140_s600.jpg",
+   "tier": 3,
+   "specs": {
+    "power_hp": 394,
+    "t0_100_s": 6.6,
+    "t0_200_s": 24.0,
+    "mass_kg": 2190,
+    "torque_nm": 570,
+    "cx": 0.31,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 5,
+    "raw": "5-ступенчатый автомат"
+   },
+   "plate": {
+    "cx": 0.4995,
+    "cy": 0.7148,
+    "slot_w": 0.2451,
+    "slot_h": 0.0527,
+    "plate_w": 0.2451,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 17,
+   "slug": "audi_a8",
+   "title": "Audi A8",
+   "subtitle": "D3, 4.2 V8",
+   "full_name": "Audi A8 (D3, 4.2 V8)",
+   "image": "audi_a8.jpg",
+   "tier": 3,
+   "specs": {
+    "power_hp": 335,
+    "t0_100_s": 6.3,
+    "t0_200_s": 24.0,
+    "mass_kg": 1780,
+    "torque_nm": 430,
+    "cx": 0.27,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 6,
+    "raw": "6-ступенчатый автомат"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.6504,
+    "slot_w": 0.2012,
+    "slot_h": 0.041,
+    "plate_w": 0.2012,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 18,
+   "slug": "bmw_m3_g81",
+   "title": "BMW M3 Touring",
+   "subtitle": "G81, Competition xDrive",
+   "full_name": "BMW M3 Touring (G81, Competition xDrive)",
+   "image": "bmw_m3_g81.jpg",
+   "tier": 4,
+   "specs": {
+    "power_hp": 510,
+    "t0_100_s": 3.6,
+    "t0_200_s": 12.0,
+    "mass_kg": 1865,
+    "torque_nm": 650,
+    "cx": 0.34,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 8,
+    "raw": "8-ступенчатый автомат"
+   },
+   "plate": {
+    "cx": 0.4995,
+    "cy": 0.646,
+    "slot_w": 0.208,
+    "slot_h": 0.0439,
+    "plate_w": 0.208,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 19,
+   "slug": "bmw_m5_f90",
+   "title": "BMW M5",
+   "subtitle": "F90, Competition",
+   "full_name": "BMW M5 (F90, Competition)",
+   "image": "bmw_m5_f90.jpg",
+   "tier": 5,
+   "specs": {
+    "power_hp": 625,
+    "t0_100_s": 3.3,
+    "t0_200_s": 11.2,
+    "mass_kg": 1865,
+    "torque_nm": 750,
+    "cx": 0.32,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 8,
+    "raw": "8-ступенчатый автомат"
+   },
+   "plate": {
+    "cx": 0.4995,
+    "cy": 0.646,
+    "slot_w": 0.208,
+    "slot_h": 0.0439,
+    "plate_w": 0.208,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 20,
+   "slug": "bmw_e61_touring",
+   "title": "BMW M5 Touring",
+   "subtitle": "E61, 5.0 V10",
+   "full_name": "BMW M5 Touring (E61, 5.0 V10)",
+   "image": "bmw_e61_touring.jpg",
+   "tier": 4,
+   "specs": {
+    "power_hp": 507,
+    "t0_100_s": 4.8,
+    "t0_200_s": 15.0,
+    "mass_kg": 1955,
+    "torque_nm": 520,
+    "cx": 0.31,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "amt",
+    "gears": 7,
+    "raw": "7-ступенчатая роботизированная SMG III"
+   },
+   "plate": {
+    "cx": 0.4995,
+    "cy": 0.6147,
+    "slot_w": 0.2021,
+    "slot_h": 0.042,
+    "plate_w": 0.2021,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 21,
+   "slug": "supra_a80",
+   "title": "Toyota Supra",
+   "subtitle": "A80, 3.0 twin-turbo, европейская",
+   "full_name": "Toyota Supra (A80, 3.0 twin-turbo, европейская)",
+   "image": "supra_a80.jpg",
+   "tier": 3,
+   "specs": {
+    "power_hp": 330,
+    "t0_100_s": 5.1,
+    "t0_200_s": 18.5,
+    "mass_kg": 1510,
+    "torque_nm": 441,
+    "cx": 0.31,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 6,
+    "raw": "6-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.6016,
+    "slot_w": 0.1211,
+    "slot_h": 0.0547,
+    "plate_w": 0.17,
+    "mode": "center"
+   }
+  },
+  {
+   "car_id": 22,
+   "slug": "bmw_m4",
+   "title": "BMW M440i",
+   "subtitle": "G22, xDrive",
+   "full_name": "BMW M440i (G22, xDrive)",
+   "image": "bmw_m4.jpg",
+   "tier": 3,
+   "specs": {
+    "power_hp": 374,
+    "t0_100_s": 4.5,
+    "t0_200_s": 16.5,
+    "mass_kg": 1740,
+    "torque_nm": 500,
+    "cx": 0.29,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 8,
+    "raw": "8-ступенчатый автомат"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.6025,
+    "slot_w": 0.1211,
+    "slot_h": 0.0547,
+    "plate_w": 0.17,
+    "mode": "center"
+   }
+  },
+  {
+   "car_id": 23,
+   "slug": "bmw_e60",
+   "title": "BMW E60",
+   "subtitle": "530i, 3.0",
+   "full_name": "BMW E60 (530i, 3.0)",
+   "image": "bmw_e60.jpg",
+   "tier": 2,
+   "specs": {
+    "power_hp": 258,
+    "t0_100_s": 6.5,
+    "t0_200_s": 25.0,
+    "mass_kg": 1540,
+    "torque_nm": 300,
+    "cx": 0.28,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 6,
+    "raw": "6-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.6025,
+    "slot_w": 0.1738,
+    "slot_h": 0.0352,
+    "plate_w": 0.1738,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 24,
+   "slug": "mercedes_c63_amg",
+   "title": "Mercedes-AMG C63",
+   "subtitle": "W204, 6.2 V8",
+   "full_name": "Mercedes-AMG C63 (W204, 6.2 V8)",
+   "image": "mercedes_c63_amg.jpg",
+   "tier": 4,
+   "specs": {
+    "power_hp": 457,
+    "t0_100_s": 4.5,
+    "t0_200_s": 15.0,
+    "mass_kg": 1730,
+    "torque_nm": 600,
+    "cx": 0.3,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 7,
+    "raw": "7-ступенчатый автомат AMG Speedshift"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.6147,
+    "slot_w": 0.1738,
+    "slot_h": 0.0342,
+    "plate_w": 0.1738,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 25,
+   "slug": "bmw_f10",
+   "title": "BMW F10",
+   "subtitle": "535i, 3.0 turbo",
+   "full_name": "BMW F10 (535i, 3.0 turbo)",
+   "image": "bmw_f10.jpg",
+   "tier": 3,
+   "specs": {
+    "power_hp": 306,
+    "t0_100_s": 6.1,
+    "t0_200_s": 23.0,
+    "mass_kg": 1735,
+    "torque_nm": 400,
+    "cx": 0.28,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 8,
+    "raw": "8-ступенчатый автомат"
+   },
+   "plate": {
+    "cx": 0.5005,
+    "cy": 0.5864,
+    "slot_w": 0.1846,
+    "slot_h": 0.0381,
+    "plate_w": 0.1846,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 26,
+   "slug": "audi_rs6",
+   "title": "Audi RS6",
+   "subtitle": "C7, 4.0 TFSI",
+   "full_name": "Audi RS6 (C7, 4.0 TFSI)",
+   "image": "audi_rs6.jpg",
+   "tier": 5,
+   "specs": {
+    "power_hp": 560,
+    "t0_100_s": 3.9,
+    "t0_200_s": 13.2,
+    "mass_kg": 1930,
+    "torque_nm": 700,
+    "cx": 0.35,
+    "vmax_kmh": 250
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 8,
+    "raw": "8-ступенчатый автомат"
+   },
+   "plate": {
+    "cx": 0.5,
+    "cy": 0.5542,
+    "slot_w": 0.1602,
+    "slot_h": 0.0342,
+    "plate_w": 0.1602,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 27,
+   "slug": "gelik",
+   "title": "Mercedes-Benz G-Class",
+   "subtitle": "W463, G500 5.5 V8",
+   "full_name": "Mercedes-Benz G-Class (W463, G500 5.5 V8)",
+   "image": "gelik.jpg",
+   "tier": 4,
+   "specs": {
+    "power_hp": 388,
+    "t0_100_s": 6.1,
+    "t0_200_s": 27.5,
+    "mass_kg": 2450,
+    "torque_nm": 530,
+    "cx": 0.54,
+    "vmax_kmh": 210
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 7,
+    "raw": "7-ступенчатый автомат"
+   },
+   "plate": {
+    "cx": 0.5005,
+    "cy": 0.6152,
+    "slot_w": 0.1748,
+    "slot_h": 0.0352,
+    "plate_w": 0.1748,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 28,
+   "slug": "ford_fokus_rs_mk3_2018",
+   "title": "Ford Focus RS Mk3",
+   "subtitle": "2018, 2.3 turbo",
+   "full_name": "Ford Focus RS Mk3 (2018, 2.3 turbo)",
+   "image": "ford_fokus_rs_mk3_2018.jpg",
+   "tier": 3,
+   "specs": {
+    "power_hp": 350,
+    "t0_100_s": 4.7,
+    "t0_200_s": 18.5,
+    "mass_kg": 1524,
+    "torque_nm": 440,
+    "cx": 0.35,
+    "vmax_kmh": 266
+   },
+   "gearbox": {
+    "type": "mt",
+    "gears": 6,
+    "raw": "6-ступенчатая механика"
+   },
+   "plate": {
+    "cx": 0.5029,
+    "cy": 0.6055,
+    "slot_w": 0.1914,
+    "slot_h": 0.0391,
+    "plate_w": 0.1914,
+    "mode": "fit"
+   }
+  },
+  {
+   "car_id": 29,
+   "slug": "tayota_camri3.5",
+   "title": "Toyota Camry",
+   "subtitle": "XV70, 3.5 V6",
+   "full_name": "Toyota Camry (XV70, 3.5 V6)",
+   "image": "tayota_camri3.5.jpg",
+   "tier": 2,
+   "specs": {
+    "power_hp": 249,
+    "t0_100_s": 7.7,
+    "t0_200_s": 29.5,
+    "mass_kg": 1690,
+    "torque_nm": 356,
+    "cx": 0.29,
+    "vmax_kmh": 210
+   },
+   "gearbox": {
+    "type": "at",
+    "gears": 8,
+    "raw": "8-ступенчатый автомат"
+   },
+   "plate": {
+    "cx": 0.5029,
+    "cy": 0.6323,
+    "slot_w": 0.1914,
+    "slot_h": 0.0381,
+    "plate_w": 0.1914,
+    "mode": "fit"
+   }
+  }
+ ]
+}
