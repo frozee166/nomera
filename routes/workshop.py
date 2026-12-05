@@ -23,6 +23,7 @@ import issuing as iss
 import rarity as rr
 from auth import get_current_user
 from db import get_plates, get_transactions, get_users, make_transaction_doc
+from plate_rules import free_plate_filter
 from routes.profile import level_info
 from services.score import safe_recalc_score
 
@@ -31,8 +32,8 @@ router = APIRouter(prefix="/api", tags=["workshop"])
 
 _rng = random.SystemRandom()
 ERR_NO_PROFILE = "Профиль не найден. Сначала пройдите регистрацию."
-ERR_UNAVAILABLE = ("Часть выбранных номеров недоступна: они не ваши, выставлены на рынок "
-                   "или не той редкости. Ничего не сожжено.")
+ERR_UNAVAILABLE = ("Часть выбранных номеров недоступна: они не ваши, выставлены на рынок, "
+                   "стоят на машине или не той редкости. Ничего не сожжено.")
 
 
 # ---------- Защита от частых запросов (в памяти процесса) ----------
@@ -129,7 +130,7 @@ async def workshop_recipes(tg: dict = Depends(get_current_user)):
 
     available = {r: 0 for r in rr.RARITIES}
     async for row in get_plates().aggregate([
-        {"$match": {"owner_id": uid, "listed": {"$ne": True}}},
+        {"$match": {"owner_id": uid, **free_plate_filter()}},
         {"$group": {"_id": "$rarity", "n": {"$sum": 1}}},
     ]):
         if row["_id"] in available:
@@ -155,13 +156,13 @@ async def workshop_candidates(
     per_page: int = gc.CANDIDATES_PER_PAGE_DEFAULT,
     tg: dict = Depends(get_current_user),
 ):
-    """Мои номера этой редкости, доступные для сжигания (не выставлены на рынок)."""
+    """Мои номера этой редкости, доступные для сжигания (свободные: не на рынке и не на машине)."""
     if rarity not in {r["from"] for r in gc.CRAFT_RECIPES.values()}:
         raise HTTPException(400, "Для этой редкости нет рецептов крафта.")
     page = max(1, page)
     per_page = min(gc.CANDIDATES_PER_PAGE_MAX, max(1, per_page))
 
-    flt: dict = {"owner_id": tg["id"], "rarity": rarity, "listed": {"$ne": True}}
+    flt: dict = {"owner_id": tg["id"], "rarity": rarity, **free_plate_filter()}
     if country:
         if country not in rr.COUNTRIES:
             raise HTTPException(400, "Неизвестная страна.")
@@ -221,18 +222,19 @@ async def workshop_craft(body: CraftIn, tg: dict = Depends(get_current_user)):
         if user is None:
             raise HTTPException(404, ERR_NO_PROFILE)
 
-        # 2. Все 20 номеров: свои, не выставленные, нужной редкости
+        # 2. Все 20 номеров: свои, свободные (не на рынке и не на машине), нужной редкости
         docs = await plates.find(
-            {"owner_id": uid, "listed": {"$ne": True}, "rarity": recipe["from"],
+            {"owner_id": uid, **free_plate_filter(), "rarity": recipe["from"],
              "$or": [{"country": c, "key": k} for c, k in pairs]},
             {"display": 1}, session=session).to_list(need)
         if len(docs) != need:
             raise HTTPException(400, ERR_UNAVAILABLE)
 
-        # 3. Сжигаем (условия в фильтре страхуют от гонки с выставлением на рынок)
+        # 3. Сжигаем (условия в фильтре страхуют от гонки с выставлением на рынок
+        #    и с установкой номера на машину)
         res = await plates.delete_many(
             {"_id": {"$in": [d["_id"] for d in docs]}, "owner_id": uid,
-             "listed": {"$ne": True}}, session=session)
+             **free_plate_filter()}, session=session)
         if res.deleted_count != need:
             raise HTTPException(409, "Номера изменились во время запроса. Ничего не сожжено, "
                                      "попробуйте ещё раз.")

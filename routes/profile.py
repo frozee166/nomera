@@ -10,7 +10,7 @@ from pymongo.errors import DuplicateKeyError
 
 import referral
 from auth import get_current_user
-from db import get_users
+from db import get_garage, get_users
 
 log = logging.getLogger("nomer-club.profile")
 router = APIRouter(prefix="/api", tags=["profile"])
@@ -111,6 +111,16 @@ async def _flags(doc: dict) -> dict:
         return {"daily_streak": 0, "can_claim_daily": False, "unclaimed_tasks": 0}
 
 
+async def _with_cars(profile: dict, uid: int) -> dict:
+    """Добавляет в профиль cars_count (машин в гараже). Сбой не должен ломать профиль."""
+    try:
+        profile["cars_count"] = await get_garage().count_documents({"user_id": uid})
+    except Exception:
+        log.exception("Не удалось посчитать машины для профиля")
+        profile["cars_count"] = 0
+    return profile
+
+
 @router.get("/me")
 async def get_me(tg: dict = Depends(get_current_user)):
     """Профиль текущего пользователя. Если не зарегистрирован — needs_registration: true."""
@@ -124,7 +134,8 @@ async def get_me(tg: dict = Depends(get_current_user)):
                 "first_name": tg.get("first_name"),
             },
         }
-    return {"needs_registration": False, "profile": public_profile(doc, await _flags(doc))}
+    profile = public_profile(doc, await _flags(doc))
+    return {"needs_registration": False, "profile": await _with_cars(profile, tg["id"])}
 
 
 @router.post("/register")
@@ -165,7 +176,8 @@ async def register(body: RegisterIn, tg: dict = Depends(get_current_user)):
     # Рефералка: награды новому (+10) и пригласившему (+20). Исключений не бросает
     doc = await referral.apply_on_register(doc)
 
-    return {"needs_registration": False, "profile": public_profile(doc, await _flags(doc))}
+    profile = public_profile(doc, await _flags(doc))
+    return {"needs_registration": False, "profile": await _with_cars(profile, tg["id"])}
 
 
 @router.post("/profile")
@@ -192,4 +204,5 @@ async def update_profile(body: ProfileIn, tg: dict = Depends(get_current_user)):
 
     if doc is None:
         raise HTTPException(404, "Профиль не найден. Сначала пройдите регистрацию.")
-    return {"profile": public_profile(doc, await _flags(doc))}
+    profile = public_profile(doc, await _flags(doc))
+    return {"profile": await _with_cars(profile, tg["id"])}

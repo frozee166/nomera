@@ -31,6 +31,7 @@ import issuing as iss
 import rarity as rr
 from auth import get_current_user
 from db import get_plates, get_upgrade_log, get_users, get_transactions, make_transaction_doc
+from plate_rules import free_plate_filter
 from services.score import safe_recalc_score
 
 log = logging.getLogger("nomer-club.upgrader")
@@ -38,8 +39,8 @@ router = APIRouter(prefix="/api", tags=["upgrader"])
 
 _rng = random.SystemRandom()  # криптостойкий генератор: результат нельзя предсказать
 ERR_NO_PROFILE = "Профиль не найден. Сначала пройдите регистрацию."
-ERR_UNAVAILABLE = ("Часть выбранных номеров недоступна: они не ваши, выставлены на рынок "
-                   "или их редкость не ниже целевой. Ничего не сожжено.")
+ERR_UNAVAILABLE = ("Часть выбранных номеров недоступна: они не ваши, выставлены на рынок, "
+                   "стоят на машине или их редкость не ниже целевой. Ничего не сожжено.")
 
 
 # ---------- Защита от частых запросов (в памяти процесса) ----------
@@ -114,12 +115,12 @@ def _resolve_region(country: str, rarity: str, raw) -> str | None:
 
 
 async def _load_bet(uid: int, target: str, pairs: list[tuple[str, str]], session=None) -> list[dict]:
-    """Ставка из базы: номера свои, не выставлены на рынок, редкость ниже целевой.
+    """Ставка из базы: номера свои, свободные (не на рынке и не на машине), редкость ниже целевой.
     Очки считаются по редкости из базы, а не по данным клиента."""
     if not pairs:
         return []
     docs = await get_plates().find(
-        {"owner_id": uid, "listed": {"$ne": True}, "rarity": {"$in": _lower_rarities(target)},
+        {"owner_id": uid, **free_plate_filter(), "rarity": {"$in": _lower_rarities(target)},
          "$or": [{"country": c, "key": k} for c, k in pairs]},
         {"display": 1, "rarity": 1}, session=session).to_list(len(pairs))
     if len(docs) != len(pairs):
@@ -179,8 +180,8 @@ async def upgrader_candidates(
     per_page: int = gc.CANDIDATES_PER_PAGE_DEFAULT,
     tg: dict = Depends(get_current_user),
 ):
-    """Мои номера, которые можно поставить на эту цель: редкость строго ниже целевой, не выставлены
-    на рынок. В отличие от /api/workshop/candidates не зависит от рецептов крафта. Без параметра
+    """Мои номера, которые можно поставить на эту цель: редкость строго ниже целевой, свободные
+    (не на рынке и не на машине). В отличие от /api/workshop/candidates не зависит от рецептов крафта. Без параметра
     rarity отдаёт все подходящие редкости сразу. Те же условия, что в _load_bet: сервер всё равно
     перепроверяет ставку при preview и run."""
     uid = tg["id"]
@@ -196,7 +197,7 @@ async def upgrader_candidates(
     page = max(1, page)
     per_page = min(gc.CANDIDATES_PER_PAGE_MAX, max(1, per_page))
 
-    flt: dict = {"owner_id": uid, "listed": {"$ne": True}, "rarity": {"$in": rarities}}
+    flt: dict = {"owner_id": uid, **free_plate_filter(), "rarity": {"$in": rarities}}
     if country:
         if country not in rr.COUNTRIES:
             raise HTTPException(400, "Неизвестная страна.")
@@ -291,10 +292,11 @@ async def upgrader_run(body: RunIn, tg: dict = Depends(get_current_user)):
         chance = compute_chance(points, target)
         success = roll < chance
 
-        # 4. Сжигаем ставку (условия в фильтре страхуют от гонки с выставлением на рынок)
+        # 4. Сжигаем ставку (условия в фильтре страхуют от гонки с выставлением на рынок
+        #    и с установкой номера на машину)
         res = await plates.delete_many(
             {"_id": {"$in": [d["_id"] for d in docs]}, "owner_id": uid,
-             "listed": {"$ne": True}}, session=session)
+             **free_plate_filter()}, session=session)
         if res.deleted_count != len(docs):
             raise HTTPException(409, "Номера изменились во время запроса. Ничего не сожжено, "
                                      "попробуйте ещё раз.")

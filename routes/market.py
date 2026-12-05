@@ -38,6 +38,7 @@ from pymongo.write_concern import WriteConcern
 import market_rules as mr
 import rarity as rr
 from auth import get_current_user
+from plate_rules import BUSY_INSTALLED, busy_reason, free_plate_filter
 from services.score import safe_recalc_score
 from db import (
     get_client,
@@ -169,13 +170,18 @@ async def list_plate(uid: int, country: str, plate_display: str, price: int) -> 
         if active >= limit:
             raise HTTPException(400, f"Достигнут лимит активных объявлений: {limit}.")
 
-        # 2. Блокируем номер: listed=true ставится только если он ещё не выставлен
-        #    (у старых документов поля нет, это считается «не выставлен»)
+        # 2. Блокируем номер: listed=true ставится только если номер свободен, то есть
+        #    не выставлен и не стоит на машине (plate_rules; у старых документов полей нет,
+        #    это считается «свободен»)
         plate = await plates.find_one_and_update(
-            {**own, "listed": {"$ne": True}}, {"$set": {"listed": True}},
+            {**own, **free_plate_filter()}, {"$set": {"listed": True}},
             return_document=ReturnDocument.AFTER, session=session)
         if plate is None:
-            if await plates.find_one(own, {"_id": 1}, session=session):
+            cur = await plates.find_one(own, {"listed": 1, "installed_on": 1}, session=session)
+            if cur:
+                if busy_reason(cur) == BUSY_INSTALLED:
+                    raise HTTPException(
+                        409, "Этот номер стоит на машине. Сначала снимите его в гараже.")
                 raise HTTPException(409, "Этот номер уже выставлен на рынок.")
             raise HTTPException(404, "У вас нет такого номера.")
 
