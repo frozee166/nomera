@@ -16,6 +16,7 @@ from aiogram.types import (
 
 import config
 import referral
+import trade_config as tc
 
 log = logging.getLogger("nomer-club.bot")
 
@@ -30,6 +31,36 @@ def create_bot() -> Bot:
         token=config.BOT_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+
+
+def _names(items: list[str]) -> str:
+    """«A777AA77, B111BB77 и ещё 2» (в сообщении не больше NOTICE_MAX_PLATES номеров)."""
+    shown = [html.escape(x) for x in items[:tc.NOTICE_MAX_PLATES]]
+    text = ", ".join(shown) if shown else "ничего"
+    if len(items) > tc.NOTICE_MAX_PLATES:
+        text += f" и ещё {len(items) - tc.NOTICE_MAX_PLATES}"
+    return text
+
+
+async def notify_trade_offer(bot: Bot, to_id: int, from_nick: str, give: list[str], want: list[str],
+                             give_laurels: int, want_laurels: int) -> None:
+    """Сообщение получателю о новом предложении обмена, с кнопкой открытия Mini App.
+    Best effort: ошибка отправки (игрок не запускал бота или заблокировал его) только пишется в лог
+    и никогда не ломает создание предложения."""
+    try:
+        gives = _names(give) + (f" + {give_laurels} лавров" if give_laurels else "")
+        wants = _names(want) + (f" + {want_laurels} лавров" if want_laurels else "")
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🔄 Открыть предложение",
+                                 web_app=WebAppInfo(url=config.WEBAPP_URL))]])
+        await bot.send_message(
+            to_id,
+            f"🔄 <b>{html.escape(from_nick)}</b> предлагает вам обмен номерами.\n\n"
+            f"Вы получите: {gives}\nВы отдадите: {wants}\n\n"
+            f"Предложение действует {tc.TRADE_TTL_HOURS} ч.",
+            reply_markup=keyboard)
+    except Exception as exc:
+        log.warning("Не удалось уведомить игрока %s об обмене: %s", to_id, exc)
 
 
 @router.message(CommandStart())

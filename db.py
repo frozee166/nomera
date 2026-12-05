@@ -1,5 +1,5 @@
 """Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates,
-transactions, daily_tasks, pending_refs, listings, sales, favorites, upgrade_log, garage, duels и admin_log.
+transactions, daily_tasks, pending_refs, listings, sales, favorites, upgrade_log, garage, duels, trades и admin_log.
 get_client() нужен рынку: сделки выполняются в транзакциях (client.start_session)."""
 import logging
 from datetime import datetime, timezone
@@ -101,6 +101,17 @@ async def connect() -> None:
     # --- Тестовая админка ---
     # Журнал действий админа: кто и когда, новые первыми
     await _db.admin_log.create_index([("tg_id", 1), ("created_at", -1)])
+    # --- Обмены номерами ---
+    # Входящие и исходящие предложения игрока, новые первыми (фильтр по статусу)
+    await _db.trades.create_index([("to_id", 1), ("status", 1), ("created_at", -1)])
+    await _db.trades.create_index([("from_id", 1), ("status", 1), ("created_at", -1)])
+    # Истечение срока
+    await _db.trades.create_index([("expires_at", 1)])
+    # Суточный лимит отправителя (day = timeutil.moscow_day на момент создания)
+    await _db.trades.create_index([("from_id", 1), ("day", 1)])
+    # Одинаковое предложение между теми же игроками не может быть активным дважды (защита от гонки)
+    await _db.trades.create_index(
+        [("offer_key", 1)], unique=True, partialFilterExpression={"status": "pending"})
     log.info("MongoDB подключена, индексы готовы")
 
 
@@ -186,6 +197,13 @@ def get_duels() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.duels
+
+
+def get_trades() -> AsyncIOMotorCollection:
+    """Обмены номерами между игроками (from_id, to_id, give, want, лавры, статус, срок)."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.trades
 
 
 def get_admin_log() -> AsyncIOMotorCollection:
