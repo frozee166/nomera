@@ -1,5 +1,5 @@
 """Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates,
-transactions, daily_tasks, pending_refs, listings, sales, favorites и upgrade_log.
+transactions, daily_tasks, pending_refs, listings, sales, favorites, upgrade_log и garage.
 get_client() нужен рынку: сделки выполняются в транзакциях (client.start_session)."""
 import logging
 from datetime import datetime, timezone
@@ -81,6 +81,15 @@ async def connect() -> None:
     # --- Апгрейдер ---
     # Лог запусков: разбор жалоб и подсчёт лимита запусков за час
     await _db.upgrade_log.create_index([("user_id", 1), ("created_at", -1)])
+
+    # --- Машины и гараж ---
+    # Одна машина каждой модели на игрока (страхует покупку при параллельных запросах)
+    await _db.garage.create_index([("user_id", 1), ("car_id", 1)], unique=True)
+    # Мои машины (формально покрыт индексом выше как префиксом, но индекс запрошен явно)
+    await _db.garage.create_index([("user_id", 1)])
+    # Номера, стоящие на машинах. sparse: у остальных номеров поля нет. При снятии номера
+    # поле удаляется ($unset), а не обнуляется, чтобы индекс не раздувался
+    await _db.plates.create_index([("installed_on", 1)], sparse=True)
     log.info("MongoDB подключена, индексы готовы")
 
 
@@ -152,6 +161,13 @@ def get_upgrade_log() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.upgrade_log
+
+
+def get_garage() -> AsyncIOMotorCollection:
+    """Гараж: машины игроков (user_id, car_id, plate_id, price_paid, bought_at)."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.garage
 
 
 def make_transaction_doc(user_id: int, type_: str, laurels: int = 0, xp: int = 0,

@@ -15,10 +15,12 @@ from fastapi.staticfiles import StaticFiles
 from pymongo.errors import PyMongoError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+import cars_data
 import config
 import db
 from bot import create_bot, dp
-from routes import bonus, friends, info, market, profile, spin, tasks, top, upgrader, workshop
+from routes import (bonus, cars, friends, garage, info, market, profile, spin, tasks, top,
+                    upgrader, workshop)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -28,12 +30,15 @@ log = logging.getLogger("nomer-club")
 
 STATIC_DIR = Path(__file__).parent / "static"
 STATIC_DIR.mkdir(exist_ok=True)  # чтобы монтирование не падало, пока фронтенда нет
+CARS_DIR = STATIC_DIR / "cars"
+CARS_DIR.mkdir(exist_ok=True)    # картинки машин; их наличие проверяет cars_data.load()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Старт: проверка конфига, Mongo, бот и webhook. Остановка: аккуратно закрываем всё."""
     config.validate()
+    cars_data.load()  # каталог машин: при ошибке сервис не стартует, причина в сообщении
     await db.connect()
 
     bot = create_bot()
@@ -143,6 +148,8 @@ app.include_router(workshop.router)
 app.include_router(upgrader.router)
 app.include_router(info.router)
 app.include_router(top.router)
+app.include_router(cars.router)
+app.include_router(garage.router)
 
 
 @app.get("/", include_in_schema=False)
@@ -162,6 +169,18 @@ class NoCacheStatic(StaticFiles):
         resp.headers["Cache-Control"] = "no-cache"
         return resp
 
+
+class CarImagesStatic(StaticFiles):
+    """Картинки машин (~100 КБ каждая) кэшируются на сутки: меняются редко.
+    Заменяя картинку, давай ей новое имя файла (и обнови image в каталоге)."""
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "public, max-age=86400"
+        return resp
+
+
+# Картинки машин монтируем РАНЬШЕ общего /static: Starlette берёт первое совпадение
+app.mount("/static/cars", CarImagesStatic(directory=CARS_DIR), name="car-images")
 
 # Монтируем static ПОСЛЕ API-маршрутов: css/js доступны по /static/...
 app.mount("/static", NoCacheStatic(directory=STATIC_DIR), name="static")
