@@ -19,6 +19,7 @@
      countries     [{code}] для фильтра по странам (пусто = без фильтра)
      rarityFilter  показывать фильтр редкостей (по умолчанию, если редкостей больше одной)
      selectAll     кнопка «Выбрать все видимые» (по умолчанию да)
+     single        при limit = 1: нажатие на другой номер заменяет выбранный (без ошибки «Не больше 1»)
      confirmText   (n, limit) => текст кнопки «Готово»
      perPage       размер страницы (по умолчанию 24)
    Также: closePlatePicker(apply), isPlatePickerOpen(), selectedHtml(map), removeSelected(map, button),
@@ -263,6 +264,7 @@ export function openPlatePicker(o = {}) {
       if (id == null) return toast('Не удалось определить номер. Обновите окно.');
       if (sel.has(id)) { sel.delete(id); b.classList.remove('sel'); }
       else {
+        if (o.single && limit === 1 && sel.size) { sel.clear(); grid.querySelectorAll('.wk-cell.sel').forEach((x) => x.classList.remove('sel')); }
         if (sel.size >= limit) { haptic.err(); return toast(`Не больше ${limit} номеров`); }
         sel.set(id, it); b.classList.add('sel');
       }

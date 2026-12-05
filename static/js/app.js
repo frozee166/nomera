@@ -13,7 +13,10 @@ import { mountTop, showTop } from './top.js';
 import { openWorkshop, closeWorkshop } from './workshop.js';
 import { openUpgrader, closeUpgrader } from './upgrader.js';
 import { openOdds, closeOdds } from './odds.js';
-import { closePlatePicker, isPlatePickerOpen } from './plate-picker.js';   // общий выбор номеров (его импортируют workshop.js и upgrader.js)
+import { closePlatePicker, isPlatePickerOpen } from './plate-picker.js';
+import { openCarShop, closeCarShop } from './cars-shop.js';
+import { openGarage, closeGarage } from './garage.js';
+import { hasModals, closeTopModal } from './car-view.js';   // общий выбор номеров (его импортируют workshop.js и upgrader.js)
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -110,7 +113,8 @@ function showTab(name, silent = false) {
 
 /* ---------- Экраны внутри «Ещё» (Бонусы, Друзья, Мастерская, Апгрейдер, Типы и шансы) с кнопкой «Назад».
    «Топ» — отдельная вкладка нижней навигации: плитка в «Ещё» просто переключает на неё. ---------- */
-const SCREENS = { bonuses: { open: openBonuses, close: closeBonuses }, friends: { open: openFriends }, workshop: { open: openWorkshop, close: closeWorkshop }, upgrader: { open: openUpgrader, close: closeUpgrader }, odds: { open: openOdds, close: closeOdds } };
+const SCREENS = { bonuses: { open: openBonuses, close: closeBonuses }, friends: { open: openFriends }, workshop: { open: openWorkshop, close: closeWorkshop }, upgrader: { open: openUpgrader, close: closeUpgrader }, odds: { open: openOdds, close: closeOdds },
+  carshop: { open: openCarShop, close: closeCarShop }, garage: { open: openGarage, close: closeGarage } };
 let sub = null;
 function openScreen(name) {
   if (name === 'top') return showTab('top');   // плитка «Топ» в «Ещё»
@@ -181,8 +185,8 @@ $('#nav').onclick = (e) => {
   else showTab(b.dataset.tab);
 };
 document.addEventListener('screen', (e) => openScreen(e.detail));   // из сетки «Все разделы»
-// Системная «Назад»: если открыто окно выбора номеров, сначала закрываем его (без изменений), иначе выходим из экрана
-tg?.BackButton?.onClick?.(() => (isPlatePickerOpen() ? closePlatePicker(false) : closeScreen()));
+// Системная «Назад»: сначала закрываем окно выбора номеров (без изменений), затем окна машин, иначе выходим из экрана
+tg?.BackButton?.onClick?.(() => (isPlatePickerOpen() ? closePlatePicker(false) : hasModals() ? closeTopModal() : closeScreen()));
 
 // Эффект нажатия: короткая «пружинка» на любой активной кнопке (стили .tap в style.css)
 document.addEventListener('pointerdown', (e) => {
