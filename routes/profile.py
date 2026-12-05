@@ -94,6 +94,9 @@ def public_profile(doc: dict, flags: dict | None = None) -> dict:
         "vip_until": doc["vip_until"].isoformat() if doc.get("vip_until") else None,
         "created_at": created.isoformat() if created else None,
         "referrer_id": doc.get("referrer_id"),
+        # дуэли: у старых игроков полей нет, отдаём нули
+        "duel_wins": doc.get("duel_wins") or 0,
+        "duel_losses": doc.get("duel_losses") or 0,
     }
     if flags:
         profile.update(flags)

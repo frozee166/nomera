@@ -2,7 +2,8 @@
 GET|POST /api/top/featured, GET /api/top/plates.
 
 Рейтинги: «По очкам» (users.score, считается services/score.py), «По лаврам» (users.laurels),
-«По прокруткам» (users.total_spins). «По дуэлям» — заглушка (coming_soon).
+«По прокруткам» (users.total_spins), «По дуэлям» (users.duel_wins, затем доля побед duel_winrate;
+в рейтинге только игравшие, у них есть duel_winrate).
 Порядок при равенстве значений: раньше зарегистрировался -> выше (created_at, затем _id),
 поэтому место игрока всегда однозначно и совпадает с позицией в списке.
 Списки кэшируются в памяти процесса на TOP_CACHE_SECONDS.
@@ -29,14 +30,17 @@ log = logging.getLogger("nomer-club.top")
 router = APIRouter(prefix="/api", tags=["top"])
 
 ERR_NO_PROFILE = "Профиль не найден. Сначала пройдите регистрацию."
-# kind -> поле в users. duels — заглушка, поля нет
-KIND_FIELDS = {"score": "score", "laurels": "laurels", "spins": "total_spins"}
+# kind -> поле в users, по которому показывается значение
+KIND_FIELDS = {"score": "score", "laurels": "laurels", "spins": "total_spins", "duels": "duel_wins"}
 KIND_DUELS = "duels"
+# Дуэли: сортировка победы -> доля побед -> раньше зарегистрировался; в рейтинге только игравшие
+DUELS_FILTER = {"duel_winrate": {"$exists": True}}
+DUELS_SORT = [("duel_wins", -1), ("duel_winrate", -1), ("created_at", 1), ("_id", 1)]
 ERR_KIND = "Неизвестный рейтинг. Доступны: score, laurels, spins, duels."
 
 _USER_FIELDS = {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1, "vip_until": 1,
                 "is_vip": 1, "score": 1, "laurels": 1, "total_spins": 1, "plates_count": 1,
-                "featured": 1, "created_at": 1}
+                "featured": 1, "created_at": 1, "duel_wins": 1, "duel_losses": 1, "duel_winrate": 1}
 
 
 # ---------- Защита от частых запросов (в памяти процесса) ----------
@@ -100,6 +104,9 @@ def _card(doc: dict, place: int, field: str) -> dict:
         "score": doc.get("score") or 0,
         "plates_count": doc.get("plates_count") or 0,
         "total_spins": doc.get("total_spins") or 0,
+        "duel_wins": doc.get("duel_wins") or 0,
+        "duel_losses": doc.get("duel_losses") or 0,
+        "duel_winrate": round((doc.get("duel_winrate") or 0) * 100, 1),  # проценты
         "featured": _public_featured(doc.get("featured")),
         "_tid": doc["telegram_id"],
     }
@@ -122,9 +129,29 @@ async def _place(field: str, doc: dict) -> int:
     return 1 + await get_users().count_documents({"$or": clauses})
 
 
-async def _load_top(field: str) -> list[dict]:
-    cur = (get_users().find({}, _USER_FIELDS)
-           .sort([(field, -1), ("created_at", 1), ("_id", 1)])
+async def _place_duels(doc: dict) -> int | None:
+    """Место в рейтинге дуэлей (победы, затем доля побед, затем дата регистрации).
+    None, если игрок ещё не сыграл ни одной дуэли: в рейтинге его нет."""
+    wr = doc.get("duel_winrate")
+    if wr is None:
+        return None
+    wins = doc.get("duel_wins") or 0
+    created, oid = doc.get("created_at"), doc["_id"]
+    eq = {"duel_wins": wins, "duel_winrate": wr}
+    clauses: list[dict] = [{"duel_wins": {"$gt": wins}},
+                           {"duel_wins": wins, "duel_winrate": {"$gt": wr}}]
+    if created is not None:
+        clauses.append({**eq, "created_at": {"$lt": created}})
+        clauses.append({**eq, "created_at": created, "_id": {"$lt": oid}})
+    return 1 + await get_users().count_documents({"$and": [DUELS_FILTER, {"$or": clauses}]})
+
+
+async def _load_top(kind: str) -> list[dict]:
+    field = KIND_FIELDS[kind]
+    flt, order = (DUELS_FILTER, DUELS_SORT) if kind == KIND_DUELS else (
+        {}, [(field, -1), ("created_at", 1), ("_id", 1)])
+    cur = (get_users().find(flt, _USER_FIELDS)
+           .sort(order)
            .limit(gc.TOP_LIMIT_MAX))
     docs = await cur.to_list(gc.TOP_LIMIT_MAX)
     return [_card(d, i + 1, field) for i, d in enumerate(docs)]
@@ -143,13 +170,10 @@ async def top(kind: str = "score", limit: int = gc.TOP_LIMIT_DEFAULT,
               tg: dict = Depends(get_current_user)):
     """Топ игроков: место, ник, аватарка, уровень, VIP, значение, номеров, прокруток,
     выбранный номер. Список общий для всех и кэшируется на 60 секунд."""
-    if kind == KIND_DUELS:
-        return {"kind": kind, "coming_soon": True, "items": []}
-    field = KIND_FIELDS.get(kind)
-    if field is None:
+    if kind not in KIND_FIELDS:
         raise HTTPException(400, ERR_KIND)
     limit = _clamp_limit(limit, gc.TOP_LIMIT_MAX)
-    full = await _cached(f"players:{kind}", lambda: _load_top(field))
+    full = await _cached(f"players:{kind}", lambda: _load_top(kind))
     return {"kind": kind, "coming_soon": False,
             "items": [_out(c, tg["id"]) for c in full[:limit]]}
 
@@ -158,13 +182,22 @@ async def top(kind: str = "score", limit: int = gc.TOP_LIMIT_DEFAULT,
 async def top_me(kind: str = "score", tg: dict = Depends(get_current_user)):
     """Моё место и значение (даже вне топа). Считается по базе, без кэша."""
     _rate_limit(tg["id"])
-    if kind == KIND_DUELS:
-        return {"kind": kind, "coming_soon": True, "place": None, "value": None}
     field = KIND_FIELDS.get(kind)
     if field is None:
         raise HTTPException(400, ERR_KIND)
 
     doc = await _my_doc(tg["id"])
+    if kind == KIND_DUELS:
+        place = await _place_duels(doc)   # None: ещё не играл
+        return {
+            "kind": kind, "coming_soon": False,
+            "place": place, "value": doc.get("duel_wins") or 0,
+            "in_top": place is not None and place <= gc.TOP_LIMIT_MAX, "top_limit": gc.TOP_LIMIT_MAX,
+            "duel_wins": doc.get("duel_wins") or 0, "duel_losses": doc.get("duel_losses") or 0,
+            "duel_winrate": round((doc.get("duel_winrate") or 0) * 100, 1),
+            "score": doc.get("score") or 0, "plates_count": doc.get("plates_count") or 0,
+            "total_players": await get_users().count_documents(DUELS_FILTER),
+        }
     if "score" not in doc:  # старый профиль, до миграции: считаем сразу
         rec = await recalc_score(tg["id"])
         if rec:
@@ -180,20 +213,29 @@ async def top_me(kind: str = "score", tg: dict = Depends(get_current_user)):
 
 
 @router.get("/top/search")
-async def top_search(q: str, tg: dict = Depends(get_current_user)):
+async def top_search(q: str, kind: str = "score", tg: dict = Depends(get_current_user)):
     """Поиск игрока по началу ника (без учёта регистра), до 10 результатов.
-    Место — в рейтинге по очкам."""
+    Место — в выбранном рейтинге (по умолчанию по очкам). В рейтинге дуэлей у тех,
+    кто ещё не играл, place = null."""
     _rate_limit(tg["id"])
+    field = KIND_FIELDS.get(kind)
+    if field is None:
+        raise HTTPException(400, ERR_KIND)
     q = (q or "").strip()[:16]
     if len(q) < gc.TOP_SEARCH_MIN_LEN:
         raise HTTPException(400, f"Введите минимум {gc.TOP_SEARCH_MIN_LEN} символа.")
+    order = DUELS_SORT if kind == KIND_DUELS else [
+        ("score", -1), ("created_at", 1), ("_id", 1)]
     docs = await (get_users()
                   .find({"nickname_lower": {"$regex": "^" + re.escape(q.casefold())}},
                         _USER_FIELDS)
-                  .sort([("score", -1), ("created_at", 1), ("_id", 1)])
+                  .sort(order)
                   .limit(gc.TOP_SEARCH_LIMIT).to_list(gc.TOP_SEARCH_LIMIT))
-    places = await asyncio.gather(*(_place("score", d) for d in docs))
-    return {"items": [_out(_card(d, p, "score"), tg["id"]) for d, p in zip(docs, places)]}
+    if kind == KIND_DUELS:
+        places = await asyncio.gather(*(_place_duels(d) for d in docs))
+    else:
+        places = await asyncio.gather(*(_place(field, d) for d in docs))
+    return {"items": [_out(_card(d, p, field), tg["id"]) for d, p in zip(docs, places)]}
 
 
 # ---------- Номер для показа в топе ----------
