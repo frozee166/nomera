@@ -23,7 +23,7 @@ const SECTIONS = [
   ['carshop', 'Магазин авто', '🏎️'], ['chat', 'Чат', '💬'], ['vip', 'VIP', '👑'], ['friends', 'Друзья', '🤝'],
 ];
 // Работающие разделы (остальные пока серые заглушки «Скоро»)
-const LIVE = { bonuses: 'Задания и награды', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд' };
+const LIVE = { bonuses: 'Задания и награды', duels: 'Заезд на 402 метра', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд' };
 
 export function setProfile(p) { state.profile = p; renderHeader(); renderMore(); }
 
@@ -34,11 +34,11 @@ export function setBadge(key, on) {
   document.querySelector('#nav [data-tab="more"]')?.classList.toggle('has-dot', Object.values(state.badge).some(Boolean));
 }
 
-// Обновить профиль данными из ответа API (лавры, XP, уровень), остальное не трогаем
+// Обновить профиль данными из ответа API (лавры, XP, уровень, победы/поражения в дуэлях), остальное не трогаем
 export function applySpin(r) {
   if (!state.profile) return;
   const patch = {};
-  ['laurels', 'xp', 'level', 'xp_into_level', 'xp_for_next'].forEach((k) => { if (r[k] !== undefined) patch[k] = r[k]; });
+  ['laurels', 'xp', 'level', 'xp_into_level', 'xp_for_next', 'duel_wins', 'duel_losses'].forEach((k) => { if (r[k] !== undefined) patch[k] = r[k]; });
   setProfile({ ...state.profile, ...patch });
 }
 
@@ -58,6 +58,10 @@ function renderMore() {
         <div class="plvl">Уровень ${p.level} · ${into} / ${need} XP</div>
         <div class="xp"><i style="width:${Math.min(100, (into / need) * 100)}%"></i></div></div>
       <button class="edit" id="btn-edit" title="Редактировать"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></button>
+    </div>
+    <div class="dl-prof">
+      <div class="st"><b>${esc(p.duel_wins ?? 0)}</b><small>Победы в дуэлях</small></div>
+      <div class="st"><b>${esc(p.duel_losses ?? 0)}</b><small>Поражения</small></div>
     </div>
     <div class="grid">${SECTIONS.map(([id, n, e]) => `<button class="tile ${LIVE[id] ? '' : 'soon'} ${state.badge[id] ? 'has-dot' : ''}" data-sec="${id}"><span class="e">${e}</span><b>${n}</b><small>${LIVE[id] || 'Скоро'}</small></button>`).join('')}</div>`;
 }

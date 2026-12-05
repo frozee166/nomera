@@ -1,5 +1,6 @@
 /* Топ игроков (часть 5Б.1): вкладки «Игроки» / «Гражданские», подиум, список, «Моё место»,
-   поиск игрока, выбор номера для топа, блок «Как считается рейтинг» (данные из /api/info/odds). */
+   поиск игрока, выбор номера для топа, блок «Как считается рейтинг» (данные из /api/info/odds).
+   Шаг 7Б.1: вкладка «По дуэлям» (победы, мелко: винрейт). */
 import { $, api, esc, toast, haptic, soon } from './api.js';
 import { avatarSvg } from './profile.js';
 import { renderPlate, badge, flag } from './plate.js';
@@ -14,6 +15,7 @@ const KINDS = {
   score: { label: 'очкам', unit: (n) => plural(n, ['очко', 'очка', 'очков']) },
   laurels: { label: 'лаврам', unit: () => '🌿' },
   spins: { label: 'прокруткам', unit: (n) => plural(n, ['прокрутка', 'прокрутки', 'прокруток']) },
+  duels: { label: 'дуэлям', unit: (n) => plural(n, ['победа', 'победы', 'побед']) },
 };
 
 const S = { mounted: false, tab: 'players', kind: 'score', shown: PAGE, items: [], civil: [], odds: null, oddsOpen: false };
@@ -31,7 +33,15 @@ const get = (k) => cache.get(k)?.data;
 const fresh = (k) => cache.has(k) && Date.now() - cache.get(k).ts < TTL;
 const staleAll = () => cache.forEach((v) => { v.ts = 0; });
 const vip = (it) => (it.is_vip ? '<span class="tp-vip">VIP</span>' : '');
-const val = (v, kind) => `<b>${fmt(v)}</b><small>${KINDS[kind].unit(v)}</small>`;
+// Винрейт в процентах: из побед/поражений строки топа, иначе из готового поля (доля 0–1 или проценты)
+const wr = (it) => {
+  if (it?.duel_wins != null) { const t = it.duel_wins + (it.duel_losses || 0); return t ? Math.round((it.duel_wins / t) * 100) : 0; }
+  const w = it?.winrate ?? it?.duel_winrate;
+  return w == null ? null : Math.round(w <= 1 ? w * 100 : w);
+};
+const val = (v, kind, it) => (kind === 'duels'
+  ? `<b>${fmt(v)}</b><small>${wr(it) == null ? KINDS.duels.unit(v) : `винрейт ${wr(it)}%`}</small>`
+  : `<b>${fmt(v)}</b><small>${KINDS[kind].unit(v)}</small>`);
 const sk = (n) => Array.from({ length: n }, () => '<div class="tp-row sk"><i style="height:46px;width:100%"></i></div>').join('');
 
 /* ---------- Окна (используем существующие .modal / .mcard / .mx) ---------- */
@@ -69,7 +79,7 @@ export function mountTop() {
       <button class="chip on" data-kind="score">По очкам</button>
       <button class="chip" data-kind="laurels">По лаврам</button>
       <button class="chip" data-kind="spins">По прокруткам</button>
-      <button class="chip soon" data-kind="duels">По дуэлям <span class="mk-soon">Скоро</span></button>
+      <button class="chip" data-kind="duels">По дуэлям</button>
     </div>
     <div id="tp-meta">
       <div class="tp-acc" id="tp-acc">
@@ -106,7 +116,6 @@ function onClick(e) {
   }
   if ((b = t.closest('[data-kind]'))) {
     const k = b.dataset.kind;
-    if (k === 'duels') return soon();
     if (k === S.kind) return;
     haptic.sel(); S.kind = k; S.shown = PAGE; return load(false);
   }
@@ -188,7 +197,9 @@ function paint() {
   S.items = items;
   const body = $('#tp-body');
   if (!items.length) {
-    body.innerHTML = '<div class="empty"><b>Пока пусто</b>Игроки появятся здесь, как только наберут очки.</div>';
+    body.innerHTML = S.kind === 'duels'
+      ? '<div class="empty"><b>Пока пусто</b>Победите в дуэли, и вы появитесь здесь.</div>'
+      : '<div class="empty"><b>Пока пусто</b>Игроки появятся здесь, как только наберут очки.</div>';
     return;
   }
   body.innerHTML = `${podium(items)}<div class="tp-list" id="tp-list"></div><div id="tp-more"></div>`;
@@ -204,7 +215,7 @@ function podium(items) {
       <span class="pd-ava">${avatarSvg(it.avatar)}<i class="pd-medal">${n}</i></span>
       <span class="pd-nick"><span class="tp-nm">${esc(it.nickname)}</span>${vip(it)}</span>
       <span class="pd-pl">${it.featured ? renderPlate(it.featured, 'sm') : '<span class="pd-nopl">—</span>'}</span>
-      <span class="pd-val">${val(it.value, S.kind)}</span>
+      <span class="pd-val">${val(it.value, S.kind, it)}</span>
       <span class="pd-base">${n}</span></button>`;
   };
   return `<div class="podium">${slot(2)}${slot(1)}${slot(3)}</div>`;
@@ -220,7 +231,7 @@ function rowHtml(it, i) {
       <small class="tp-sub">${fmt(n)} ${plural(n, ['номер', 'номера', 'номеров'])} · ${fmt(s)} ${plural(s, ['прокрутка', 'прокрутки', 'прокруток'])}</small>
       ${it.featured ? renderPlate(it.featured, 'sm') : ''}
     </span>
-    <span class="tp-val">${val(it.value, S.kind)}</span></button>`;
+    <span class="tp-val">${val(it.value, S.kind, it)}</span></button>`;
 }
 
 // Список с 4-го места; порциями по PAGE (подгрузка при прокрутке)
@@ -307,7 +318,7 @@ function renderRules() {
     <p>Очки — это сумма очков за все ваши номера. Чем номер реже, тем больше очков он приносит.</p>
     <div class="tp-pts">${rows}</div>
     ${o.top?.note ? `<p>${esc(o.top.note)}</p>` : ''}
-    <p>«По лаврам» — текущий баланс лавров, «По прокруткам» — сколько раз вы крутили.</p>`;
+    <p>«По лаврам» — текущий баланс лавров, «По прокруткам» — сколько раз вы крутили, «По дуэлям» — число побед в дуэлях.</p>`;
 }
 
 /* ---------- Карточка игрока ---------- */
@@ -317,6 +328,7 @@ function openPlayerCard(it, kind) {
   const stats = [
     st('Очки', it.score, k === 'score'),
     k === 'laurels' ? st('Лавры', it.value, true) : '',
+    k === 'duels' ? st('Побед в дуэлях', it.value, true) : '',
     st('Прокруток', it.total_spins, k === 'spins'),
     st('Номеров', it.plates_count, false),
   ].join('');

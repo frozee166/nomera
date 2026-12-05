@@ -16,6 +16,7 @@ import { openOdds, closeOdds } from './odds.js';
 import { closePlatePicker, isPlatePickerOpen } from './plate-picker.js';
 import { openCarShop, closeCarShop } from './cars-shop.js';
 import { openGarage, closeGarage } from './garage.js';
+import { openDuels, closeDuels } from './duels.js';
 import { hasModals, closeTopModal } from './car-view.js';   // общий выбор номеров (его импортируют workshop.js и upgrader.js)
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
@@ -111,10 +112,10 @@ function showTab(name, silent = false) {
   if (!silent && changed) tg?.HapticFeedback?.selectionChanged?.();
 }
 
-/* ---------- Экраны внутри «Ещё» (Бонусы, Друзья, Мастерская, Апгрейдер, Типы и шансы) с кнопкой «Назад».
+/* ---------- Экраны внутри «Ещё» (Бонусы, Друзья, Мастерская, Апгрейдер, Типы и шансы, Магазин авто, Гараж, Дуэли) с кнопкой «Назад».
    «Топ» — отдельная вкладка нижней навигации: плитка в «Ещё» просто переключает на неё. ---------- */
 const SCREENS = { bonuses: { open: openBonuses, close: closeBonuses }, friends: { open: openFriends }, workshop: { open: openWorkshop, close: closeWorkshop }, upgrader: { open: openUpgrader, close: closeUpgrader }, odds: { open: openOdds, close: closeOdds },
-  carshop: { open: openCarShop, close: closeCarShop }, garage: { open: openGarage, close: closeGarage } };
+  carshop: { open: openCarShop, close: closeCarShop }, garage: { open: openGarage, close: closeGarage }, duels: { open: openDuels, close: closeDuels } };
 let sub = null;
 function openScreen(name) {
   if (name === 'top') return showTab('top');   // плитка «Топ» в «Ещё»

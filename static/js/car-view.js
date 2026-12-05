@@ -1,6 +1,6 @@
 /* Общий компонент «машина с номером» (шаг 6Б) + окна, характеристики и эффекты для магазина авто и гаража.
    renderCar(car, plate, opts) -> DOM-элемент. У элемента есть метод setPlate(plate, flash) для смены номера на лету.
-   Зелёный фон картинок вырезается в canvas (chroma key), результат кешируется на сессию. */
+   Картинки машин: WebP с прозрачным фоном, обычный <img> с ленивой загрузкой и скелетоном (класс .rdy ставится по загрузке). */
 import { api, esc } from './api.js';
 import { renderPlate } from './plate.js';
 
@@ -35,59 +35,6 @@ export const hasModals = () => modals.size > 0;
 export const closeTopModal = () => { [...modals].pop()?.close(); };
 export const closeAllModals = () => { [...modals].forEach((m) => m.close()); };
 
-/* ---------- Вырезание зелёного фона ---------- */
-const MAXPX = 768;          // обрабатываем в уменьшенном размере: быстрее и экономит память
-const T0 = 35, T1 = 80;     // разница «зелёный минус max(красный, синий)»: до T0 пиксель целый, от T1 прозрачный
-const keyed = new Map();    // адрес картинки -> Promise<объектный URL | null>
-
-function keyImage(src) {
-  if (keyed.has(src)) return keyed.get(src);
-  const p = new Promise((resolve) => {
-    const im = new Image();
-    im.decoding = 'async';
-    im.onload = () => {
-      try {
-        const k = Math.min(1, MAXPX / Math.max(im.naturalWidth, im.naturalHeight));
-        const w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
-        const cv = document.createElement('canvas');
-        cv.width = w; cv.height = h;
-        const ctx = cv.getContext('2d', { willReadFrequently: true });
-        ctx.drawImage(im, 0, 0, w, h);
-        const data = ctx.getImageData(0, 0, w, h), px = data.data;
-        for (let i = 0; i < px.length; i += 4) {
-          const r = px[i], g = px[i + 1], b = px[i + 2], m = r > b ? r : b, diff = g - m;
-          if (diff > T0 && g > 90) {
-            if (diff >= T1) px[i + 3] = 0;
-            else { px[i + 3] = Math.round(px[i + 3] * (1 - (diff - T0) / (T1 - T0))); px[i + 1] = m; }   // мягкий край + убираем зелёный ореол
-          }
-        }
-        ctx.putImageData(data, 0, 0);
-        cv.toBlob((blob) => resolve(blob ? URL.createObjectURL(blob) : null), 'image/png');
-      } catch { resolve(null); }   // например, canvas «испорчен» чужим доменом
-    };
-    im.onerror = () => resolve(null);
-    im.src = src;
-  });
-  keyed.set(src, p);
-  return p;
-}
-
-/* ---------- Ленивый запуск: обрабатываем картинку, когда она близко к экрану ---------- */
-const lazyCb = new WeakMap();
-let io = null;
-function lazy(el, cb) {
-  if (typeof IntersectionObserver === 'undefined') return cb();
-  io ??= new IntersectionObserver((es) => {
-    for (const x of es) {
-      if (!x.isIntersecting) continue;
-      io.unobserve(x.target);
-      const f = lazyCb.get(x.target); lazyCb.delete(x.target); f?.();
-    }
-  }, { rootMargin: '300px' });
-  lazyCb.set(el, cb);
-  io.observe(el);
-}
-
 /* ---------- renderCar ---------- */
 export function renderCar(car, plate, opts = {}) {
   const el = document.createElement('div');
@@ -97,9 +44,9 @@ export function renderCar(car, plate, opts = {}) {
   el.innerHTML = `<img alt="${esc(car.title)}" decoding="async" loading="lazy" draggable="false"><div class="cv-plate" hidden></div>`;
   const img = el.querySelector('img'), pl = el.querySelector('.cv-plate');
 
-  const done = () => el.classList.add('rdy');
+  const done = () => el.classList.add('rdy');   // скелетон скрывается, когда картинка загружена (или не загрузилась)
   img.onload = done; img.onerror = done;
-  lazy(el, () => { keyImage(src).then((u) => { img.src = u || src; }); });   // не получилось вырезать: показываем как есть
+  img.src = src;
 
   /* Номер: позиция в долях картинки, масштаб от натуральной ширины знака к целевой */
   const geo = car.plate;
@@ -194,7 +141,7 @@ export function keyStatsHtml(car) {
     <span><b>${esc(p(s.vmax_kmh, String))}</b> км/ч</span>`;
 }
 
-/* ---------- Эффект покупки: вспышка и конфетти из снежинок ---------- */
+/* ---------- Эффект покупки/победы: вспышка и конфетти из снежинок ---------- */
 const FLAKE = '<svg viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 6.5l2.5-2M9.5 19.5l2.5-2 2.5 2"/></svg>';
 export function carBurst() {
   const el = document.createElement('div');
