@@ -19,7 +19,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import cars_data
 import config
 import db
-import race
+from services import race
 from bot import create_bot, dp
 from routes import (bonus, cars, duels, friends, garage, info, market, profile, spin, tasks,
                     top, upgrader, workshop)
