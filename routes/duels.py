@@ -25,7 +25,7 @@ from pymongo import ReturnDocument
 import cars_data
 import duel_config as dc
 import issuing as iss
-import race
+from services import race
 import race_config as rc
 from auth import get_current_user
 from db import get_duels, get_garage, get_plates, get_users, make_transaction_doc, get_transactions
