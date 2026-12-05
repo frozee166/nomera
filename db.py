@@ -1,5 +1,5 @@
 """Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates,
-transactions, daily_tasks, pending_refs, listings, sales, favorites, upgrade_log и garage.
+transactions, daily_tasks, pending_refs, listings, sales, favorites, upgrade_log, garage и duels.
 get_client() нужен рынку: сделки выполняются в транзакциях (client.start_session)."""
 import logging
 from datetime import datetime, timezone
@@ -90,6 +90,14 @@ async def connect() -> None:
     # Номера, стоящие на машинах. sparse: у остальных номеров поля нет. При снятии номера
     # поле удаляется ($unset), а не обнуляется, чтобы индекс не раздувался
     await _db.plates.create_index([("installed_on", 1)], sparse=True)
+    # --- Дуэли ---
+    # История игрока: как атакующего и как защитника, новые первыми.
+    # (у дуэлей с ботами defender_id = null, они просто лежат в этом индексе под null)
+    await _db.duels.create_index([("attacker_id", 1), ("created_at", -1)])
+    await _db.duels.create_index([("defender_id", 1), ("created_at", -1)])
+    # Топ по дуэлям: победы, затем доля побед (поле duel_winrate есть только у игравших)
+    await _db.users.create_index(
+        [("duel_wins", -1), ("duel_winrate", -1), ("created_at", 1), ("_id", 1)])
     log.info("MongoDB подключена, индексы готовы")
 
 
@@ -168,6 +176,13 @@ def get_garage() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.garage
+
+
+def get_duels() -> AsyncIOMotorCollection:
+    """Дуэли: одна запись на заезд (атакующий, защитник или бот, результат, seed)."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.duels
 
 
 def make_transaction_doc(user_id: int, type_: str, laurels: int = 0, xp: int = 0,

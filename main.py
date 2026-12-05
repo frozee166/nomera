@@ -2,6 +2,7 @@
 
 Запуск:  uvicorn main:app --host 0.0.0.0 --port $PORT
 """
+import asyncio
 import hmac
 import logging
 from contextlib import asynccontextmanager
@@ -18,9 +19,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import cars_data
 import config
 import db
+import race
 from bot import create_bot, dp
-from routes import (bonus, cars, friends, garage, info, market, profile, spin, tasks, top,
-                    upgrader, workshop)
+from routes import (bonus, cars, duels, friends, garage, info, market, profile, spin, tasks,
+                    top, upgrader, workshop)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -40,6 +42,10 @@ async def lifespan(app: FastAPI):
     config.validate()
     cars_data.load()  # каталог машин: при ошибке сервис не стартует, причина в сообщении
     await db.connect()
+
+    # Прогрев модели заезда: калибровка k по всем машинам в фоне, чтобы первая дуэль не ждала.
+    # Не блокирует старт; сбой не критичен (k тогда посчитается при первой дуэли).
+    app.state.race_warmup = asyncio.create_task(asyncio.to_thread(race.calibrate_all))
 
     bot = create_bot()
     app.state.bot = bot
@@ -150,6 +156,7 @@ app.include_router(info.router)
 app.include_router(top.router)
 app.include_router(cars.router)
 app.include_router(garage.router)
+app.include_router(duels.router)
 
 
 @app.get("/", include_in_schema=False)
