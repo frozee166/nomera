@@ -97,6 +97,8 @@ def public_profile(doc: dict, flags: dict | None = None) -> dict:
         # дуэли: у старых игроков полей нет, отдаём нули
         "duel_wins": doc.get("duel_wins") or 0,
         "duel_losses": doc.get("duel_losses") or 0,
+        # уведомления об обменах в Telegram: у старых игроков поля нет, считаем включёнными
+        "notify_trades": doc.get("notify_trades", True) is not False,
     }
     if flags:
         profile.update(flags)
@@ -167,6 +169,7 @@ async def register(body: RegisterIn, tg: dict = Depends(get_current_user)):
         "free_spins": START_FREE_SPINS,
         "free_spins_updated_at": datetime.now(timezone.utc),
         "total_spins": 0,
+        "notify_trades": True,  # уведомления об обменах номерами
     }
     try:
         await users.insert_one(doc)
