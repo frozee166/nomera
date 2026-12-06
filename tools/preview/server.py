@@ -1,0 +1,411 @@
+"""Local-only UI preview server built entirely on Python's standard library."""
+from __future__ import annotations
+
+import json
+import math
+import mimetypes
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[2]
+STATIC = ROOT / "static"
+PREVIEW = Path(__file__).resolve().parent
+# The car catalog is the only project data read by this isolated server.
+CATALOG = json.loads((ROOT / "data" / "cars_catalog.json").read_text(encoding="utf-8"))["cars"]
+
+PLAYER_ID = 1_000_000_001  # synthetic preview identity
+NAMES = ["Demo_Racer", "GoldDriver", "PlateHunter", "NightRoad", "AutoFan", "RoadStar"]
+RARITIES = ["common", "rare", "epic", "legendary", "mythic"]
+COUNTRIES = ["RU", "KZ", "BY", "UA", "US", "DE"]
+RARITY_NAMES = dict(zip(RARITIES, ["Обычный", "Редкий", "Эпический", "Легендарный", "Мифический"]))
+RARITY_WEIGHTS = [78.5, 16, 4.2, 1.1, 0.2]
+SCENARIOS = {"full", "empty", "long", "error"}
+
+# Do not let the system MIME database label ES modules as application/octet-stream.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("application/json", ".json")
+
+
+def plates(n: int = 60) -> list[dict]:
+    rows = []
+    for i in range(n):
+        country = COUNTRIES[i % len(COUNTRIES)]
+        rarity = RARITIES[(i // 3) % len(RARITIES)]
+        digits = f"{i % 999:03d}"
+        display = f"А{digits}ВС 77" if country == "RU" else f"{digits}-AB" if country == "BY" else f"AA-{digits}-B"
+        rows.append({"id": f"{country}:{digits}-{i}", "display": display, "country": country,
+                     "key": f"{digits}-{i}", "rarity": rarity, "region": "77" if country == "RU" else None,
+                     "created_at": "2026-12-01T10:00:00+00:00", "listed": False})
+    return rows
+
+
+def profile(empty: bool = False) -> dict:
+    return {"telegram_id": PLAYER_ID, "nickname": "Demo_Racer", "avatar": "car", "level": 8,
+            "xp": 735, "xp_into_level": 35, "xp_for_next": 500, "laurels": 0 if empty else 4280,
+            "free_spins": 0 if empty else 6, "free_spins_max": 10, "plates_count": 0 if empty else 60,
+            "score": 38650 if not empty else 0, "total_spins": 245, "duel_wins": 14,
+            "duel_losses": 5, "is_vip": False, "notify_trades": True,
+            "daily_streak": 3, "can_claim_daily": not empty, "unclaimed_tasks": 0 if empty else 1}
+
+
+def car_public(car: dict, owned: bool = False) -> dict:
+    return {"car_id": car["car_id"], "title": car["title"], "subtitle": car.get("subtitle"),
+            "image": car["image"], "tier": car["tier"], "specs": car["specs"], "gearbox": car.get("gearbox"),
+            "plate": car.get("plate"), "price": 1200 + car["tier"] * 900, "owned": owned}
+
+
+def page(items: list, query: dict, default_size: int = 20) -> dict:
+    try:
+        per = min(100, max(1, int(query.get("per_page", [default_size])[0])))
+        p = max(1, int(query.get("page", [1])[0]))
+    except (TypeError, ValueError):
+        per, p = default_size, 1
+    total = len(items)
+    return {"items": items[(p - 1) * per:p * per], "page": p, "per_page": per,
+            "total": total, "pages": math.ceil(total / per) if total else 0}
+
+
+def rarity_data() -> list[dict]:
+    return [{"id": rarity, "name": RARITY_NAMES[rarity], "weight_percent": weight,
+             "description": f"Демонстрационные правила редкости: {RARITY_NAMES[rarity].lower()}.", "rules": []}
+            for rarity, weight in zip(RARITIES, RARITY_WEIGHTS)]
+
+
+def listing_rows(n: int, mine: bool = False) -> list[dict]:
+    result = []
+    ps = plates(max(n, 60))
+    for i in range(n):
+        p = ps[i]
+        result.append({**p, "id": f"listing-{i+1}", "listing_id": f"listing-{i+1}",
+                       "seller_id": PLAYER_ID if mine else PLAYER_ID + i + 2,
+                       "seller_nickname": "Demo_Racer" if mine else NAMES[i % len(NAMES)],
+                       "seller_avatar": "car", "seller_level": 5 + i % 20,
+                       "price": 250 + (i % 30) * 125, "is_favorite": i % 4 == 0,
+                       "created_at": "2026-12-05T12:00:00+00:00", "status": "active"})
+    return result
+
+
+def players(n: int) -> list[dict]:
+    result = []
+    plate_pool = plates(max(n, 80))
+    for i in range(n):
+        model = CATALOG[i % len(CATALOG)] if i % 4 != 2 else None
+        plate = plate_pool[i] if model and i % 3 != 0 else None
+        result.append({"id": PLAYER_ID if i == 0 else PLAYER_ID + i + 1,
+                       "place": i + 1, "nickname": NAMES[i % len(NAMES)] if i < 6 else f"Driver_{i:03d}",
+                       "avatar": ["car", "gentleman", "helmet", "crown"][i % 4], "level": 3 + i % 35,
+                       "is_vip": False, "is_me": i == 0, "value": 40000 - i * 113,
+                       "score": 40000 - i * 113, "plates_count": max(1, 60 - i % 45),
+                       "total_spins": 2000 - i * 7, "duel_wins": max(0, 40 - i), "duel_losses": i % 17,
+                       "duel_winrate": round(max(0, 0.8 - i * .003) * 100, 1), "featured": plate,
+                       "car": ({"car_id": model["car_id"], "title": model["title"],
+                                "subtitle": model.get("subtitle"), "image": model["image"], "plate": plate}
+                               if model else None)})
+    return result
+
+
+def trade_rows(n: int, direction: str) -> list[dict]:
+    rows = []
+    sample = plates(80)
+    for i in range(n):
+        rows.append({"id": f"trade-{direction}-{i}", "from_id": PLAYER_ID + (0 if direction == "incoming" else 2),
+                     "to_id": PLAYER_ID if direction == "incoming" else PLAYER_ID + 2,
+                     "from": {"id": PLAYER_ID + i + 2, "nickname": NAMES[(i + 1) % len(NAMES)], "avatar": "car", "level": 10},
+                     "to": {"id": PLAYER_ID, "nickname": "Demo_Racer", "avatar": "car", "level": 8},
+                     "from_player": {"nickname": NAMES[(i + 1) % len(NAMES)], "avatar": "car", "level": 10},
+                     "to_player": {"nickname": "Demo_Racer", "avatar": "car", "level": 8},
+                     "give_plates": [sample[i % len(sample)]], "want_plates": [sample[(i + 15) % len(sample)]],
+                     "give_laurels": 20, "want_laurels": 0,
+                     "status": "pending" if i % 3 == 0 else ["accepted", "declined", "failed"][i % 3 - 1],
+                     "created_at": "2026-12-05T12:00:00+00:00", "expires_at": "2026-12-07T12:00:00+00:00",
+                     "fail_reason": None})
+    return rows
+
+
+class PreviewHandler(BaseHTTPRequestHandler):
+    server_version = "NOMERA-Preview/stdlib"
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        print("[preview] " + (fmt % args))
+
+    def _send(self, status: int, content: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(content)
+
+    def _json(self, data: dict, status: int = 200) -> None:
+        self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+    def _query(self) -> tuple[str, dict[str, list[str]]]:
+        parsed = urlsplit(self.path)
+        return unquote(parsed.path), parse_qs(parsed.query, keep_blank_values=True)
+
+    def _cookie_scenario(self) -> str:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+            value = cookie.get("preview_scenario").value if cookie.get("preview_scenario") else "full"
+        except Exception:
+            value = "full"
+        return value if value in SCENARIOS else "full"
+
+    def _read_json(self) -> dict:
+        try:
+            length = min(1_000_000, max(0, int(self.headers.get("Content-Length", "0"))))
+        except ValueError:
+            raise ValueError("Некорректный Content-Length") from None
+        raw = self.rfile.read(length) if length else b"{}"
+        if not raw:
+            return {}
+        try:
+            value = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ValueError("Ожидался JSON") from None
+        if not isinstance(value, dict):
+            raise ValueError("JSON-тело должно быть объектом")
+        return value
+
+    def do_GET(self) -> None:
+        path, query = self._query()
+        if path == "/":
+            self._index(query)
+        elif path == "/preview/tg-stub.js":
+            self._file(PREVIEW / "tg-stub.js")
+        elif path.startswith("/static/"):
+            self._static(path)
+        elif path.startswith("/api/"):
+            self._api(path[5:], query, {})
+        else:
+            self._json({"error": "Не найдено (стенд)"}, 404)
+
+    def do_HEAD(self) -> None:
+        self.do_GET()
+
+    def do_POST(self) -> None:
+        self._dispatch_write()
+
+    def do_PUT(self) -> None:
+        self._dispatch_write()
+
+    def do_PATCH(self) -> None:
+        self._dispatch_write()
+
+    def do_DELETE(self) -> None:
+        self._dispatch_write()
+
+    def _dispatch_write(self) -> None:
+        path, query = self._query()
+        if not path.startswith("/api/"):
+            self._json({"error": "Не найдено (стенд)"}, 404)
+            return
+        try:
+            body = self._read_json()
+        except ValueError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        self._api(path[5:], query, body)
+
+    def _index(self, query: dict[str, list[str]]) -> None:
+        mode = query.get("scenario", ["full"])[0]
+        if mode not in SCENARIOS:
+            mode = "full"
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        remote = '<script src="https://telegram.org/js/telegram-web-app.js"></script>'
+        html = html.replace(remote, '<script src="/preview/tg-stub.js"></script>', 1)
+        if remote in html:
+            html = html.replace(remote, "", 1)
+        content = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Set-Cookie", f"preview_scenario={mode}; Path=/; HttpOnly; SameSite=Lax")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(content)
+
+    def _static(self, url_path: str) -> None:
+        relative = unquote(url_path[len("/static/"):])
+        target = (STATIC / relative).resolve()
+        try:
+            target.relative_to(STATIC.resolve())
+        except ValueError:
+            self._json({"error": "Не найдено (стенд)"}, 404)
+            return
+        if not target.is_file():
+            self._json({"error": "Не найдено (стенд)"}, 404)
+            return
+        self._file(target)
+
+    def _file(self, path: Path) -> None:
+        if not path.is_file():
+            self._json({"error": "Не найдено (стенд)"}, 404)
+            return
+        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        if path.suffix.lower() in {".js", ".css", ".svg", ".json"}:
+            content_type += "; charset=utf-8"
+        self._send(200, path.read_bytes(), content_type)
+
+    def _api(self, path: str, query: dict[str, list[str]], body: dict) -> None:
+        method = self.command
+        scenario = self._cookie_scenario()
+        if scenario == "error":
+            self._json({"error": f"Демонстрационная ошибка API: {path}"}, 500)
+            return
+        empty = scenario == "empty"
+        normal = 180 if scenario == "long" else (0 if empty else 60)
+        q = {key: values[0] for key, values in query.items()}
+        own = profile(empty)
+
+        get_paths = {"me", "info/odds", "spin/status", "inventory", "market/listings", "market/my", "market/history",
+                     "market/favorites", "plates/lookup", "top", "top/me", "top/search", "top/featured", "top/plates",
+                     "cars", "garage", "duels/config", "duels/state", "duels/history", "trades/config", "trades/summary",
+                     "trades/incoming", "trades/outgoing", "dm/summary", "dm/threads", "friends", "bonus/daily", "tasks",
+                     "snowflake/status", "admin/me"}
+        post_paths = {"spin", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
+                      "garage/plate", "garage/plate/remove", "duels/preview", "duels/defense", "duels/start", "trades/create",
+                      "trades/notify", "dm/send", "dm/hide", "dm/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch"}
+        car_detail = path.startswith("cars/") and path.split("/")[-1].isdigit()
+        dynamic = car_detail or path.startswith("trades/player/") or \
+                  (path.startswith("trades/") and path.rsplit("/", 1)[-1] in {"accept", "decline", "cancel"})
+        allowed = {"GET"} if path in get_paths or car_detail or dynamic and path.startswith("trades/player/") else \
+                  {"POST"} if path in post_paths or dynamic else set()
+        if method not in allowed:
+            if not allowed:
+                print(f"[preview] API не покрыт стендом: {method} /api/{path}")
+                self._json({"error": "Не найдено (стенд)"}, 404)
+            else:
+                self._json({"error": "Метод не поддерживается (стенд)"}, 405)
+            return
+
+        if path == "admin/me": return self._json({"error": "Недоступно в стенде"}, 404)
+        if path == "me": return self._json({"needs_registration": False, "profile": own})
+        if path in {"trades/summary", "dm/summary"}:
+            return self._json({"incoming_pending": 3 if not empty else 0, "unread": 2 if not empty else 0,
+                               "notify_trades": True, "notify_dm": True})
+        if path == "bonus/daily": return self._json({"can_claim": not empty, "daily_streak": 3, "reward": 100})
+        if path == "tasks": return self._json({"items": [], "tasks": [], "daily_streak": 3, "unclaimed_tasks": 0 if empty else 1})
+        if path == "snowflake/status": return self._json({"available": not empty, "caught": False, "next_in": 0})
+        if path == "info/odds": return self._json({"rarities": rarity_data(), "rules_note": "Демонстрационные данные.", "countries": []})
+        if path == "spin/status":
+            return self._json({"free_spins": 0 if empty else 6, "free_spins_max": 10, "next_free_in": 820,
+                               "regen_seconds": 3600, "laurels": own["laurels"]})
+        if path == "spin":
+            n = max(1, min(10, int(body.get("count", 1))))
+            return self._json({"results": plates(n), "free_spins": max(0, 6 - n), "free_spins_max": 10,
+                               "next_free_in": 820, "regen_seconds": 3600, "laurels": own["laurels"],
+                               "level": own["level"], "xp": own["xp"]})
+        if path == "inventory":
+            items = plates(normal)
+            for field in ("country", "rarity"):
+                if q.get(field): items = [item for item in items if item.get(field) == q[field]]
+            if q.get("q"): items = [item for item in items if q["q"].lower() in item["display"].lower()]
+            if q.get("listed") == "true": items = []
+            counts = {rarity: sum(item["rarity"] == rarity for item in plates(normal)) for rarity in RARITIES}
+            counts["total"] = normal
+            return self._json({**page(items, query, 24), "counts": counts})
+        if path == "market/listings":
+            items = listing_rows(normal)
+            for field in ("country", "rarity"):
+                if q.get(field): items = [item for item in items if item.get(field) == q[field]]
+            if q.get("q"): items = [item for item in items if q["q"].lower() in item["display"].lower()]
+            return self._json({**page(items, query), "laurels": own["laurels"]})
+        if path == "market/my":
+            items = listing_rows(0 if empty else 4, mine=True)
+            if scenario == "long" and not empty: items = listing_rows(180, mine=True)
+            return self._json({"listings": items, "laurels": own["laurels"], "active_count": len(items)})
+        if path == "market/history": return self._json(page([] if empty else listing_rows(normal), query))
+        if path == "market/favorites": return self._json({"items": [] if empty else listing_rows(180 if scenario == "long" else 8), "total_favorites": 0 if empty else (180 if scenario == "long" else 8)})
+        if path == "market/buy": return self._json({"ok": True, "plate": plates(1)[0], "laurels": own["laurels"]})
+        if path == "market/cancel": return self._json({"ok": True, "listing_id": body.get("listing_id"), "plate": plates(1)[0]})
+        if path == "market/favorite": return self._json({"is_favorite": True})
+        if path == "market/list": return self._json({"ok": True, "listing": listing_rows(1)[0], "price": body.get("price", 500), "fee": 25, "payout": 475})
+        if path == "plates/lookup": return self._json({"exists": True, "owner_id": PLAYER_ID + 2, "owner_nickname": "GoldDriver", "owner_level": 15, **plates(1)[0]})
+
+        if path == "top": return self._json({"kind": q.get("kind", "score"), "coming_soon": False, "items": players(180 if scenario == "long" else 0 if empty else 30)})
+        if path == "top/me": return self._json({"kind": q.get("kind", "score"), "place": 1 if not empty else None, "value": 40000 if not empty else 0,
+                                                 "in_top": not empty, "top_limit": 200, "score": own["score"], "plates_count": own["plates_count"],
+                                                 "total_players": 500, "car": None if empty else players(1)[0]["car"]})
+        if path == "top/search": return self._json({"items": [] if empty else players(6)})
+        if path == "top/featured": return self._json({"featured": None if empty else plates(1)[0]})
+        if path == "top/plates": return self._json(page([] if empty else plates(180 if scenario == "long" else 50), query, 50))
+        if path == "cars":
+            items = [car_public(car, car["car_id"] in {1, 5, 8}) for car in CATALOG]
+            if empty: items = []
+            if q.get("q"): items = [car for car in items if q["q"].casefold() in car["title"].casefold()]
+            if q.get("tier"):
+                try: items = [car for car in items if car["tier"] == int(q["tier"])]
+                except ValueError: items = []
+            if q.get("owned") == "true": items = [car for car in items if car["owned"]]
+            if q.get("sort") == "power": items.sort(key=lambda car: -car["specs"]["power_hp"])
+            elif q.get("sort") == "name": items.sort(key=lambda car: car["title"])
+            else: items.sort(key=lambda car: car["price"])
+            return self._json({**page(items, query, 30), "tiers": sorted({car["tier"] for car in items}), "laurels": own["laurels"]})
+        if path.startswith("cars/"):
+            car_id = int(path.rsplit("/", 1)[1])
+            car = next((car for car in CATALOG if car["car_id"] == car_id), None)
+            return self._json({"car": car_public(car, car_id in {1, 5, 8}), "laurels": own["laurels"]} if car else {"error": "Автомобиль не найден"}, 200 if car else 404)
+        if path == "garage":
+            items = [] if empty else [{"car": car_public(car, True), "plate": plates(20)[i] if i % 2 == 0 else None}
+                                      for i, car in enumerate(CATALOG[:5])]
+            return self._json({"items": items, "cars_count": len(items), "collection_value": sum(item["car"]["price"] for item in items), "laurels": own["laurels"]})
+        if path == "duels/config": return self._json({"daily_limit": 5, "tier_range": 2, "rewards": {"win": 20, "loss": 0}})
+        if path == "duels/state": return self._json({"wins": 14, "losses": 5, "winrate": 73.7, "attacks_left": 3, "daily_limit": 5,
+                                                      "defense": {"car_id": 1, "is_auto": False, "side": "defense"}})
+        if path == "duels/history":
+            duel_count = 0 if empty else (180 if scenario == "long" else 8)
+            history = [{"id": f"duel-{i}", "role": "attacker" if i % 2 == 0 else "defender",
+                        "result": "win" if i % 3 else "lose", "opponent": {"nickname": NAMES[i % len(NAMES)], "avatar": "car", "is_bot": i % 2 == 0},
+                        "my_car": {"car_id": 1, "title": CATALOG[0]["title"]}, "opponent_car": {"car_id": 2, "title": CATALOG[1]["title"]},
+                        "my_time": 14.2, "opponent_time": 14.7, "laurels": 20, "xp": 15,
+                        "created_at": "2026-12-05T12:00:00+00:00"} for i in range(duel_count)]
+            return self._json(page(history, query))
+        if path in {"duels/preview", "duels/start"}:
+            result = {"ok": True, "result": {"won": True, "is_bot": True}, "mine": {}, "opponent": {"nickname": "RoadStar"}, "rewards": {"laurels": 20, "xp": 15}}
+            return self._json(result)
+        if path == "duels/defense": return self._json({"ok": True, "defense": {"car_id": body.get("car_id", 1), "is_auto": False}})
+
+        if path == "trades/config": return self._json({"max_items_per_side": 5, "max_laurels": 1000, "ttl_hours": 48, "max_active_out": 10, "daily_limit": 20})
+        if path in {"trades/incoming", "trades/outgoing"}: return self._json(page(trade_rows(0 if empty else normal, path.split("/")[1]), query))
+        if path.startswith("trades/player/") and path.endswith("/plates"):
+            return self._json({**page([] if empty else plates(45), query), "player": {"id": PLAYER_ID + 2, "nickname": "GoldDriver", "level": 15}})
+        if path == "trades/create": return self._json({"ok": True, "trade": trade_rows(1, "outgoing")[0]})
+        if path.endswith("/accept"): return self._json({"ok": True, "status": "accepted", "laurels": own["laurels"]})
+        if path.endswith("/decline"): return self._json({"ok": True, "status": "declined"})
+        if path.endswith("/cancel"): return self._json({"ok": True, "status": "cancelled"})
+        if path == "trades/notify": return self._json({"ok": True, "notify_trades": bool(body.get("enabled", True))})
+        if path == "dm/threads": return self._json({"items": []})
+        if path.startswith("dm/"): return self._json({"items": [], "messages": [], "ok": True})
+        if path == "friends": return self._json({"items": [], "referral_link": "https://t.me/demo_bot?start=ref_demo", "summary": {}})
+        if path == "bonus/daily/claim": return self._json({"ok": True, "laurels": 4500, "reward": 100})
+        if path == "tasks/claim": return self._json({"ok": True, "laurels": 4500})
+        if path == "snowflake/catch": return self._json({"ok": True, "laurels": 4300})
+
+        print(f"[preview] API не покрыт стендом: {method} /api/{path}")
+        self._json({"error": "Не найдено (стенд)"}, 404)
+
+
+def main() -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", 8800), PreviewHandler)
+    print("NOMERA preview: http://127.0.0.1:8800/ (127.0.0.1:8800 only)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nNOMERA preview stopped")
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
