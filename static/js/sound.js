@@ -239,58 +239,6 @@ function engine(voice) {
   noise(voice, { delay: 0.03, duration: 0.72, volume: 0.014, filterFrequency: 1700 });
 }
 
-function engineRace(voice) {
-  const start = context.currentTime + 0.015;
-  const end = start + 2.0;
-  const oscillator = context.createOscillator();
-  voice.nodes.push(oscillator);
-  const filter = context.createBiquadFilter();
-  voice.nodes.push(filter);
-  const gain = context.createGain();
-  voice.nodes.push(gain);
-
-  oscillator.type = 'sawtooth';
-  const rpm = oscillator.frequency;
-  rpm.setValueAtTime(58, start);
-  rpm.exponentialRampToValueAtTime(158, start + 0.52);
-  rpm.exponentialRampToValueAtTime(112, start + 0.62);
-  rpm.exponentialRampToValueAtTime(176, start + 1.02);
-  rpm.exponentialRampToValueAtTime(124, start + 1.12);
-  rpm.exponentialRampToValueAtTime(198, start + 1.5);
-  rpm.exponentialRampToValueAtTime(142, start + 1.6);
-  rpm.exponentialRampToValueAtTime(216, start + 1.86);
-
-  filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(180, start);
-  filter.frequency.exponentialRampToValueAtTime(1450, start + 0.54);
-  filter.frequency.exponentialRampToValueAtTime(760, start + 0.64);
-  filter.frequency.exponentialRampToValueAtTime(1650, start + 1.04);
-  filter.frequency.exponentialRampToValueAtTime(850, start + 1.14);
-  filter.frequency.exponentialRampToValueAtTime(1850, start + 1.52);
-  filter.frequency.exponentialRampToValueAtTime(930, start + 1.62);
-  filter.frequency.exponentialRampToValueAtTime(1300, start + 1.88);
-
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.linearRampToValueAtTime(0.12, start + 0.09);
-  gain.gain.setValueAtTime(0.12, start + 0.53);
-  gain.gain.exponentialRampToValueAtTime(0.07, start + 0.62);
-  gain.gain.exponentialRampToValueAtTime(0.12, start + 0.7);
-  gain.gain.exponentialRampToValueAtTime(0.072, start + 1.12);
-  gain.gain.exponentialRampToValueAtTime(0.12, start + 1.2);
-  gain.gain.exponentialRampToValueAtTime(0.075, start + 1.6);
-  gain.gain.exponentialRampToValueAtTime(0.11, start + 1.69);
-  gain.gain.setValueAtTime(0.11, start + 1.82);
-  gain.gain.exponentialRampToValueAtTime(0.0001, end);
-
-  oscillator.connect(filter);
-  filter.connect(gain);
-  gain.connect(master);
-  trackSource(voice, oscillator, end + 0.02);
-  oscillator.start(start);
-  oscillator.stop(end + 0.01);
-  noise(voice, { delay: 0.04, duration: 1.88, volume: 0.018, filterFrequency: 2100 });
-}
-
 const synth = {
   tap: (v) => tone(v, 760, { duration: 0.045, volume: 0.055, attack: 0.002 }),
   nav: (v) => tone(v, 1060, { duration: 0.055, volume: 0.06, attack: 0.002 }),
@@ -304,7 +252,6 @@ const synth = {
   car_buy: (v) => { tone(v, 840, { delay: 0.075, duration: 0.09, volume: 0.085, type: 'triangle' }); tone(v, 1120, { delay: 0.19, duration: 0.13, volume: 0.09, type: 'triangle' }); },
   coins: (v) => [1120, 1390, 1660, 1280].forEach((hz, i) => bell(v, hz * (0.985 + Math.random() * 0.03), i * 0.052, 0.08, 0.15 + (i % 2) * 0.03)),
   engine,
-  engine_race: engineRace,
   msg_send: (v) => tone(v, 720, { duration: 0.11, endFrequency: 360, volume: 0.075, attack: 0.005 }),
   msg_recv: (v) => { tone(v, 620, { duration: 0.1, volume: 0.07 }); tone(v, 780, { delay: 0.12, duration: 0.12, volume: 0.075 }); },
   success: (v) => { tone(v, 670, { duration: 0.13, volume: 0.08 }); tone(v, 930, { delay: 0.12, duration: 0.18, volume: 0.085 }); },

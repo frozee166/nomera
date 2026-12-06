@@ -219,8 +219,7 @@ async function startDuel() {
     ov.remove();
     applyResult(data);
     showDuelResult(data, { onAgain: () => { if (D.box) startDuel(); }, onBack: () => {} });
-    sfx.play('engine_race');
-    sfx.play(data.result?.won ? 'success' : 'fail', { delay: 2050 });
+    sfx.play(data.result?.won ? 'success' : 'fail');
   } catch (e) {
     ov.remove(); haptic.err(); toast(e.message);
     // лимит мог измениться: подтягиваем актуальный счётчик
