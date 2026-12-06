@@ -7,6 +7,7 @@ import { $, api, esc, toast, haptic } from './api.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate } from './plate.js';
 import { burst, emitChanged, hideModal, showModal } from './market.js';
 import { setProfile } from './profile.js';
+import { sfx } from './sound.js';
 import { openPlatePicker, closePlatePicker, selectedHtml, removeSelected, fetchAllCandidates, isStaleError, pruneUnavailable } from './plate-picker.js';
 
 const PV_DELAY = 300;       // задержка перед запросом шанса после изменения ставки
@@ -305,7 +306,7 @@ async function run() {
     refreshProfile();                                   // профиль: очки коллекции, шапка
     await reveal(rm, res);
   } catch (e) {
-    hideModal(rm); haptic.err();                        // при ошибке сервер ничего не сжигает
+    hideModal(rm); sfx.play('fail'); haptic.err();      // при ошибке сервер ничего не сжигает
     if (!(isStaleError(e.message) && (await dropStale()).length)) toast(e.message);
   } finally {
     U.busy = false;
@@ -342,7 +343,7 @@ async function reveal(rm, res) {
     out.innerHTML = `<div class="up-t fail">Не получилось, ставка сгорела</div>
       <p class="wk-meta">Сожжено: ${nums(res.burned_count)} · шанс был ${pct(res.chance_percent)}%</p>
       <div class="wk-rb"><button class="btn" id="up-again">Ещё раз</button><button class="btn ghost" data-x>Закрыть</button></div>`;
-    haptic.err();
+    sfx.play('fail'); haptic.err();
     $('#up-again', rm).onclick = () => { hideModal(rm); setTimeout(openPicker, 60); };   // ставка пуста: сразу открываем выбор
     return;
   }
@@ -355,6 +356,6 @@ async function reveal(rm, res) {
     <p class="wk-meta">${flag(p.country)}${esc(COUNTRIES[p.country]?.name ?? p.country)}${p.region ? ' · регион ' + esc(p.region) : ''} · шанс был ${pct(res.chance_percent)}%${res.reward.downgraded ? '<br>Выпал номер другой редкости, чем цель.' : ''}</p>
     <div class="wk-rb"><button class="btn" data-x>Отлично</button><button class="btn ghost" id="up-stash">На склад</button></div>`;
   setTimeout(() => burst(p.rarity), 120);   // конфетти и вспышка по редкости
-  haptic.ok();
+  sfx.play('success'); sfx.play('coins', { delay: 360 }); haptic.ok();
   $('#up-stash', rm).onclick = () => { hideModal(rm); document.dispatchEvent(new CustomEvent('nav', { detail: 'stash' })); };
 }

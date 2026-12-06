@@ -7,6 +7,7 @@ import { RARITY_ORDER } from './plate.js';
 import { emitChanged } from './market.js';
 import { openPlatePicker } from './plate-picker.js';
 import { renderCar, openModal, closeAllModals, specsHtml, catalogStats, carBurst, keyStatsHtml, cid, TIER_ROMAN } from './car-view.js';
+import { sfx } from './sound.js';
 
 const CONFIRM_DELAY = 1500;
 const LAU = '🌿';
@@ -110,6 +111,7 @@ function openItem(carId) {
     <div class="cw-meta"><span class="cw-tier">Класс ${esc(TIER_ROMAN[c0.tier] ?? c0.tier)}</span><span class="g-plate" id="gw-plate"></span></div>
     <div id="gw-specs"></div>
     <div class="gw-btns" id="gw-btns"></div></div>`);
+  sfx.play('engine');
   const q = (s) => m.el.querySelector(s);
   const carEl = renderCar(c0, item.plate);
   q('.cw-img').append(carEl);
@@ -158,8 +160,8 @@ function openItem(carId) {
     lock(true);
     try {
       const r = await api('/api/garage/plate', { method: 'POST', body: { car_id: carId, plate_id: String(pid) } });
-      applyFresh(r); haptic.ok(); toast('Номер установлен');
-    } catch (e) { haptic.err(); toast(e.message); }
+      applyFresh(r); sfx.play('engine'); haptic.ok(); toast('Номер установлен');
+    } catch (e) { sfx.play('fail'); haptic.err(); toast(e.message); }
     finally { lock(false); }
   }
 
@@ -168,7 +170,7 @@ function openItem(carId) {
     try {
       const r = await api('/api/garage/plate/remove', { method: 'POST', body: { car_id: carId } });
       applyFresh(r); haptic.ok(); toast('Номер снят и вернулся на склад');
-    } catch (e) { haptic.err(); toast(e.message); }
+    } catch (e) { sfx.play('fail'); haptic.err(); toast(e.message); }
     finally { lock(false); }
   }
 
@@ -189,9 +191,9 @@ function openItem(carId) {
         G.items = G.items.filter((x) => cid(x.car) !== carId);
         if (G.box) paintList();
         emitChanged();   // освобождённый номер появится на складе
-        carBurst(); haptic.ok(); toast(`Машина продана: +${r.payout} лавров`);
+        sfx.play('coins'); carBurst(); haptic.ok(); toast(`Машина продана: +${r.payout} лавров`);
       } catch (e) {
-        cm.close(); haptic.err(); toast(e.message);
+        cm.close(); sfx.play('fail'); haptic.err(); toast(e.message);
         reload();        // состояние могло измениться (уже продана и т. п.)
       } finally { G.busy = false; }
     };

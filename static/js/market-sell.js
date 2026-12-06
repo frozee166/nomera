@@ -4,6 +4,7 @@ import { $, api, esc, toast, haptic } from './api.js';
 import { RARITY, RARITY_ORDER, badge, flag } from './plate.js';
 import { LAU, busy, calcFee, emitChanged, fmtNum, getMy, hideModal, pkey, plateHtml, showModal } from './market.js';
 import { applySpin } from './profile.js';
+import { sfx } from './sound.js';
 
 // Быстрые цены по редкости (если по продажам нет средней)
 const BASE = { common: 5, rare: 20, epic: 100, legendary: 500, mythic: 2000 };
@@ -175,7 +176,7 @@ function renderConfirm() {
       document.dispatchEvent(new CustomEvent('market:tab', { detail: 'my' }));   // сначала вкладка, потом переход
       document.dispatchEvent(new CustomEvent('nav', { detail: 'market' }));
     } catch (e) {
-      haptic.err(); $('#s-err').textContent = e.message; toast(e.message);
+      sfx.play('fail'); haptic.err(); $('#s-err').textContent = e.message; toast(e.message);
     }
   });
 }

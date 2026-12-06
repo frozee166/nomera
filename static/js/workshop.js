@@ -5,6 +5,7 @@ import { $, api, esc, toast, haptic } from './api.js';
 import { COUNTRIES, badge, flag } from './plate.js';
 import { burst, emitChanged, hideModal, plateHtml, regionOf, showModal } from './market.js';
 import { applySpin } from './profile.js';
+import { sfx } from './sound.js';
 import { openPlatePicker, closePlatePicker, selectedHtml, removeSelected, fetchAllCandidates, isStaleError, pruneUnavailable } from './plate-picker.js';
 
 const CAND_URL = '/api/workshop/candidates';   // Мастерская остаётся на старом API
@@ -250,7 +251,7 @@ async function craft() {
     showResult(rm, res);
     refreshAfter();
   } catch (e) {
-    hideModal(rm); haptic.err();
+    hideModal(rm); sfx.play('fail'); haptic.err();
     // Номер успели выставить на рынок или он пропал: убираем такие из выбора, склад обновится
     const gone = isStaleError(e.message) ? await pruneUnavailable(W.sel, () => fetchAllCandidates(CAND_URL, { rarity: r.from })) : [];
     if (gone.length) { if (W.box && $('#wk')) paintSel(); } else toast(e.message);
@@ -279,7 +280,7 @@ function showResult(m, res) {
       <div class="wk-t">Не повезло. Номера сгорели</div>
       <p class="dim">Сожжено номеров: ${res.burned_count} · ${xp}</p>
       <div class="wk-rb"><button class="btn" data-x>Попробовать снова</button></div></div>`;
-    haptic.err();
+    sfx.play('fail'); haptic.err();
     return;
   }
   let reel, title, meta;
@@ -300,7 +301,7 @@ function showResult(m, res) {
   m.innerHTML = `<div class="mcard wk-res ok">${reel}
     <div class="wk-t">${title}</div><p class="wk-meta">${meta}</p>
     <div class="wk-rb"><button class="btn" data-x>Отлично</button><button class="btn ghost" id="wk-stash">На склад</button></div></div>`;
-  haptic.ok();
+  sfx.play('success'); sfx.play('coins', { delay: 360 }); haptic.ok();
   $('#wk-stash', m).onclick = () => {
     hideModal(m);
     document.dispatchEvent(new CustomEvent('nav', { detail: 'stash' }));

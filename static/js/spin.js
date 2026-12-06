@@ -4,6 +4,7 @@ import { COUNTRIES, RARITY_ORDER, badge, flag, rank, renderPlate, renderLargePla
 import { state, applySpin } from './profile.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
 import { firGarlandSVG } from './festive.js';
+import { sfx } from './sound.js';
 
 const st = { free: 0, max: 10, regen: 360, deadline: 0, busy: false, warned: false };
 let holdUntil = 0;
@@ -127,10 +128,11 @@ function playReel(final) {
   track.style.transition = 'transform 2.3s cubic-bezier(.08,.7,.12,1)';
   track.style.transform = `translateY(${-n * rh}px)`;
   return new Promise((res) => {
-    let done = false;
-    const fin = () => { if (done) return; done = true; track.removeEventListener('transitionend', fin); res(); };
+    let done = false, fallback = 0;
+    const ticks = setInterval(() => sfx.play('spin_tick'), 180);
+    const fin = () => { if (done) return; done = true; clearInterval(ticks); clearTimeout(fallback); track.removeEventListener('transitionend', fin); res(); };
     track.addEventListener('transitionend', fin);
-    setTimeout(fin, 2700);   // страховка, если transitionend не придёт
+    fallback = setTimeout(fin, 2700);   // страховка, если transitionend не придёт
   });
 }
 
@@ -141,7 +143,8 @@ async function doSpin(count) {
   try {
     let r;
     try { r = await api('/api/spin', { method: 'POST', body: { country, count } }); }
-    catch (e) { toast(e.message); haptic.err(); return; }   // текст берётся из поля error
+    catch (e) { sfx.play('fail'); toast(e.message); haptic.err(); return; }   // текст берётся из поля error
+    sfx.play('spin_start');
     setStatus(r); applySpin(r); renderStats();               // шапка, XP, уровень, баланс
     document.dispatchEvent(new CustomEvent('plates:changed'));   // склад обновится при открытии
     const best = r.results.reduce((a, b) => (rank(b.rarity) > rank(a.rarity) ? b : a));
@@ -155,6 +158,7 @@ async function doSpin(count) {
 function showResult(results, best) {
   holdUntil = Date.now() + 4000;
   const rk = rank(best.rarity);
+  sfx.play(`spin_result_${RARITY_ORDER.includes(best.rarity) ? best.rarity : 'common'}`);
   $('#reel').className = `reel ${rarityClass(best.rarity)} fx`;   // вспышка и свечение для epic и выше — в CSS
   rk >= 4 ? haptic.heavy() : rk >= 2 ? haptic.ok() : haptic.tap();
   if (results.length === 1) {

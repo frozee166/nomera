@@ -24,6 +24,8 @@
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
     <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5 12 6.5l2.5-2M9.5 19.5l2.5-2 2.5 2"/></symbol>
+    <symbol id="i-sound-on" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Z"/><path d="M16 9a5 5 0 0 1 0 6M18.5 6.5a8.5 8.5 0 0 1 0 11"/></symbol>
+    <symbol id="i-sound-off" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Z"/><path d="m17 9 5 6m0-6-5 6"/></symbol>
     <symbol id="i-message" viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5A7.5 7.5 0 1 1 20 11.5Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></symbol>
     <symbol id="i-laurel" viewBox="0 0 24 24"><path d="M12 20c-4-3-7-7-7-12 3 0 5 1 7 4 2-3 4-4 7-4 0 5-3 9-7 12Z"/><path d="M12 20V9M8 11l4 4m4-4-4 4"/></symbol>
     <symbol id="i-spin" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 1M4 17l2-1a7 7 0 0 0 12.5-3"/></symbol>
@@ -59,6 +61,9 @@
       <div class="hdr-r">
         <button class="ib on" id="snow-btn" aria-label="Снег">
           <svg viewBox="0 0 24 24"><use href="#i-snow"/></svg>
+        </button>
+        <button class="ib on" id="sound-btn" aria-label="Выключить звук" aria-pressed="true" title="Звук включён">
+          <svg viewBox="0 0 24 24"><use href="#i-sound-on"/></svg>
         </button>
         <button class="ib messages" id="messages-btn" aria-label="Сообщения — скоро" title="Сообщения — скоро">
           <svg viewBox="0 0 24 24"><use href="#i-message"/></svg><span class="hdr-badge" id="dm-badge" hidden></span>

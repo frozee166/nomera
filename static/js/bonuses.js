@@ -1,6 +1,7 @@
 /* Раздел «Бонусы»: уровень, ежедневный бонус, задания дня + индикатор-точка на «Ещё» */
 import { $, api, esc, toast, haptic } from './api.js';
 import { state, applySpin, setBadge } from './profile.js';
+import { sfx } from './sound.js';
 
 // «1 лавр / 2 лавра / 5 лавров»
 export const plural = (n, f) => {
@@ -120,8 +121,8 @@ async function claimDaily(btn) {
     const r = await api('/api/bonus/daily/claim', { method: 'POST' });
     applySpin({ laurels: r.laurels });   // баланс в шапке
     B.daily = { ...B.daily, can_claim: false, day: r.day, completed_days: r.completed_days, rewards: r.rewards, cycle: r.cycle };
-    toast(`+${lau(r.gained.laurels)}`); haptic.ok();
-  } catch (e) { toast(e.message); haptic.err(); await refreshBadge(); }
+    sfx.play('coins'); toast(`+${lau(r.gained.laurels)}`); haptic.ok();
+  } catch (e) { sfx.play('fail'); toast(e.message); haptic.err(); await refreshBadge(); }
   finally { B.busy = false; updateBadge(); render(); }
 }
 
@@ -134,8 +135,8 @@ async function claimTask(btn) {
     B.tasks = { day: r.day, tasks: r.tasks, all_bonus: r.all_bonus, reset_in: r.reset_in };
     setDeadline(r.reset_in);
     applySpin({ laurels: r.laurels, xp: r.xp, level: r.level, xp_into_level: r.xp_into_level, xp_for_next: r.xp_for_next });
-    toast(`+${lau(r.gained.laurels)}${r.all_bonus_laurels ? ' (с бонусом за все задания)' : ''}`); haptic.ok();
+    sfx.play('coins'); toast(`+${lau(r.gained.laurels)}${r.all_bonus_laurels ? ' (с бонусом за все задания)' : ''}`); haptic.ok();
     if (r.level > lvl0) setTimeout(() => toast(`Новый уровень: ${r.level} 🎉`), 2000);
-  } catch (e) { toast(e.message); haptic.err(); await refreshBadge(); }
+  } catch (e) { sfx.play('fail'); toast(e.message); haptic.err(); await refreshBadge(); }
   finally { B.busy = false; updateBadge(); render(); }
 }

@@ -604,4 +604,5 @@ html[data-snow-enabled="false"] .plate-snow>.fx-snowcap{display:none}
 @keyframes stash-shimmer{to{background-position:-220% 0}}
 .empty{margin:10px 0;padding:32px 12px;border:1px dashed var(--border);border-radius:var(--radius-panel);background:var(--card)}
 @media(max-width:359px){.spin-stats{gap:7px}.spin-stats>div{padding:10px}.spin-stats b{font-size:20px}}
+@media(max-width:380px){.hdr{gap:4px;padding-right:10px;padding-left:10px}.hdr-r{gap:4px}.ib,.ava{width:32px;height:32px}.shop{height:32px;padding:0 7px;font-size:12px}.shop svg{width:16px;height:16px}}
 @media(prefers-reduced-motion:reduce){.stash-loader i{animation:none}.select-row-chevron,.spin-stock-track i{transition:none}}

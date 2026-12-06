@@ -3,6 +3,7 @@
 import { $, api, esc, toast, haptic } from './api.js';
 import { applySpin, state } from './profile.js';
 import { renderCar, openModal, closeAllModals, specsHtml, catalogStats, carBurst, cid, TIER_ROMAN } from './car-view.js';
+import { sfx } from './sound.js';
 
 const PER = 12;
 const CONFIRM_DELAY = 1500;   // кнопка покупки в окне подтверждения активна через 1,5 с
@@ -202,9 +203,9 @@ function openCar(it) {
       applySpin({ laurels: r.laurels }); paintBal();
       c.owned = true; car.owned = true; markOwned(cid(c));
       if (m.el.isConnected) { paintMeta(); paintBuy(); }
-      carBurst(); haptic.ok(); toast('Машина в гараже');
+      sfx.play('car_buy'); carBurst(); haptic.ok(); toast('Машина в гараже');
     } catch (e) {
-      cm.close(); haptic.err(); toast(e.message);
+      cm.close(); sfx.play('fail'); haptic.err(); toast(e.message);
       // например «уже в гараже» или «не хватает лавров»: подтягиваем актуальное состояние
       api('/api/cars/' + id).then((d) => {
         applySpin({ laurels: d.laurels }); paintBal();

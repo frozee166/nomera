@@ -6,6 +6,7 @@ import { $, api, esc, toast, haptic, soon } from './api.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate } from './plate.js';
 import { state, applySpin } from './profile.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
+import { sfx } from './sound.js';
 
 /* ---------- Общие мелочи ---------- */
 export const LAU = '🌿';
@@ -72,8 +73,20 @@ export function hideModal(m) {
 
 /* ---------- Мои объявления (кэш на один запрос; сбрасывается событием market:changed) ---------- */
 let myP = null;
+let myReq = 0, knownSaleKeys = null;
+const saleKey = (sale) => `${sale.sold_at}|${sale.country}|${sale.display}|${sale.payout}`;
 export function getMy(force = false) {
-  if (!myP || force) myP = api('/api/market/my').catch((e) => { myP = null; throw e; });
+  if (!myP || force) {
+    const request = ++myReq;
+    myP = api('/api/market/my').then((data) => {
+      if (request === myReq) {
+        const keys = new Set((data.sales || []).map(saleKey));
+        if (knownSaleKeys && [...keys].some((key) => !knownSaleKeys.has(key))) sfx.play('coins');
+        knownSaleKeys = keys;
+      }
+      return data;
+    }).catch((e) => { myP = null; throw e; });
+  }
   return myP;
 }
 document.addEventListener('market:changed', () => { myP = null; });
@@ -85,7 +98,7 @@ export async function cancelListing(id) {
     emitChanged();
     return true;
   } catch (e) {
-    haptic.err(); toast(e.message); emitChanged();   // состояние могло измениться (уже продан): обновим кэши
+    sfx.play('fail'); haptic.err(); toast(e.message); emitChanged();   // состояние могло измениться (уже продан): обновим кэши
     return false;
   }
 }
@@ -163,13 +176,13 @@ export function confirmBuy(it, { onDone, onFail } = {}) {
     try {
       const r = await api('/api/market/buy', { method: 'POST', body: { listing_id: it.id } });
       applySpin({ laurels: r.laurels });
-      hideModal(m); haptic.ok();
+      hideModal(m); sfx.play('coins'); haptic.ok();
       toast(`Номер ${r.plate?.display ?? it.display} теперь ваш`);
       burst(r.plate?.rarity ?? it.rarity);
       emitChanged(); syncBal();
       onDone?.(r);
     } catch (e) {
-      hideModal(m); haptic.err(); toast(e.message);   // например «уже продан»
+      hideModal(m); sfx.play('fail'); haptic.err(); toast(e.message);   // например «уже продан»
       emitChanged();
       onFail?.(e);
     }

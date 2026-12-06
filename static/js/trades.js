@@ -4,6 +4,7 @@ import { RARITY, RARITY_ORDER, badge, renderPlate } from './plate.js';
 import { avatarSvg, state as profile, setTradeCount, applySpin } from './profile.js';
 import { openPlatePicker } from './plate-picker.js';
 import { openModal } from './car-view.js';
+import { sfx } from './sound.js';
 
 const STATUSES = ['accepted', 'declined', 'cancelled', 'expired', 'failed'];
 const STATUS = {
@@ -210,13 +211,15 @@ function showTrade(ctx, it) {
     try {
       const r = await tradeApi(`/api/trades/${encodeURIComponent(it.id)}/${action}`, { method: 'POST', body: action === 'accept' ? {} : undefined });
       m.close(); haptic.ok();
+      if (action === 'accept') sfx.play('success');
+      else if (action === 'decline') sfx.play('fail');
       if (r.laurels !== undefined) applySpin({ laurels: r.laurels });
       document.dispatchEvent(new Event('market:changed')); document.dispatchEvent(new Event('plates:changed'));
       toast(action === 'accept' ? 'Обмен принят' : action === 'decline' ? 'Предложение отклонено' : 'Предложение отозвано');
       if (active(ctx)) { ctx.page = 0; ctx.items = []; ctx.feeds = []; ctx.seen.clear(); loadPage(ctx, true); }
       refreshTradeSummary();
     } catch (err) {
-      toast(err.message); haptic.err();
+      sfx.play('fail'); toast(err.message); haptic.err();
       if (/^(Обмен не состоялся:|Срок предложения истёк\.)/.test(err.message)) {
         m.close();
         if (active(ctx)) { ctx.page = 0; ctx.items = []; ctx.feeds = []; ctx.seen.clear(); loadPage(ctx, true); }

@@ -21,6 +21,7 @@ import { openAdmin, closeAdmin, initAdmin } from './admin.js';
 import { openTrades, closeTrades, initTradeBadge, refreshTradeSummary } from './trades.js';
 import { hasModals, closeTopModal } from './car-view.js';   // общий выбор номеров (его импортируют workshop.js и upgrader.js)
 import { lightsGarlandSVG } from './festive.js';
+import { sfx } from './sound.js';
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -186,9 +187,20 @@ document.addEventListener('screen', (e) => openScreen(e.detail));   // из се
 // Системная «Назад»: сначала закрываем окно выбора номеров (без изменений), затем окна машин, иначе выходим из экрана
 tg?.BackButton?.onClick?.(() => (isPlatePickerOpen() ? closePlatePicker(false) : hasModals() ? closeTopModal() : closeScreen()));
 
-// Эффект нажатия: короткая «пружинка» на любой активной кнопке (стили .tap в style.css)
-document.addEventListener('pointerdown', (e) => {
-  const b = e.target.closest('button');
+// Один делегированный обработчик: звук только на явном интерактивном элементе.
+const actionSelector = 'button:not(:disabled),[role="button"]:not([aria-disabled="true"]),a,[data-sfx],.icard[role="button"],.g-card[data-id],.cs-card[data-id]';
+document.addEventListener(window.PointerEvent ? 'pointerdown' : 'touchend', (e) => {
+  const target = e.target instanceof Element ? e.target : e.target?.parentElement;
+  if (!target) return;
+  const action = target.closest(actionSelector);
+  if (action && !action.closest('button:disabled,[aria-disabled="true"]')) {
+    const soundToggle = action.id === 'sound-btn';
+    const tabButton = action.closest('#nav button[data-tab]');
+    const sound = tabButton && !tabButton.classList.contains('on') ? 'nav' : 'tap';
+    if (soundToggle || !sfx.enabled) sfx.play(sound);
+    else void sfx.unlock().then(() => sfx.play(sound)).catch(() => {});
+  }
+  const b = target.closest('button');
   if (!b || b.disabled || b.classList.contains('gsnow')) return;
   b.classList.remove('tap'); void b.offsetWidth; b.classList.add('tap');
   setTimeout(() => b.classList.remove('tap'), 260);
@@ -199,5 +211,20 @@ document.addEventListener('nav', (e) => showTab(e.detail));   // переход�
 $('#shop-btn').onclick = soon;
 $('#messages-btn').onclick = soon;
 $('#hdr-ava').onclick = () => showTab('more');
+const soundBtn = $('#sound-btn');
+function paintSoundButton() {
+  const on = sfx.enabled;
+  soundBtn.classList.toggle('on', on); soundBtn.classList.toggle('off', !on);
+  soundBtn.setAttribute('aria-pressed', String(on));
+  soundBtn.setAttribute('aria-label', on ? 'Выключить звук' : 'Включить звук');
+  soundBtn.title = on ? 'Звук включён' : 'Звук выключен';
+  soundBtn.innerHTML = `<svg viewBox="0 0 24 24"><use href="#i-sound-${on ? 'on' : 'off'}"/></svg>`;
+}
+paintSoundButton();
+soundBtn.onclick = () => {
+  const on = sfx.setEnabled(!sfx.enabled);
+  paintSoundButton();
+  if (on) void sfx.unlock().catch(() => {});
+};
 $('#fatal-retry').onclick = boot;
 boot();

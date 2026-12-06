@@ -2,6 +2,7 @@
 import { api, toast, haptic } from './api.js';
 import { applySpin } from './profile.js';
 import { spinBusy } from './spin.js';
+import { sfx } from './sound.js';
 
 const POLL_MS = 60_000;            // проверка статуса раз в минуту (и при запуске)
 const FLY_MS = 12_000;             // если не поймали за 12 секунд, улетает
@@ -59,9 +60,9 @@ function spawn() {
     try {
       const r = await api('/api/snowflake/catch', { method: 'POST' });
       applySpin({ laurels: r.laurels });   // баланс в шапке
-      toast(`+${r.gained.laurels} лавров! Вы поймали золотую снежинку`); haptic.ok();
+      sfx.play('coins'); toast(`+${r.gained.laurels} лавров! Вы поймали золотую снежинку`); haptic.ok();
     } catch (err) {
-      toast(err.message); haptic.err(); missUntil = Date.now() + MISS_COOLDOWN_MS;
+      sfx.play('fail'); toast(err.message); haptic.err(); missUntil = Date.now() + MISS_COOLDOWN_MS;
     }
     setTimeout(() => { el.remove(); flying = false; }, 450);
   });
