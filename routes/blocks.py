@@ -1,13 +1,16 @@
 """API управления блокировками между игроками."""
+import asyncio
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from pymongo import ReturnDocument
 
 import issuing as iss
 import dm_config as dc
 from auth import get_current_user
 from db import get_blocks, get_trades, get_users
+from services.realtime import publish_trade_update
 
 router = APIRouter(prefix="/api/blocks", tags=["blocks"])
 
@@ -16,15 +19,25 @@ class BlockIn(BaseModel):
     user_id: int
 
 
-async def _cancel_pending(a: int, b: int, now: datetime, session) -> None:
-    await get_trades().update_many(
+async def _cancel_pending(a: int, b: int, now: datetime, session) -> list[dict]:
+    trades = get_trades()
+    pending = await trades.find(
         {"status": "pending", "$or": [
             {"from_id": a, "to_id": b}, {"from_id": b, "to_id": a},
         ]},
-        {"$set": {"status": "cancelled", "fail_reason": "Игрок заблокирован",
-                  "resolved_at": now}},
-        session=session,
-    )
+        {"_id": 1, "from_id": 1, "to_id": 1}, session=session,
+    ).to_list(None)
+    cancelled = []
+    for trade in pending:
+        updated = await trades.find_one_and_update(
+            {"_id": trade["_id"], "status": "pending"},
+            {"$set": {"status": "cancelled", "fail_reason": "Игрок заблокирован",
+                      "resolved_at": now}},
+            return_document=ReturnDocument.AFTER, session=session,
+        )
+        if updated is not None:
+            cancelled.append(updated)
+    return cancelled
 
 
 @router.get("")
@@ -74,10 +87,15 @@ async def add_block(body: BlockIn, tg: dict = Depends(get_current_user)):
                 raise HTTPException(429, f"Достигнут лимит блокировок: {dc.BLOCKS_MAX}.")
             await blocks.insert_one(
                 {"blocker_id": uid, "blocked_id": target_id, "created_at": now}, session=session)
-        await _cancel_pending(uid, target_id, now, session)
-        return True
+        cancelled = await _cancel_pending(uid, target_id, now, session)
+        return cancelled
 
-    await iss.run_tx(tx)
+    cancelled = await iss.run_tx(tx)
+    await asyncio.gather(*(
+        publish_trade_update(str(trade["_id"]), "cancelled",
+                             trade["from_id"], trade["to_id"])
+        for trade in cancelled
+    ), return_exceptions=True)
     return {"ok": True, "user_id": target_id}
 
 

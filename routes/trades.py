@@ -45,6 +45,7 @@ from routes.profile import level_info
 from services import blocks
 from services import trade_rules as tr
 from services.score import safe_recalc_score
+from services.realtime import publish_balance, publish_trade_incoming, publish_trade_update
 from timeutil import moscow_day
 
 log = logging.getLogger("nomer-club.trades")
@@ -150,9 +151,27 @@ async def _explain_missing(owner_id: int, pairs: list, found: list[dict], label:
 
 async def _expire_stale(field: str, uid: int, now: datetime) -> None:
     """Ленивое истечение: просроченные pending игрока становятся expired."""
-    await get_trades().update_many(
+    trades = get_trades()
+    stale = await trades.find(
         {field: uid, "status": tc.STATUS_PENDING, "expires_at": {"$lte": now}},
-        {"$set": {"status": "expired", "resolved_at": now}})
+        {"_id": 1, "from_id": 1, "to_id": 1},
+    ).to_list(None)
+    expired = []
+    for item in stale:
+        updated = await trades.find_one_and_update(
+            {"_id": item["_id"], field: uid, "status": tc.STATUS_PENDING,
+             "expires_at": {"$lte": now}},
+            {"$set": {"status": "expired", "resolved_at": now}},
+            return_document=ReturnDocument.AFTER,
+        )
+        if updated is not None:
+            expired.append(updated)
+    if expired:
+        await asyncio.gather(*(
+            publish_trade_update(str(item["_id"]), "expired",
+                                 item["from_id"], item["to_id"])
+            for item in expired
+        ), return_exceptions=True)
 
 
 def _status_error(status: str) -> HTTPException:
@@ -279,7 +298,7 @@ async def trade_create(body: CreateIn, request: Request, tg: dict = Depends(get_
     except tr.TradeError as e:
         raise HTTPException(400, str(e))
 
-    me = await _get_user(uid, {"laurels": 1, "nickname": 1})
+    me = await _get_user(uid, {"laurels": 1, "nickname": 1, "avatar": 1, "xp": 1})
     target = await get_users().find_one({"telegram_id": body.to_id}, {"nickname": 1, "notify_trades": 1})
     if target is None:
         raise HTTPException(404, ERR_PLAYER)
@@ -339,6 +358,19 @@ async def trade_create(body: CreateIn, request: Request, tg: dict = Depends(get_
         raise HTTPException(409, "Такое предложение этому игроку уже отправлено и ещё действует.")
     doc["_id"] = inserted_id
 
+    try:
+        incoming_total = await trades.count_documents({
+            "to_id": body.to_id, "status": tc.STATUS_PENDING, "expires_at": {"$gt": now},
+        })
+        await publish_trade_incoming(
+            body.to_id, str(inserted_id),
+            {"id": uid, "nickname": me["nickname"], "avatar": me.get("avatar"),
+             "level": level_info(me.get("xp", 0))["level"]},
+            incoming_total,
+        )
+    except Exception:
+        log.exception("Не удалось опубликовать новое предложение обмена %s", inserted_id)
+
     # Уведомление: best effort, сбой не ломает создание предложения
     bot = getattr(request.app.state, "bot", None)
     if bot is not None and target.get("notify_trades", True) is not False:
@@ -394,6 +426,11 @@ async def trades_summary(tg: dict = Depends(get_current_user)):
     """Для значка на кнопке: сколько входящих предложений ждут ответа."""
     uid = tg["id"]
     _rate_limit(uid)
+    return await trades_summary_data(uid)
+
+
+async def trades_summary_data(uid: int) -> dict:
+    """Shared summary DTO for /api/trades/summary and the authenticated WS hello."""
     user = await _get_user(uid, {"notify_trades": 1})
     now = datetime.now(timezone.utc)
     await _expire_stale("to_id", uid, now)
@@ -489,17 +526,25 @@ async def trade_accept(trade_id: str, tg: dict = Depends(get_current_user)):
         out = await iss.run_tx(tx)
     except _TradeFail as f:
         # Транзакция откатилась: ничего не изменилось. Фиксируем исход условным обновлением
-        await trades.update_one(
+        updated = await trades.update_one(
             {"_id": tid, "status": tc.STATUS_PENDING},
             {"$set": {"status": f.status, "fail_reason": f.reason, "resolved_at": now}})
+        if updated.modified_count:
+            await publish_trade_update(str(tid), f.status, pre["from_id"], uid)
         if f.status == "expired":
             raise HTTPException(409, f.reason)
         raise HTTPException(409, f"Обмен не состоялся: {f.reason} Ничего не изменилось.")
 
+    t = out["trade"]
+    if t["want_laurels"] != t["give_laurels"]:
+        await asyncio.gather(
+            publish_balance(out["from_id"], tc.TX_TYPE_LAURELS),
+            publish_balance(uid, tc.TX_TYPE_LAURELS),
+        )
+    await publish_trade_update(str(tid), "accepted", out["from_id"], uid)
     # Очки коллекции обоих (после коммита). Заодно сбрасывается users.featured, если номер ушёл
     await asyncio.gather(safe_recalc_score(uid), safe_recalc_score(out["from_id"]))
     me = await users.find_one({"telegram_id": uid}, {"laurels": 1})
-    t = out["trade"]
     return {"ok": True, "status": "accepted", "gave": t["want_plates"], "got": t["give_plates"],
             "laurels": me["laurels"] if me else None}
 
@@ -515,13 +560,19 @@ async def _close(trade_id: str, uid: int, owner_field: str, new_status: str) -> 
         {"$set": {"status": new_status, "resolved_at": now}},
         return_document=ReturnDocument.AFTER)
     if t is not None:
+        await publish_trade_update(str(tid), new_status, t["from_id"], t["to_id"])
         return t
     cur = await trades.find_one({"_id": tid}, {owner_field: 1, "status": 1})
     if cur is None or cur[owner_field] != uid:
         raise HTTPException(404, ERR_NOT_FOUND)
     if cur["status"] == tc.STATUS_PENDING:      # pending, но срок вышел
-        await trades.update_one({"_id": tid, "status": tc.STATUS_PENDING},
-                                {"$set": {"status": "expired", "resolved_at": now}})
+        expired = await trades.find_one_and_update(
+            {"_id": tid, "status": tc.STATUS_PENDING, "expires_at": {"$lte": now}},
+            {"$set": {"status": "expired", "resolved_at": now}},
+            return_document=ReturnDocument.AFTER,
+        )
+        if expired is not None:
+            await publish_trade_update(str(tid), "expired", expired["from_id"], expired["to_id"])
         raise HTTPException(409, "Срок предложения истёк.")
     raise _status_error(cur["status"])
 

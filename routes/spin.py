@@ -14,7 +14,7 @@ from pymongo import ReturnDocument
 import referral
 import rarity as rr
 from auth import get_current_user
-from db import get_listings, get_plates, get_users
+from db import get_listings, get_plates, get_users, log_transaction
 from issuing import issue_plate
 from services.score import safe_recalc_score
 from routes import tasks
@@ -211,6 +211,10 @@ async def spin(body: SpinIn, tg: dict = Depends(get_current_user)):
         await users.update_one({"_id": after["_id"]}, {"$max": {"level": lvl["level"]}})
     except Exception:
         log.exception("Не удалось обновить уровень")  # не критично: уровень считается из XP
+
+    if use_laurels:
+        # Платная часть списания попадает в общий журнал только после успешной выдачи номеров.
+        await log_transaction(tg["id"], "spin", -use_laurels, 0, {"count": count})
 
     # 4. Прогресс ежедневных заданий. Ошибка здесь не должна ломать прокрутку
     try:

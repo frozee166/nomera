@@ -277,13 +277,22 @@ async def log_transaction(user_id: int, type_: str, laurels: int = 0, xp: int = 
                           meta: dict | None = None) -> bool:
     """Пишет запись в журнал. Не бросает исключений: к этому моменту награда уже выдана,
     и сбой журнала не должен ломать ответ игроку (ошибка попадёт в лог)."""
+    recorded = False
     try:
         await get_transactions().insert_one(
             make_transaction_doc(user_id, type_, laurels, xp, meta))
-        return True
+        recorded = True
     except Exception:
         log.exception("Не удалось записать операцию %s для пользователя %s", type_, user_id)
-        return False
+    if laurels:
+        # Эта точка покрывает награды, которые уже записываются через общий журнал.
+        # Транзакционные маршруты с inline journal insert публикуют после commit отдельно.
+        try:
+            from services.realtime import publish_balance
+            await publish_balance(user_id, type_)
+        except Exception:
+            log.exception("Не удалось опубликовать изменение баланса пользователя %s", user_id)
+    return recorded
 
 
 async def close() -> None:

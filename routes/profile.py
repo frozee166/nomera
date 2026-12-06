@@ -10,7 +10,7 @@ from pymongo.errors import DuplicateKeyError
 
 import referral
 from auth import get_current_user
-from db import get_garage, get_users
+from db import get_garage, get_users, log_transaction
 
 log = logging.getLogger("nomer-club.profile")
 router = APIRouter(prefix="/api", tags=["profile"])
@@ -179,6 +179,8 @@ async def register(body: RegisterIn, tg: dict = Depends(get_current_user)):
         if "telegram_id" in str(exc):
             raise HTTPException(409, "Вы уже зарегистрированы.")
         raise HTTPException(409, "Этот ник уже занят. Попробуйте другой.")
+
+    await log_transaction(tg["id"], "register", START_LAURELS, 0, {})
 
     # Рефералка: награды новому (+10) и пригласившему (+20). Исключений не бросает
     doc = await referral.apply_on_register(doc)

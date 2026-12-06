@@ -28,6 +28,7 @@ import cars_data
 import issuing as iss
 from auth import get_current_user
 from db import get_garage, get_plates, get_transactions, get_users, make_transaction_doc
+from services.realtime import publish_balance
 
 log = logging.getLogger("nomer-club.cars")
 router = APIRouter(prefix="/api", tags=["cars"])
@@ -181,6 +182,7 @@ async def buy_car(body: CarIn, tg: dict = Depends(get_current_user)):
     except DuplicateKeyError:
         # Страховка: индекс сработал раньше проверки. Транзакция откатилась, лавры не списаны
         raise HTTPException(409, ERR_OWNED)
+    await publish_balance(uid, "car_buy", laurels)
     return {"ok": True, "car": cars_data.public_car(car, owned=True), "price": price,
             "laurels": laurels}
 
@@ -231,5 +233,6 @@ async def sell_car(body: CarIn, tg: dict = Depends(get_current_user)):
         return {"payout": payout, "laurels": user["laurels"], "released": released}
 
     out = await iss.run_tx(tx)
+    await publish_balance(uid, "car_sell", out["laurels"])
     return {"ok": True, "car_id": car_id, "payout": out["payout"], "laurels": out["laurels"],
             "released_plate": iss.public_plate(out["released"]) if out["released"] else None}

@@ -40,6 +40,7 @@ import rarity as rr
 from auth import get_current_user
 from plate_rules import BUSY_INSTALLED, busy_reason, free_plate_filter
 from services.score import safe_recalc_score
+from services.realtime import publish_balance, publish_market_sold
 from db import (
     get_client,
     get_favorites,
@@ -297,7 +298,7 @@ async def buy_listing(buyer_id: int, listing_id: ObjectId) -> dict:
         # 3. Начисляем продавцу цену минус комиссия (комиссия сгорает)
         seller = await users.find_one_and_update(
             {"telegram_id": seller_id}, {"$inc": {"laurels": payout}},
-            projection={"nickname": 1}, session=session)
+            projection={"nickname": 1, "laurels": 1}, session=session)
         if seller is None:
             raise RuntimeError(f"Продавец {seller_id} не найден (объявление {listing_id})")
 
@@ -332,7 +333,8 @@ async def buy_listing(buyer_id: int, listing_id: ObjectId) -> dict:
         ], session=session)
 
         return {"listing": listing, "price": price, "fee": fee, "payout": payout,
-                "seller_id": seller_id, "buyer_laurels": buyer["laurels"]}
+                "seller_id": seller_id, "buyer_laurels": buyer["laurels"],
+                "seller_laurels": seller["laurels"]}
 
     return await _run_tx(tx)
 
@@ -413,11 +415,16 @@ async def market_buy(body: ListingIdIn, request: Request, tg: dict = Depends(get
     _rate_limit("trade", uid)
     res = await buy_listing(uid, _oid(body.listing_id))
 
+    listing = res["listing"]
+    await publish_balance(uid, "market_buy", res["buyer_laurels"])
+    if res["payout"]:
+        await publish_balance(res["seller_id"], "market_sale", res["seller_laurels"])
+    await publish_market_sold(res["seller_id"], _public_plate(listing), res["price"])
+
     # Очки коллекции обоих участников, уже после коммита сделки. Для продавца заодно
     # сбрасывается users.featured, если проданный номер был «номером для топа»
     await asyncio.gather(safe_recalc_score(uid), safe_recalc_score(res["seller_id"]))
 
-    listing = res["listing"]
     bot = getattr(request.app.state, "bot", None)
     if bot is not None:
         _spawn(_notify_seller(bot, res["seller_id"], listing["display"],

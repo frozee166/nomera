@@ -23,6 +23,7 @@ import issuing as iss
 from auth import get_current_user
 from db import (get_admin_log, get_garage, get_plates, get_transactions, get_users,
                 make_transaction_doc)
+from services.realtime import publish_balance
 
 log = logging.getLogger("nomer-club.admin")
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -102,7 +103,9 @@ async def admin_laurels(body: LaurelsIn, uid: int = Depends(admin_only)):
         await _log(session, uid, "laurels", {"amount": a, "balance": after["laurels"]})
         return after["laurels"]
 
-    return {"ok": True, "amount": a, "laurels": await iss.run_tx(tx)}
+    laurels = await iss.run_tx(tx)
+    await publish_balance(uid, "admin_grant", laurels)
+    return {"ok": True, "amount": a, "laurels": laurels}
 
 
 # ------------------------------------------------------------------ машины

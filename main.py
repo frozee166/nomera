@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from aiogram.types import Update
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -19,7 +19,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import cars_data
 import config
 import db
-from services import race
+from services import race, realtime
 from bot import create_bot, dp
 from routes import (admin, blocks, bonus, cars, dm, duels, friends, garage, info, market,
                     profile, reports, spin, tasks, top, trades, upgrader, workshop)
@@ -71,11 +71,17 @@ async def lifespan(app: FastAPI):
 
     # Webhook при остановке НЕ удаляем: на бесплатном Render сервис засыпает,
     # а Telegram сам разбудит его следующим обновлением.
+    await realtime.shutdown()
     await bot.session.close()
     await db.close()
 
 
 app = FastAPI(title="NOMER CLUB", lifespan=lifespan)
+
+
+@app.websocket("/ws")
+async def realtime_websocket(websocket: WebSocket):
+    await realtime.serve_websocket(websocket)
 
 
 # ---------- Единый формат ошибок: {"error": "понятный текст"} ----------

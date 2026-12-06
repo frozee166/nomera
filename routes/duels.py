@@ -31,6 +31,7 @@ from auth import get_current_user
 from db import get_duels, get_garage, get_plates, get_users, make_transaction_doc, get_transactions
 from routes.profile import AVATAR_IDS, is_vip_active, level_info
 from services import duel_rules as dr
+from services.realtime import publish_balance
 from timeutil import moscow_day, seconds_until_reset
 
 log = logging.getLogger("nomer-club.duels")
@@ -439,6 +440,8 @@ async def start_duel(body: CarIn, tg: dict = Depends(get_current_user)):
         return after, ins.inserted_id
 
     after, duel_id = await iss.run_tx(tx)
+    if laurels:
+        await publish_balance(uid, "duel_win" if won else "duel_lose", after["laurels"])
 
     return {
         "ok": True,
