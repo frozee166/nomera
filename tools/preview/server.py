@@ -45,6 +45,30 @@ def plates(n: int = 60) -> list[dict]:
     return rows
 
 
+def spin_plates(n: int, country: str) -> list[dict]:
+    rows = []
+    for i in range(n):
+        digits = f"{(i * 137 + 1) % 10000:04d}"
+        region = None
+        if country == "RU":
+            region = "77"
+            display = f"А{digits[-3:]}ВС {region}"
+        elif country == "BY":
+            region = str(i % 7 + 1)
+            display = f"{digits} AB-{region}"
+        elif country == "KZ":
+            region = f"{i % 20 + 1:02d}"
+            display = f"{digits[-3:]} ABC {region}"
+        elif country == "UA":
+            region = ("AA", "KA", "AX")[i % 3]
+            display = f"{region} {digits} BB"
+        else:  # GE
+            display = f"AB-{digits[-3:]}-CD"
+        rows.append({"id": f"{country}:{digits}-{i}", "display": display, "country": country,
+                     "key": f"{digits}-{i}", "rarity": RARITIES[i % len(RARITIES)], "region": region})
+    return rows
+
+
 def public_plate(plate: dict | None) -> dict | None:
     if not plate:
         return None
@@ -348,7 +372,9 @@ class PreviewHandler(BaseHTTPRequestHandler):
                                "regen_seconds": 3600, "laurels": own["laurels"]})
         if path == "spin":
             n = max(1, min(10, int(body.get("count", 1))))
-            return self._json({"results": plates(n), "free_spins": max(0, 6 - n), "free_spins_max": 10,
+            country = body.get("country", "RU")
+            if country not in {"RU", "UA", "BY", "KZ", "GE"}: country = "RU"
+            return self._json({"results": spin_plates(n, country), "free_spins": max(0, 6 - n), "free_spins_max": 10,
                                "next_free_in": 820, "regen_seconds": 3600, "laurels": own["laurels"],
                                "level": own["level"], "xp": own["xp"]})
         if path == "inventory":

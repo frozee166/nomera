@@ -163,6 +163,7 @@ input:focus{border-color:var(--gold)}
 .pl.sm{font-size:11px}
 .pl.md{font-size:16px}
 .pl.lg{font-size:clamp(19px,6.3vw,27px)}
+.pl-BY.lg{font-size:clamp(16px,5vw,19px)}
 .pl .tx{display:flex;align-items:center;justify-content:center;padding:0 .5em;font-size:1.45em;letter-spacing:.03em}
 .pl .side{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.22em;width:2.2em;flex:none;background:#0a3d9c;color:#fff}
 .pl .side .fl{width:1.3em;height:.87em;box-shadow:0 0 0 1px #fff6}
