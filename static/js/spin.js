@@ -1,8 +1,9 @@
 /* Вкладка «Крутить»: выбор страны, бесплатный запас, анимация ленты, результат */
 import { $, api, esc, toast, haptic } from './api.js';
-import { COUNTRIES, RARITY_ORDER, badge, flag, rank, renderPlate, randomPlate } from './plate.js';
+import { COUNTRIES, RARITY_ORDER, badge, flag, rank, renderPlate, renderLargePlate, updatePlateSnow, randomPlate } from './plate.js';
 import { state, applySpin } from './profile.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
+import { firGarlandSVG } from './festive.js';
 
 const st = { free: 0, max: 10, regen: 360, deadline: 0, busy: false, warned: false };
 let holdUntil = 0;
@@ -28,8 +29,7 @@ export function mountSpin() {
     </div>
     <div class="spin-btns"><button class="btn" id="spin1"></button><button class="btn ghost" id="spin10"></button></div>
     <div class="stage">
-      <div class="spin-garland" aria-hidden="true"><svg viewBox="0 0 360 52" preserveAspectRatio="none"><path class="garland-wire" d="M2 5C70 49 130 3 184 25s112 17 174-20"/><path class="garland-leaf" d="M22 18l-9-9m17 14 2-12m29 16-10-8m19 8 6-11m30 7-11-7m21 10 5-12m28 11-11-8m23 11 5-11m31 14-10-9m24 10 5-11m29 8-11-7m26 6 6-10m23 5-10-7m22 3 5-9"/></svg>
-        <i></i><i></i><i></i><i></i><i></i></div>
+      ${firGarlandSVG()}
       <div class="spin-result-title">Ваш новый номер</div>
       <div class="reel" id="reel"><div class="track" id="track"></div><div class="flash"></div></div>
       <div class="res" id="res"></div>
@@ -110,16 +110,18 @@ const setBusy = (b) => { st.busy = b; ['#spin1', '#spin10', '#dd-btn'].forEach((
 function idle() {
   $('#reel').className = 'reel idle';
   $('#track').style.cssText = '';
-  $('#track').innerHTML = `<div class="row">${renderPlate(randomPlate(country), 'lg')}</div>`;
+  $('#track').innerHTML = `<div class="row">${renderLargePlate(randomPlate(country))}</div>`;
+  updatePlateSnow($('#track'));
   $('#res').innerHTML = '<div class="hint-c">Выбери страну и нажми «Крутить»</div>';
 }
 // Лента из случайных номеров; последний в ленте — РЕАЛЬНЫЙ результат. Быстрый старт, плавное торможение.
 function playReel(final) {
   const track = $('#track'), n = 30;
-  const rows = Array.from({ length: n }, () => renderPlate(randomPlate(final.country), 'lg'));
-  rows.push(renderPlate(final, 'lg'));
+  const rows = Array.from({ length: n }, () => renderLargePlate(randomPlate(final.country)));
+  rows.push(renderLargePlate(final));
   track.style.transition = 'none'; track.style.transform = 'translateY(0)';
   track.innerHTML = rows.map((h) => `<div class="row">${h}</div>`).join('');
+  updatePlateSnow(track);
   $('#reel').className = 'reel go';
   const rh = track.firstElementChild.offsetHeight;   // чтение размеров заодно сбрасывает стиль
   track.style.transition = 'transform 2.3s cubic-bezier(.08,.7,.12,1)';

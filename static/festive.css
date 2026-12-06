@@ -1,0 +1,16 @@
+/* Праздничные украшения: мерцание огоньков, положение шапки снега на номере */
+.fx-lights, .fx-fir, .fx-snowcap { display: block; pointer-events: none; overflow: visible; }
+.fx-bulb { transform-box: fill-box; transform-origin: center; animation: fxTwinkle 3.2s ease-in-out infinite; }
+.fx-bulb.b0 { animation-delay: -0.2s; animation-duration: 2.6s; }
+.fx-bulb.b1 { animation-delay: -1.1s; animation-duration: 3.4s; }
+.fx-bulb.b2 { animation-delay: -2.0s; animation-duration: 2.9s; }
+.fx-bulb.b3 { animation-delay: -0.7s; animation-duration: 3.8s; }
+.fx-bulb.b4 { animation-delay: -1.6s; animation-duration: 3.1s; }
+.fx-bulb.b5 { animation-delay: -2.4s; animation-duration: 2.7s; }
+@keyframes fxTwinkle { 0%, 100% { opacity: 1; } 45% { opacity: .55; } 60% { opacity: .9; } }
+.fx-orn { transform-box: fill-box; transform-origin: 50% 0; animation: fxSway 5s ease-in-out infinite; }
+@keyframes fxSway { 0%, 100% { transform: rotate(-1.2deg); } 50% { transform: rotate(1.2deg); } }
+/* контейнер номера со снегом: .plate-snow { position: relative; } снег лежит по верхней кромке */
+.plate-snow { position: relative; display: inline-block; }
+.plate-snow > .fx-snowcap { position: absolute; left: -1%; top: -7px; width: 102%; height: 12px; z-index: 2; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+@media (prefers-reduced-motion: reduce) { .fx-bulb, .fx-orn { animation: none; } }

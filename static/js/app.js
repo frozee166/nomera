@@ -20,6 +20,7 @@ import { openDuels, closeDuels } from './duels.js';
 import { openAdmin, closeAdmin, initAdmin } from './admin.js';
 import { openTrades, closeTrades, initTradeBadge, refreshTradeSummary } from './trades.js';
 import { hasModals, closeTopModal } from './car-view.js';   // общий выбор номеров (его импортируют workshop.js и upgrader.js)
+import { lightsGarlandSVG } from './festive.js';
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -39,21 +40,6 @@ function initTelegram() {
   applyInsets();
   tg.onEvent?.('safeAreaChanged', applyInsets);
   tg.onEvent?.('contentSafeAreaChanged', applyInsets);
-}
-
-/* ---------- Гирлянда: провод с провисаниями, лампочки мерцают с разной задержкой ---------- */
-function buildGarland() {
-  const svg = $('#garland'), W = Math.max(320, innerWidth), H = 34, step = 52, n = Math.ceil(W / step);
-  let wire = 'M0 3', bulbs = '';
-  for (let i = 0; i < n; i++) {
-    const x0 = i * step, mx = x0 + step / 2;
-    wire += ` Q${mx} 19 ${x0 + step} 3`;                  // провисание: в середине дуги y = 11
-    const delay = ((i * 0.37) % 2.4).toFixed(2), dur = (2 + (i % 3) * 0.5).toFixed(1);
-    bulbs += `<rect class="cap" x="${mx - 2}" y="10.5" width="4" height="3.5" rx="1"/>
-      <ellipse class="bulb" cx="${mx}" cy="18.5" rx="3.6" ry="4.6" style="animation-delay:${delay}s;animation-duration:${dur}s"/>`;
-  }
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.innerHTML = `<path class="wire" d="${wire}"/>${bulbs}`;
 }
 
 /* ---------- Снег: canvas на весь экран, ~60 снежинок с лёгким дрейфом ---------- */
@@ -88,6 +74,7 @@ function initSnow() {
   const paint = () => {
     btn.classList.toggle('on', on); btn.classList.toggle('off', !on);
     btn.setAttribute('aria-pressed', String(on));
+    document.documentElement.dataset.snowEnabled = String(on);
   };
 
   resize();
@@ -187,8 +174,7 @@ async function boot() {
   }
 }
 
-buildGarland();
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(buildGarland, 200); });
+$('#garland').outerHTML = lightsGarlandSVG();
 initSnow();
 initProfile();
 $('#nav').onclick = (e) => {

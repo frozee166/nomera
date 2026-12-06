@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="static/festive.css">
+<style>
+body{margin:0;background:#141814;color:#f0eee7;font-family:sans-serif;width:390px}
+.hdr{position:relative;height:96px;border-bottom:1px solid #2a2f2a}
+.hdr .fx-lights{position:absolute;left:0;top:0}
+.hdr .row{position:absolute;left:14px;right:14px;top:38px;display:flex;gap:8px;align-items:center}
+.btn{width:44px;height:44px;border:1px solid #404840;border-radius:12px}
+.card{position:relative;margin:24px 16px;border:1px solid #404840;border-radius:16px;background:#202420;overflow:hidden;height:200px}
+.card .fx-fir{position:absolute;left:0;top:0}
+.plate{width:300px;height:68px;background:#fff;border-radius:8px;border:2px solid #111;color:#000;font:700 40px monospace;display:flex;align-items:center;justify-content:center}
+.wrap{padding:20px 16px}
+</style>
+<div class="hdr" id="h"><div class="row"><b style="color:#dcc080">NOMER CLUB</b><div class="btn"></div><div class="btn"></div></div></div>
+<div class="card" id="c"><div style="position:absolute;top:96px;left:0;right:0;text-align:center;color:#dcc080;font-weight:700">Ваш новый номер</div></div>
+<div class="wrap"><div class="plate-snow" id="p"><div class="plate">X209BE</div></div></div>
+<script type="module">
+import {lightsGarlandSVG,firGarlandSVG,snowCapSVG} from './static/js/festive.js';
+document.getElementById('h').insertAdjacentHTML('afterbegin',lightsGarlandSVG());
+document.getElementById('c').insertAdjacentHTML('afterbegin',firGarlandSVG());
+document.getElementById('p').insertAdjacentHTML('afterbegin',snowCapSVG());
+</script>

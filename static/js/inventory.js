@@ -1,6 +1,6 @@
 /* Вкладка «Склад»: счётчики, фильтры, поиск, подгрузка по скроллу, окно номера, связь с рынком */
 import { $, api, esc, toast } from './api.js';
-import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate } from './plate.js';
+import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate, renderLargePlate, updatePlateSnow } from './plate.js';
 import { LAU, busy, cancelListing, fmtNum, getMy, pkey } from './market.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
 
@@ -148,7 +148,7 @@ function openPlate(it) {
     if (u) busy(u, async () => { await cancelListing(L.id); m.classList.remove('show'); load(true); });
   };
   m.innerHTML = `<div class="mcard ${rarityClass(it.rarity)}"><button class="mx" data-x aria-label="Закрыть">×</button>
-    <div class="mplate">${renderPlate(it, 'lg')}</div>${badge(it.rarity, 'lg')}
+    <div class="mplate">${renderLargePlate(it)}</div>${badge(it.rarity, 'lg')}
     <div class="mrow">${flag(it.country)}${COUNTRIES[it.country]?.name ?? esc(it.country)}${it.region ? ` · регион ${esc(it.region)}` : ''}</div>
     ${L ? `<div class="mrow"><span class="onmk">На рынке · ${fmtNum(L.price)} ${LAU}</span></div>` : ''}
     <div class="mrow dim">${it.ml ? 'Выставлен' : 'Получен'}: ${fmtDate(it.created_at)}</div>
@@ -156,4 +156,5 @@ function openPlate(it) {
     ? '<button class="btn gold" data-unlist>Снять с продажи</button>'
     : '<button class="btn gold" data-sell>Продать</button>'}<button class="btn" data-x>Закрыть</button></div></div>`;
   m.classList.add('show');
+  updatePlateSnow(m);
 }

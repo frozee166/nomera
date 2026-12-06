@@ -1,5 +1,6 @@
 /* Справочники (страны, редкости) и отрисовка номерных знаков на CSS/SVG */
 import { esc } from './api.js';
+import { snowCapSVG } from './festive.js';
 
 export const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary', 'mythic'];
 export const RARITY = {
@@ -39,6 +40,16 @@ export function renderPlate(p, size = 'md') {
   else inner = `${side}${tx}`;                               // UA и GE (у UA регион в самом номере)
   return `<span class="pl ${size} pl-${esc(c)}" role="img" aria-label="${esc(d)}">${inner}</span>`;
 }
+
+export const renderLargePlate = (p) => `<span class="plate-snow">${snowCapSVG()}${renderPlate(p, 'lg')}</span>`;
+
+export function updatePlateSnow(root = document) {
+  root.querySelectorAll('.plate-snow').forEach((wrap) => {
+    const plate = wrap.querySelector(':scope > .pl.lg');
+    wrap.classList.toggle('is-large', Boolean(plate && plate.getBoundingClientRect().width >= 200));
+  });
+}
+addEventListener('resize', () => updatePlateSnow());
 
 /* Случайные «декоративные» номера для ленты анимации (настоящий результат приходит только от API) */
 const L = {
