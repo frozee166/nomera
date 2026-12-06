@@ -119,7 +119,7 @@ def page(items: list, query: dict, default_size: int = 20, max_size: int = 100) 
 
 
 def scenario_state(scenario: str) -> dict:
-    """Mutable preview-only balance and garage, isolated by scenario and process lifetime."""
+    """Mutable preview-only economy, garage and duel counters, reset with the process."""
     with SCENARIO_STATE_LOCK:
         if scenario not in SCENARIO_STATES:
             empty = scenario == "empty"
@@ -137,7 +137,15 @@ def scenario_state(scenario: str) -> dict:
                     }
             SCENARIO_STATES[scenario] = {
                 "laurels": 0 if empty else 4280,
+                "xp": 735,
                 "garage": garage,
+                "owned_plates": [],
+                "market_purchases": [],
+                "purchased_listing_ids": set(),
+                "duel_starts": 0,
+                "duel_wins": 14,
+                "duel_losses": 5,
+                "attacks_left": 3,
             }
         return SCENARIO_STATES[scenario]
 
@@ -159,16 +167,33 @@ def rarity_data() -> list[dict]:
             for rarity, weight in zip(RARITIES, RARITY_WEIGHTS)]
 
 
+def market_plates(n: int, offset: int) -> list[dict]:
+    """Use plate IDs outside the player's demo inventory for realistic market rows."""
+    rows = []
+    for index in range(offset, offset + n):
+        country = COUNTRIES[index % len(COUNTRIES)]
+        rarity = RARITIES[(index // 3) % len(RARITIES)]
+        digits = f"{index % 999:03d}"
+        display = f"А{digits}ВС 77" if country == "RU" else f"{digits}-AB" if country == "BY" else f"AA-{digits}-B"
+        key = f"{digits}-{index}"
+        rows.append({"id": f"{country}:{key}", "display": display, "country": country,
+                     "key": key, "rarity": rarity, "region": "77" if country == "RU" else None,
+                     "created_at": "2026-12-01T10:00:00+00:00", "listed": False})
+    return rows
+
+
 def listing_rows(n: int, mine: bool = False) -> list[dict]:
     result = []
-    ps = plates(max(n, 60))
+    ps = market_plates(n, 800 if mine else 500)
     for i in range(n):
         p = ps[i]
-        result.append({**p, "id": f"listing-{i+1}", "listing_id": f"listing-{i+1}",
+        listing_id = f"{'my-' if mine else ''}listing-{i+1}"
+        result.append({**p, "id": listing_id, "listing_id": listing_id,
                        "seller_id": PLAYER_ID if mine else PLAYER_ID + i + 2,
                        "seller_nickname": "Demo_Racer" if mine else NAMES[i % len(NAMES)],
                        "seller_avatar": "car", "seller_level": 5 + i % 20,
-                       "price": 250 + (i % 30) * 125, "is_favorite": i % 4 == 0,
+                        "price": 250 + (i % 30) * 125, "is_mine": mine,
+                        "is_favorite": i % 4 == 0,
                        "created_at": "2026-12-05T12:00:00+00:00", "status": "active"})
     return result
 
@@ -369,6 +394,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
         own = profile(empty)
         with SCENARIO_STATE_LOCK:
             own["laurels"] = preview_state["laurels"]
+            own["xp"] = preview_state["xp"]
 
         get_paths = {"me", "info/odds", "spin/status", "inventory", "market/listings", "market/my", "market/history",
                      "market/favorites", "plates/lookup", "top", "top/me", "top/search", "top/featured", "top/plates",
@@ -428,13 +454,17 @@ class PreviewHandler(BaseHTTPRequestHandler):
                                "next_free_in": 820, "regen_seconds": 3600, "laurels": own["laurels"],
                                "level": own["level"], "xp": own["xp"]})
         if path == "inventory":
-            items = plates(normal)
+            with SCENARIO_STATE_LOCK:
+                owned_plates = list(preview_state["owned_plates"])
+            owned_displays = {plate["display"] for plate in owned_plates}
+            items = [plate for plate in plates(normal) if plate["display"] not in owned_displays] + owned_plates
             for field in ("country", "rarity"):
                 if q.get(field): items = [item for item in items if item.get(field) == q[field]]
             if q.get("q"): items = [item for item in items if q["q"].lower() in item["display"].lower()]
             if q.get("listed") == "true": items = []
-            counts = {rarity: sum(item["rarity"] == rarity for item in plates(normal)) for rarity in RARITIES}
-            counts["total"] = normal
+            all_items = [plate for plate in plates(normal) if plate["display"] not in owned_displays] + owned_plates
+            counts = {rarity: sum(item["rarity"] == rarity for item in all_items) for rarity in RARITIES}
+            counts["total"] = len(all_items)
             return self._json({**page(items, query, 24), "counts": counts})
         if path == "garage/plate-candidates":
             with SCENARIO_STATE_LOCK:
@@ -447,6 +477,9 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return self._json(page(items, query, 24, 60))
         if path == "market/listings":
             items = listing_rows(normal)
+            with SCENARIO_STATE_LOCK:
+                purchased = set(preview_state["purchased_listing_ids"])
+            items = [item for item in items if item["id"] not in purchased]
             for field in ("country", "rarity"):
                 if q.get(field): items = [item for item in items if item.get(field) == q[field]]
             if q.get("q"): items = [item for item in items if q["q"].lower() in item["display"].lower()]
@@ -454,10 +487,47 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if path == "market/my":
             items = listing_rows(0 if empty else 4, mine=True)
             if scenario == "long" and not empty: items = listing_rows(180, mine=True)
-            return self._json({"listings": items, "laurels": own["laurels"], "active_count": len(items)})
+            with SCENARIO_STATE_LOCK:
+                purchases = list(preview_state["market_purchases"])
+            for item in items:
+                item["fee"] = max(1, item["price"] * 5 // 100)
+                item["payout"] = item["price"] - item["fee"]
+            return self._json({"listings": items, "active_count": len(items), "limit": 20,
+                               "sales": [], "purchases": purchases,
+                               "rules": {"fee_percent": 5, "min_fee": 1, "min_price": 1, "max_price": 100000},
+                               "laurels": own["laurels"]})
         if path == "market/history": return self._json(page([] if empty else listing_rows(normal), query))
         if path == "market/favorites": return self._json({"items": [] if empty else listing_rows(180 if scenario == "long" else 8), "total_favorites": 0 if empty else (180 if scenario == "long" else 8)})
-        if path == "market/buy": return self._json({"ok": True, "plate": plates(1)[0], "laurels": own["laurels"]})
+        if path == "market/buy":
+            listing_id = body.get("listing_id")
+            if not isinstance(listing_id, str) or not listing_id:
+                return self._json({"error": "Некорректный ID объявления."}, 400)
+            listing = next((item for item in listing_rows(normal) if item["id"] == listing_id), None)
+            if listing is None:
+                return self._json({"error": "Объявление больше недоступно."}, 409)
+            if listing["seller_id"] == PLAYER_ID:
+                return self._json({"error": "Нельзя купить своё объявление."}, 400)
+            price = listing["price"]
+            with SCENARIO_STATE_LOCK:
+                if listing_id in preview_state["purchased_listing_ids"]:
+                    return self._json({"error": "Объявление больше недоступно."}, 409)
+                balance = preview_state["laurels"]
+                if balance < price:
+                    return self._json({"error": f"Не хватает лавров: нужно {price}, у вас {balance}. Ничего не списано."}, 400)
+                plate = {"id": f"{listing['country']}:{listing['key']}", "display": listing["display"],
+                         "country": listing["country"], "key": listing["key"], "rarity": listing["rarity"],
+                         "region": listing.get("region"), "created_at": listing["created_at"], "listed": False}
+                preview_state["laurels"] -= price
+                preview_state["owned_plates"].append(plate)
+                preview_state["purchased_listing_ids"].add(listing_id)
+                sold_at = datetime.now(timezone.utc).isoformat()
+                preview_state["market_purchases"].insert(0, {
+                    "display": plate["display"], "country": plate["country"], "rarity": plate["rarity"],
+                    "price": price, "seller_nickname": listing["seller_nickname"], "sold_at": sold_at,
+                })
+                own["laurels"] = preview_state["laurels"]
+            return self._json({"ok": True, "plate": public_plate(plate), "price": price,
+                               "laurels": own["laurels"]})
         if path == "market/cancel": return self._json({"ok": True, "listing_id": body.get("listing_id"), "plate": plates(1)[0]})
         if path == "market/favorite": return self._json({"is_favorite": True})
         if path == "market/list": return self._json({"ok": True, "listing": listing_rows(1)[0], "price": body.get("price", 500), "fee": 25, "payout": 475})
@@ -663,8 +733,22 @@ class PreviewHandler(BaseHTTPRequestHandler):
                                "reward": {"type": "plate", "plate": plates(1)[0], "downgraded": False},
                                "burned": [item["display"] for item in plates(4)], "burned_count": 4})
         if path == "duels/config": return self._json({"daily_limit": 5, "tier_range": 2, "rewards": {"win": 20, "loss": 0}})
-        if path == "duels/state": return self._json({"wins": 14, "losses": 5, "winrate": 73.7, "attacks_left": 3, "daily_limit": 5,
-                                                      "defense": {"car_id": 1, "is_auto": False, "side": "defense"}})
+        if path == "duels/state":
+            with SCENARIO_STATE_LOCK:
+                wins = preview_state["duel_wins"]
+                losses = preview_state["duel_losses"]
+                attacks_left = preview_state["attacks_left"]
+                defense_entry = preview_state["garage"].get(1)
+            winrate = round(wins / (wins + losses) * 100, 1) if wins + losses else 0
+            defense_car = CATALOG[0] if defense_entry else None
+            defense_side = ({"car": car_public(defense_car, owned=True),
+                             "plate": defense_entry.get("plate"), "bonus": 0.02 if defense_entry.get("plate") else 0.0,
+                             "bonus_pct": 2.0 if defense_entry.get("plate") else 0.0}
+                            if defense_entry else None)
+            return self._json({"wins": wins, "losses": losses, "winrate": winrate,
+                               "attacks_left": attacks_left, "daily_limit": 5,
+                               "defense": {"car_id": 1 if defense_entry else None,
+                                           "is_auto": defense_entry is None, "side": defense_side}})
         if path == "duels/history":
             duel_count = 0 if empty else (180 if scenario == "long" else 8)
             history = [{"id": f"duel-{i}", "role": "attacker" if i % 2 == 0 else "defender",
@@ -674,8 +758,89 @@ class PreviewHandler(BaseHTTPRequestHandler):
                         "created_at": "2026-12-05T12:00:00+00:00"} for i in range(duel_count)]
             return self._json(page(history, query))
         if path in {"duels/preview", "duels/start"}:
-            result = {"ok": True, "result": {"won": True, "is_bot": True}, "mine": {}, "opponent": {"nickname": "RoadStar"}, "rewards": {"laurels": 20, "xp": 15}}
-            return self._json(result)
+            raw_car_id = body.get("car_id")
+            try:
+                car_id = int(raw_car_id)
+                if isinstance(raw_car_id, bool) or isinstance(raw_car_id, float) and raw_car_id != car_id:
+                    raise ValueError
+            except (TypeError, ValueError):
+                return self._json({"error": "car_id должен быть целым числом."}, 400)
+            car = next((item for item in CATALOG if item["car_id"] == car_id), None)
+            with SCENARIO_STATE_LOCK:
+                mine_entry = preview_state["garage"].get(car_id)
+            if car is None or mine_entry is None:
+                return self._json({"error": "Этой машины нет в гараже."}, 404)
+
+            mine_plate = mine_entry.get("plate")
+            bonus = 0.02 if mine_plate else 0.0
+            mine_side = {"car": car_public(car, owned=True), "plate": mine_plate,
+                         "bonus": bonus, "bonus_pct": round(bonus * 100, 2)}
+            specs = car["specs"]
+            power = specs["power_hp"] * (1 + bonus)
+            t0_100 = specs.get("t0_100_s") or 12.0
+            distance_time = max(11.5, 22.0 - power / 70)
+            finish_speed = min(specs.get("vmax_kmh") or 160, 92 + power * 0.18)
+            if path == "duels/preview":
+                return self._json({"mine": mine_side,
+                                    "preview": {"power_hp_eff": round(power, 1), "t0_100": round(t0_100, 3),
+                                                "t_dist": round(distance_time, 3),
+                                                "speed_dist_kmh": round(finish_speed, 1)},
+                                    "distance_m": 402})
+
+            opponent_car = next((item for item in CATALOG if item["car_id"] == 5), CATALOG[0])
+            opponent_side = {"car": car_public(opponent_car, owned=True), "plate": None,
+                             "bonus": 0.0, "bonus_pct": 0.0}
+            with SCENARIO_STATE_LOCK:
+                if preview_state["attacks_left"] <= 0:
+                    return self._json({"error": "На сегодня атаки закончились."}, 429)
+                duel_index = preview_state["duel_starts"]
+                preview_state["duel_starts"] += 1
+                won = duel_index % 2 == 0
+                preview_state["attacks_left"] -= 1
+                if won:
+                    preview_state["duel_wins"] += 1
+                    laurels_reward, xp_reward = 20, 15
+                else:
+                    preview_state["duel_losses"] += 1
+                    laurels_reward, xp_reward = 0, 5
+                preview_state["laurels"] += laurels_reward
+                preview_state["xp"] += xp_reward
+                wins = preview_state["duel_wins"]
+                losses = preview_state["duel_losses"]
+                attacks_left = preview_state["attacks_left"]
+                laurels = preview_state["laurels"]
+                xp = preview_state["xp"]
+
+            player_time = round(distance_time, 3)
+            opponent_time = round(player_time + (0.32 if won else -0.32), 3)
+            player_reaction, opponent_reaction = 0.27, 0.29
+            player_result = {"time": player_time, "reaction": player_reaction,
+                             "total": round(player_time + player_reaction, 3),
+                             "speed_kmh": round(finish_speed, 1), "t0_100": round(t0_100, 3)}
+            opponent_result = {"time": opponent_time, "reaction": opponent_reaction,
+                               "total": round(opponent_time + opponent_reaction, 3),
+                               "speed_kmh": round(min(opponent_car["specs"].get("vmax_kmh") or 160,
+                                                       92 + opponent_car["specs"]["power_hp"] * 0.18), 1),
+                               "t0_100": round(opponent_car["specs"].get("t0_100_s") or 12.0, 3)}
+            sample_count = 11
+            attacker_dist = [round(402 * (i / (sample_count - 1)) ** 1.8, 2) for i in range(sample_count)]
+            defender_dist = [round(402 * (i / (sample_count - 1)) ** 1.8, 2) for i in range(sample_count)]
+            timeline = {"dt": 2.0, "a_dist": attacker_dist,
+                        "a_speed": [round(finish_speed * i / 10, 1) for i in range(sample_count)],
+                        "b_dist": defender_dist,
+                        "b_speed": [round(opponent_result["speed_kmh"] * i / 10, 1) for i in range(sample_count)]}
+            return self._json({
+                "ok": True, "duel_id": f"preview-duel-{duel_index + 1}",
+                "opponent": {"nickname": "RoadStar", "avatar": "car", "level": 9,
+                             "is_vip": False, "is_bot": True},
+                "attacker": mine_side, "defender": opponent_side,
+                "result": {"winner": "attacker" if won else "defender", "won": won,
+                           "attacker": player_result, "defender": opponent_result},
+                "timeline": timeline, "rewards": {"laurels": laurels_reward, "xp": xp_reward},
+                "laurels": laurels, "xp": xp, "level": own["level"],
+                "xp_into_level": own["xp_into_level"], "xp_for_next": own["xp_for_next"],
+                "duel_wins": wins, "duel_losses": losses, "attacks_left": attacks_left,
+            })
         if path == "duels/defense": return self._json({"ok": True, "defense": {"car_id": body.get("car_id", 1), "is_auto": False}})
 
         if path == "trades/config": return self._json({"max_items_per_side": 5, "max_laurels": 1000, "ttl_hours": 48, "max_active_out": 10, "daily_limit": 20})

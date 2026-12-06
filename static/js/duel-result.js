@@ -12,9 +12,9 @@ export const kmh = (v) => (v == null || isNaN(v) ? '—' : `${Math.round(v)} к�
 export const hp = (v) => (v == null || isNaN(v) ? '—' : `${Math.round(v)} л.с.`);
 // Ключи могут называться по-разному в ответе физики: берём первое найденное
 export const K_T100 = ['t0_100_s', 't0_100', 't100', 'time_100', 'time_to_100', 't_100'];
-export const K_SPEED = ['speed_kmh', 'finish_speed_kmh', 'speed', 'v_finish_kmh'];
-export const K_TIME = ['time', 'time_s', 'time_402', 't402', 't_402'];
-export const K_POWER = ['power_hp', 'power', 'hp'];
+export const K_SPEED = ['speed_kmh', 'finish_speed_kmh', 'speed', 'v_finish_kmh', 'speed_dist_kmh'];
+export const K_TIME = ['time', 'time_s', 'time_402', 't402', 't_402', 't_dist'];
+export const K_POWER = ['power_hp', 'power', 'hp', 'power_hp_eff'];
 const withBonus = (side) => {
   const base = side?.car?.specs?.power_hp;
   return base == null ? null : base * (1 + (side.bonus || 0));

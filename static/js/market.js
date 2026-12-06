@@ -80,7 +80,7 @@ export function getMy(force = false) {
     const request = ++myReq;
     myP = api('/api/market/my').then((data) => {
       if (request === myReq) {
-        const keys = new Set((data.sales || []).map(saleKey));
+        const keys = new Set((Array.isArray(data?.sales) ? data.sales : []).map(saleKey));
         if (knownSaleKeys && [...keys].some((key) => !knownSaleKeys.has(key))) sfx.play('coins');
         knownSaleKeys = keys;
       }
@@ -403,19 +403,24 @@ async function loadMy() {
   try {
     const d = await getMy(true);
     if (id !== S.req) return;
-    syncBal(d.laurels);
-    d.listings.forEach((l) => S.byId.set(l.id, l));
-    body.innerHTML = `<div class="card mk-lim"><b>Сейчас на продаже</b><span>${d.active_count} / ${d.limit}</span></div>` +
-      (d.listings.length
-        ? d.listings.map((l) => card(l, `Комиссия ${fmtNum(l.fee)} · вы получите <b>${LAU} ${fmtNum(l.payout)}</b>`)).join('')
+    const listings = Array.isArray(d?.listings) ? d.listings : [];
+    const sales = Array.isArray(d?.sales) ? d.sales : [];
+    const purchases = Array.isArray(d?.purchases) ? d.purchases : [];
+    const activeCount = Number.isFinite(Number(d?.active_count)) ? Number(d.active_count) : listings.length;
+    const limit = d?.limit != null && Number.isFinite(Number(d.limit)) ? Number(d.limit) : '—';
+    syncBal(d?.laurels);
+    listings.forEach((l) => S.byId.set(l.id, l));
+    body.innerHTML = `<div class="card mk-lim"><b>Сейчас на продаже</b><span>${activeCount} / ${limit}</span></div>` +
+      (listings.length
+        ? listings.map((l) => card(l, `Комиссия ${fmtNum(l.fee)} · вы получите <b>${LAU} ${fmtNum(l.payout)}</b>`)).join('')
         : '<div class="empty slim">Пока ничего не выставлено<button class="btn" data-sell>+ Продать номер</button></div>') +
       '<h2 class="sec">Мои продажи</h2>' +
-      (d.sales.length
-        ? d.sales.map((s) => histRow(s, `<b>+${fmtNum(s.payout)}</b><small>цена ${fmtNum(s.price)}, комиссия ${fmtNum(s.fee)}</small><small>${esc(s.buyer_nickname)} · ${fmtDate(s.sold_at)}</small>`)).join('')
+      (sales.length
+        ? sales.map((s) => histRow(s, `<b>+${fmtNum(s.payout)}</b><small>цена ${fmtNum(s.price)}, комиссия ${fmtNum(s.fee)}</small><small>${esc(s.buyer_nickname ?? 'Игрок')} · ${fmtDate(s.sold_at)}</small>`)).join('')
         : '<div class="empty slim">Продаж пока нет</div>') +
       '<h2 class="sec">Мои покупки</h2>' +
-      (d.purchases.length
-        ? d.purchases.map((s) => histRow(s, `<b>−${fmtNum(s.price)}</b><small>${esc(s.seller_nickname)} · ${fmtDate(s.sold_at)}</small>`)).join('')
+      (purchases.length
+        ? purchases.map((s) => histRow(s, `<b>−${fmtNum(s.price)}</b><small>${esc(s.seller_nickname ?? 'Игрок')} · ${fmtDate(s.sold_at)}</small>`)).join('')
         : '<div class="empty slim">Покупок пока нет</div>');
   } catch (e) { if (id === S.req) fail(e); }
 }

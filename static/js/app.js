@@ -224,7 +224,7 @@ paintSoundButton();
 soundBtn.onclick = () => {
   const on = sfx.setEnabled(!sfx.enabled);
   paintSoundButton();
-  if (on) void sfx.unlock().catch(() => {});
+  if (on) void sfx.unlock().then((ready) => { if (ready && sfx.enabled) sfx.play('tap'); }).catch(() => {});
 };
 $('#fatal-retry').onclick = boot;
 boot();

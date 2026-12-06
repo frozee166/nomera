@@ -5,12 +5,10 @@ import { $, api, esc, toast, haptic } from './api.js';
 import { applySpin, avatarSvg } from './profile.js';
 import { RARITY } from './plate.js';
 import { renderCar, openModal, closeAllModals, cid } from './car-view.js';
-import { playRace } from './duel-anim.js';
 import { showDuelResult, pick, sec, kmh, hp, K_T100, K_SPEED, K_TIME, K_POWER } from './duel-result.js';
+import { sfx } from './sound.js';
 
 const LS_CAR = 'duel_car';
-const MIN_SEARCH = 1500, MAX_SEARCH = 2000;   // экран поиска держим 1,5–2 с
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const goScreen = (name) => document.dispatchEvent(new CustomEvent('screen', { detail: name }));
 
 const D = { box: null, req: 0, tab: 'race', cfg: null, st: null, items: [], carId: null, pv: null, pvReq: 0, busy: false, defBusy: false, obs: null,
@@ -216,13 +214,13 @@ async function startDuel() {
   D.busy = true; paintFind(); haptic.tap();
   const box = D.box, ov = searchOverlay();
   try {
-    const wait = sleep(MIN_SEARCH + Math.random() * (MAX_SEARCH - MIN_SEARCH));
-    const [data] = await Promise.all([api('/api/duels/start', { method: 'POST', body: { car_id: D.carId } }), wait]);
+    const data = await api('/api/duels/start', { method: 'POST', body: { car_id: D.carId } });
     if (data.error) throw new Error(data.error);
-    await playRace(data);
     ov.remove();
     applyResult(data);
     showDuelResult(data, { onAgain: () => { if (D.box) startDuel(); }, onBack: () => {} });
+    sfx.play('engine_race');
+    sfx.play(data.result?.won ? 'success' : 'fail', { delay: 2050 });
   } catch (e) {
     ov.remove(); haptic.err(); toast(e.message);
     // лимит мог измениться: подтягиваем актуальный счётчик

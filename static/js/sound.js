@@ -17,9 +17,14 @@ let master = null;
 let noiseBuffer = null;
 let unlocked = false;
 let unlockPending = null;
+let unlockGeneration = 0;
 const lastPlayed = new Map();
 const voices = new Set();
 const pendingSounds = new Map();
+let requestedCount = 0;
+let suppressedCount = 0;
+let lastSound = '';
+let lastSuppression = 'none';
 
 if (debug) {
   window.__sfxLog = [];
@@ -27,28 +32,64 @@ if (debug) {
   window.__sfxContextCreations = 0;
 }
 
+function syncDebug() {
+  if (!debug) return;
+  const state = context?.state;
+  const ctx = state === 'running' ? 'running' : state === 'closed' ? 'closed' : state ? 'suspended' : 'none';
+  const root = document.documentElement;
+  root.dataset.sfxEnabled = String(enabled);
+  root.dataset.sfxCtx = ctx;
+  root.dataset.sfxCount = String(requestedCount);
+  root.dataset.sfxLast = lastSound;
+  root.dataset.sfxSuppressed = `${suppressedCount}:${lastSuppression}`;
+}
+
 const log = debug
   ? (name, reason = null) => {
+      requestedCount++;
+      lastSound = String(name);
+      if (reason) { suppressedCount++; lastSuppression = String(reason); }
       try { window.__sfxLog.push({ name, time: Date.now(), played: !reason, ...(reason ? { reason } : {}) }); } catch { /* отладка не влияет на игру */ }
+      syncDebug();
     }
   : () => {};
 
+syncDebug();
+
 function createAudioGraph() {
-  if (!enabled || context) return !!context;
+  if (!enabled) return false;
+  if (context?.state === 'closed') {
+    context = null; master = null; noiseBuffer = null; unlocked = false;
+  }
+  if (context) return true;
   const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextCtor) return false;
   try {
     context = new AudioContextCtor();
     master = context.createGain();
-    master.gain.value = 0.25;
+    master.gain.value = 0.5;
     const compressor = context.createDynamicsCompressor();
-    compressor.threshold.value = -18;
-    compressor.knee.value = 18;
-    compressor.ratio.value = 8;
-    compressor.attack.value = 0.004;
-    compressor.release.value = 0.18;
+    compressor.threshold.value = -6;
+    compressor.knee.value = 6;
+    compressor.ratio.value = 16;
+    compressor.attack.value = 0.003;
+    compressor.release.value = 0.16;
+    const limiter = context.createWaveShaper();
+    const curve = new Float32Array(4096);
+    const kneeStart = 0.72, ceiling = 0.95, kneeWidth = ceiling - kneeStart;
+    for (let i = 0; i < curve.length; i++) {
+      const input = (i / (curve.length - 1)) * 2 - 1;
+      const magnitude = Math.abs(input);
+      const limited = magnitude <= kneeStart
+        ? magnitude
+        : kneeStart + kneeWidth * (1 - Math.exp(-(magnitude - kneeStart) / kneeWidth));
+      curve[i] = Math.sign(input) * Math.min(ceiling, limited);
+    }
+    limiter.curve = curve;
+    limiter.oversample = '4x';
     master.connect(compressor);
-    compressor.connect(context.destination);
+    compressor.connect(limiter);
+    limiter.connect(context.destination);
 
     noiseBuffer = context.createBuffer(1, context.sampleRate, context.sampleRate);
     const data = noiseBuffer.getChannelData(0);
@@ -58,12 +99,21 @@ function createAudioGraph() {
       window.__sfxContextCreated = true;
       window.__sfxContextCreations++;
     }
+    const graphContext = context;
+    graphContext.addEventListener?.('statechange', () => {
+      if (context !== graphContext) return;
+      if (graphContext.state !== 'running') unlocked = false;
+      syncDebug();
+    });
+    syncDebug();
     return true;
   } catch {
-    try { context?.close().catch(() => {}); } catch { /* тихий отказ */ }
+    const failedContext = context;
     context = null;
     master = null;
     noiseBuffer = null;
+    try { failedContext?.close().catch(() => {}); } catch { /* тихий отказ */ }
+    syncDebug();
     return false;
   }
 }
@@ -189,6 +239,58 @@ function engine(voice) {
   noise(voice, { delay: 0.03, duration: 0.72, volume: 0.014, filterFrequency: 1700 });
 }
 
+function engineRace(voice) {
+  const start = context.currentTime + 0.015;
+  const end = start + 2.0;
+  const oscillator = context.createOscillator();
+  voice.nodes.push(oscillator);
+  const filter = context.createBiquadFilter();
+  voice.nodes.push(filter);
+  const gain = context.createGain();
+  voice.nodes.push(gain);
+
+  oscillator.type = 'sawtooth';
+  const rpm = oscillator.frequency;
+  rpm.setValueAtTime(58, start);
+  rpm.exponentialRampToValueAtTime(158, start + 0.52);
+  rpm.exponentialRampToValueAtTime(112, start + 0.62);
+  rpm.exponentialRampToValueAtTime(176, start + 1.02);
+  rpm.exponentialRampToValueAtTime(124, start + 1.12);
+  rpm.exponentialRampToValueAtTime(198, start + 1.5);
+  rpm.exponentialRampToValueAtTime(142, start + 1.6);
+  rpm.exponentialRampToValueAtTime(216, start + 1.86);
+
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(180, start);
+  filter.frequency.exponentialRampToValueAtTime(1450, start + 0.54);
+  filter.frequency.exponentialRampToValueAtTime(760, start + 0.64);
+  filter.frequency.exponentialRampToValueAtTime(1650, start + 1.04);
+  filter.frequency.exponentialRampToValueAtTime(850, start + 1.14);
+  filter.frequency.exponentialRampToValueAtTime(1850, start + 1.52);
+  filter.frequency.exponentialRampToValueAtTime(930, start + 1.62);
+  filter.frequency.exponentialRampToValueAtTime(1300, start + 1.88);
+
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.linearRampToValueAtTime(0.12, start + 0.09);
+  gain.gain.setValueAtTime(0.12, start + 0.53);
+  gain.gain.exponentialRampToValueAtTime(0.07, start + 0.62);
+  gain.gain.exponentialRampToValueAtTime(0.12, start + 0.7);
+  gain.gain.exponentialRampToValueAtTime(0.072, start + 1.12);
+  gain.gain.exponentialRampToValueAtTime(0.12, start + 1.2);
+  gain.gain.exponentialRampToValueAtTime(0.075, start + 1.6);
+  gain.gain.exponentialRampToValueAtTime(0.11, start + 1.69);
+  gain.gain.setValueAtTime(0.11, start + 1.82);
+  gain.gain.exponentialRampToValueAtTime(0.0001, end);
+
+  oscillator.connect(filter);
+  filter.connect(gain);
+  gain.connect(master);
+  trackSource(voice, oscillator, end + 0.02);
+  oscillator.start(start);
+  oscillator.stop(end + 0.01);
+  noise(voice, { delay: 0.04, duration: 1.88, volume: 0.018, filterFrequency: 2100 });
+}
+
 const synth = {
   tap: (v) => tone(v, 760, { duration: 0.045, volume: 0.055, attack: 0.002 }),
   nav: (v) => tone(v, 1060, { duration: 0.055, volume: 0.06, attack: 0.002 }),
@@ -202,6 +304,7 @@ const synth = {
   car_buy: (v) => { tone(v, 840, { delay: 0.075, duration: 0.09, volume: 0.085, type: 'triangle' }); tone(v, 1120, { delay: 0.19, duration: 0.13, volume: 0.09, type: 'triangle' }); },
   coins: (v) => [1120, 1390, 1660, 1280].forEach((hz, i) => bell(v, hz * (0.985 + Math.random() * 0.03), i * 0.052, 0.08, 0.15 + (i % 2) * 0.03)),
   engine,
+  engine_race: engineRace,
   msg_send: (v) => tone(v, 720, { duration: 0.11, endFrequency: 360, volume: 0.075, attack: 0.005 }),
   msg_recv: (v) => { tone(v, 620, { duration: 0.1, volume: 0.07 }); tone(v, 780, { delay: 0.12, duration: 0.12, volume: 0.075 }); },
   success: (v) => { tone(v, 670, { duration: 0.13, volume: 0.08 }); tone(v, 930, { delay: 0.12, duration: 0.18, volume: 0.085 }); },
@@ -210,20 +313,33 @@ const synth = {
 
 async function unlock() {
   if (!enabled || document.hidden) return false;
-  if (context?.state === 'running') { unlocked = true; return true; }
+  if (context?.state === 'closed') {
+    context = null; master = null; noiseBuffer = null; unlocked = false;
+  }
+  if (context?.state === 'running') { unlocked = true; syncDebug(); return true; }
   if (unlockPending) return unlockPending;
-  unlockPending = (async () => {
+  const generation = ++unlockGeneration;
+  const attempt = (async () => {
     try {
       if (!createAudioGraph()) return false;
       const activeContext = context;
       if (!activeContext) return false;
       if (activeContext.state !== 'running') await activeContext.resume();
-      unlocked = enabled && !document.hidden && context === activeContext && activeContext.state === 'running';
-      return unlocked;
-    } catch { unlocked = false; return false; }
-    finally { unlockPending = null; }
+      const ready = generation === unlockGeneration && enabled && !document.hidden
+        && context === activeContext && activeContext.state === 'running';
+      if (generation === unlockGeneration) unlocked = ready;
+      return ready;
+    } catch {
+      if (generation === unlockGeneration) unlocked = false;
+      return false;
+    }
   })();
-  return unlockPending;
+  unlockPending = attempt;
+  void attempt.then(() => {
+    if (generation === unlockGeneration && unlockPending === attempt) unlockPending = null;
+    syncDebug();
+  });
+  return attempt;
 }
 
 function playNow(name) {
@@ -275,26 +391,43 @@ function play(name, options = {}) {
 }
 
 function setEnabled(value) {
-  enabled = !!value;
+  const next = !!value;
+  if (next === enabled) { syncDebug(); return enabled; }
+  enabled = next;
+  unlockGeneration++;
+  unlockPending = null;
   try { localStorage.setItem(STORAGE_KEY, enabled ? '1' : '0'); } catch { /* память остаётся источником состояния */ }
   if (!enabled) {
     unlocked = false;
     clearPendingSounds('disabled');
     for (const voice of [...voices]) cleanupVoice(voice, true);
-    const oldContext = context;
-    context = null; master = null; noiseBuffer = null;
-    if (debug) window.__sfxContextCreated = false;
-    try { oldContext?.close().catch(() => {}); } catch { /* тихий отказ */ }
+    try {
+      if (context && master) {
+        master.gain.cancelScheduledValues(context.currentTime);
+        master.gain.setTargetAtTime(0, context.currentTime, 0.005);
+      }
+    } catch { /* тихий отказ */ }
+  } else {
+    try {
+      if (context && master) {
+        master.gain.cancelScheduledValues(context.currentTime);
+        master.gain.setTargetAtTime(0.5, context.currentTime, 0.005);
+      }
+    } catch { /* unlock создаст новый граф для закрытого контекста */ }
   }
+  syncDebug();
   return enabled;
 }
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
+  unlockGeneration++;
+  unlockPending = null;
   unlocked = false;
   clearPendingSounds('hidden');
   for (const voice of [...voices]) cleanupVoice(voice, true);
   try { context?.suspend().catch(() => {}); } catch { /* тихий отказ */ }
+  syncDebug();
 });
 
 export const sfx = {
