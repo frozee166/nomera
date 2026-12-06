@@ -35,7 +35,7 @@ function initTelegram() {
   if (!tg || !tg.initData) throw new Error('Откройте приложение через Telegram-бота.');
   tg.ready();
   tg.expand();
-  try { tg.setHeaderColor?.('#121212'); tg.setBackgroundColor?.('#121212'); } catch { /* старый клиент */ }
+  try { tg.setHeaderColor?.('#141814'); tg.setBackgroundColor?.('#141814'); } catch { /* старый клиент */ }
   applyInsets();
   tg.onEvent?.('safeAreaChanged', applyInsets);
   tg.onEvent?.('contentSafeAreaChanged', applyInsets);
@@ -59,6 +59,7 @@ function buildGarland() {
 /* ---------- Снег: canvas на весь экран, ~60 снежинок с лёгким дрейфом ---------- */
 function initSnow() {
   const cv = $('#snow'), ctx = cv.getContext('2d'), btn = $('#snow-btn'), N = 60;
+  const motionAllowed = !matchMedia('(prefers-reduced-motion: reduce)').matches;
   let W = 0, H = 0, flakes = [], raf = 0, on = localStorage.getItem('snow') !== '0';
   const mk = (anywhere) => ({
     x: Math.random() * W, y: anywhere ? Math.random() * H : -8,
@@ -82,9 +83,12 @@ function initSnow() {
     }
     raf = requestAnimationFrame(frame);
   }
-  const start = () => { if (!raf) raf = requestAnimationFrame(frame); };
+  const start = () => { if (motionAllowed && on && !raf) raf = requestAnimationFrame(frame); };
   const stop = () => { cancelAnimationFrame(raf); raf = 0; ctx.clearRect(0, 0, W, H); };
-  const paint = () => { btn.classList.toggle('on', on); btn.classList.toggle('off', !on); };
+  const paint = () => {
+    btn.classList.toggle('on', on); btn.classList.toggle('off', !on);
+    btn.setAttribute('aria-pressed', String(on));
+  };
 
   resize();
   flakes = Array.from({ length: N }, () => mk(true));
@@ -207,6 +211,7 @@ document.addEventListener('sell', (e) => openSell(e.detail));   // окно пр
 document.addEventListener('lookup', () => openLookup());       // окно поиска владельца номера
 document.addEventListener('nav', (e) => showTab(e.detail));   // переходы из модулей (например, «Крутить» на пустом складе)
 $('#shop-btn').onclick = soon;
+$('#messages-btn').onclick = soon;
 $('#hdr-ava').onclick = () => showTab('more');
 $('#fatal-retry').onclick = boot;
 boot();

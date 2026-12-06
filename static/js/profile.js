@@ -16,13 +16,21 @@ const AVATARS = {
   trophy: '<path d="M14 8h20v12a10 10 0 01-20 0z"/><path d="M14 12H8v3a6 6 0 006 6M34 12h6v3a6 6 0 01-6 6M24 30v8M16 40h16"/>',
 };
 export const avatarSvg = (id) => `<svg viewBox="0 0 48 48">${AVATARS[id] || AVATARS.car}</svg>`;
+const iconSvg = (id) => `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${id}"></use></svg>`;
 
-const SECTIONS = [
-  ['bonuses', 'Бонусы', '🎁'], ['duels', 'Дуэли', '⚔️'], ['workshop', 'Мастерская', '🛠️'], ['upgrader', 'Апгрейдер', '⬆️'],
-  ['odds', 'Типы и шансы', '🎯'], ['top', 'Топ', '🏆'], ['garage', 'Мой гараж', '🚗'], ['search', 'Поиск', '🔍'], ['shop', 'Магазин', '🛒'],
-  ['carshop', 'Магазин авто', '🏎️'], ['trades', 'Обмены', '🔄'], ['chat', 'Чат', '💬'], ['vip', 'VIP', '👑'], ['friends', 'Друзья', '🤝'],
+const GAME_SECTIONS = [
+  ['bonuses', 'Бонусы', 'bonus'], ['duels', 'Дуэли', 'duel'], ['workshop', 'Мастерская', 'workshop'],
+  ['upgrader', 'Апгрейдер', 'upgrader'], ['odds', 'Типы и шансы', 'odds'], ['top', 'Топ', 'top'],
+  ['friends', 'Друзья', 'friends'],
 ];
-const ADMIN_SECTION = ['admin', 'Админ', '🧪'];   // в DOM только у админа (state.isAdmin)
+const COLLECTION_SECTIONS = [
+  ['garage', 'Мой гараж', 'garage'], ['carshop', 'Магазин авто', 'car'],
+  ['trades', 'Обмены', 'trades'], ['search', 'Поиск', 'search'],
+];
+const SOON_SECTIONS = [
+  ['shop', 'Магазин', 'shop'], ['chat', 'Чат', 'chat'], ['vip', 'VIP', 'crown'],
+];
+const ADMIN_SECTION = ['admin', 'Админ', 'admin'];   // в DOM только у админа (state.isAdmin)
 // Работающие разделы (остальные пока серые заглушки «Скоро»)
 const LIVE = { bonuses: 'Задания и награды', duels: 'Заезд на 402 метра', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд', trades: 'Предложения игроков', admin: 'Только для тестов' };
 
@@ -64,25 +72,30 @@ function renderHeader() {
   const p = state.profile; if (!p) return;
   $('#laurels').textContent = p.laurels;
   $('#hdr-ava').innerHTML = avatarSvg(p.avatar);
+  $('#snow-btn').setAttribute('aria-pressed', $('#snow-btn').classList.contains('on'));
 }
 
 function renderMore() {
   const p = state.profile; if (!p) return;
   const need = p.xp_for_next || 100, into = p.xp_into_level ?? 0;
-  const sections = state.isAdmin ? [...SECTIONS, ADMIN_SECTION] : SECTIONS;
+  const gameSections = state.isAdmin ? [...GAME_SECTIONS, ADMIN_SECTION] : GAME_SECTIONS;
+  const groups = [['Игра', gameSections], ['Коллекция', COLLECTION_SECTIONS], ['Скоро', SOON_SECTIONS]];
+  const renderTile = ([id, n, icon]) => `<button class="tile ${LIVE[id] ? '' : 'soon'} ${state.badge[id] ? 'has-dot' : ''} ${id === 'trades' && state.tradeCount ? 'has-count' : ''}" data-sec="${id}" ${id === 'trades' && state.tradeCount ? `data-count="${state.tradeCount > 99 ? '99+' : state.tradeCount}"` : ''}><span class="e">${iconSvg(icon)}</span><b>${n}</b><small>${LIVE[id] || 'Скоро'}</small><span class="tile-next">${iconSvg('next')}</span></button>`;
   $('#more-home').innerHTML = `<h1 class="h1">Все разделы</h1>
+    <p class="more-intro">Всё для игры и вашей коллекции — в одном месте.</p>
     <div class="card profile">
       <div class="big">${avatarSvg(p.avatar)}</div>
       <div class="pinfo"><div class="pname">${esc(p.nickname)}</div>
+        <div class="profile-caption">Профиль и настройки</div>
         <div class="plvl">Уровень ${p.level} · ${into} / ${need} XP</div>
         <div class="xp"><i style="width:${Math.min(100, (into / need) * 100)}%"></i></div></div>
-      <button class="edit" id="btn-edit" title="Редактировать"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></button>
+      <button class="edit" id="btn-edit" title="Профиль и настройки" aria-label="Профиль и настройки">${iconSvg('edit')}</button>
     </div>
     <div class="dl-prof">
       <div class="st"><b>${esc(p.duel_wins ?? 0)}</b><small>Победы в дуэлях</small></div>
       <div class="st"><b>${esc(p.duel_losses ?? 0)}</b><small>Поражения</small></div>
     </div>
-    <div class="grid">${sections.map(([id, n, e]) => `<button class="tile ${LIVE[id] ? '' : 'soon'} ${state.badge[id] ? 'has-dot' : ''} ${id === 'trades' && state.tradeCount ? 'has-count' : ''}" data-sec="${id}" ${id === 'trades' && state.tradeCount ? `data-count="${state.tradeCount > 99 ? '99+' : state.tradeCount}"` : ''}><span class="e">${e}</span><b>${n}</b><small>${LIVE[id] || 'Скоро'}</small></button>`).join('')}</div>`;
+    ${groups.map(([title, items]) => `<section class="more-group"><h2 class="more-title">${title}</h2><div class="grid">${items.map(renderTile).join('')}</div></section>`).join('')}`;
   if (state.tradeCount) setTradeCount(state.tradeCount);
 }
 

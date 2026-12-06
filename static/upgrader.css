@@ -4,7 +4,7 @@
 
 /* Мини-карточки ставки: нажатие убирает номер */
 .up-mini{position:relative;width:100%}
-.up-x{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;z-index:1;
+.up-x{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:var(--radius-circle);display:grid;place-items:center;z-index:1;
   background:var(--bg);border:1px solid var(--border);color:var(--text-dim);font-size:15px;line-height:1}
 
 /* Кольцо шанса */
@@ -54,7 +54,7 @@
 .up-wheel{position:relative;width:150px;height:150px;margin:0 auto;--rc:var(--gold);--rc-rgb:232,192,122}
 .up-wheel.ok .up-arc{filter:drop-shadow(0 0 12px rgba(var(--rc-rgb),.9))}
 .up-wheel.fail .up-arc{opacity:.55}
-.up-orbit{position:absolute;inset:-8px;border-radius:50%;border:2px dashed var(--gold-dark);opacity:0}
+.up-orbit{position:absolute;inset:-8px;border-radius:var(--radius-circle);border:2px dashed var(--gold-dark);opacity:0}
 .up-wheel.spin .up-orbit{opacity:.9;animation:upspin 1s linear infinite}
 @keyframes upspin{to{transform:rotate(360deg)}}
 .up-wheel.spin .up-arc{opacity:.5}
