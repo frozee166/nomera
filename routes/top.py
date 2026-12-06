@@ -124,6 +124,13 @@ def _out(card: dict, uid: int) -> dict:
     return out
 
 
+def _public_car_with_plate(catalog_car: dict | None, plate: dict | None) -> tuple[dict | None, dict | None]:
+    """Возвращает машину в формате каталога/гаража и установленный номер отдельно."""
+    if catalog_car is None:
+        return None, None
+    return cars_data.public_car(catalog_car, owned=True), iss.public_plate(plate) if plate else None
+
+
 async def _attach_cars(cards: list[dict]) -> None:
     """Обогащает карточки машиной пакетно: один запрос в garage и максимум один в plates."""
     if not cards:
@@ -159,15 +166,10 @@ async def _attach_cars(cards: list[dict]) -> None:
         catalog_car = catalog.get(garage_car["car_id"]) if garage_car else None
         if not garage_car or not catalog_car:
             card["car"] = None
+            card["car_plate"] = None
             continue
         plate = plates_by_id.get(garage_car.get("plate_id"))
-        card["car"] = {
-            "car_id": catalog_car["car_id"],
-            "title": catalog_car["title"],
-            "subtitle": catalog_car.get("subtitle"),
-            "image": catalog_car["image"],
-            "plate": iss.public_plate(plate) if plate else None,
-        }
+        card["car"], card["car_plate"] = _public_car_with_plate(catalog_car, plate)
 
 
 async def _place(field: str, doc: dict) -> int:
@@ -248,6 +250,7 @@ async def top_me(kind: str = "score", tg: dict = Depends(get_current_user)):
         return {
             "kind": kind, "coming_soon": False,
             "car": card["car"],
+            "car_plate": card["car_plate"],
             "place": place, "value": doc.get("duel_wins") or 0,
             "in_top": place is not None and place <= gc.TOP_LIMIT_MAX, "top_limit": gc.TOP_LIMIT_MAX,
             "duel_wins": doc.get("duel_wins") or 0, "duel_losses": doc.get("duel_losses") or 0,
@@ -265,6 +268,7 @@ async def top_me(kind: str = "score", tg: dict = Depends(get_current_user)):
     return {
         "kind": kind, "coming_soon": False,
         "car": card["car"],
+        "car_plate": card["car_plate"],
         "place": place, "value": doc.get(field) or 0,
         "in_top": place <= gc.TOP_LIMIT_MAX, "top_limit": gc.TOP_LIMIT_MAX,
         "score": doc.get("score") or 0, "plates_count": doc.get("plates_count") or 0,

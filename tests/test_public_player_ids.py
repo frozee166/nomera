@@ -1,7 +1,9 @@
 """Публичные player IDs в ответах top и market."""
 import ast
 from datetime import datetime
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +30,50 @@ def test_top_public_card_returns_numeric_player_id_without_private_tid():
     assert card["is_me"] is False
     assert "_tid" not in card
     assert card["nickname"] == "Driver"
+
+
+def test_top_car_keeps_catalog_geometry_and_installed_plate_separate():
+    ns = _load_functions("routes/top.py", {"_public_car_with_plate"}, {
+        "cars_data": SimpleNamespace(public_car=lambda car, owned=None: {**car, "owned": owned}),
+        "iss": SimpleNamespace(public_plate=lambda plate: {
+            key: plate[key] for key in ("display", "country", "rarity")
+        }),
+    })
+    geometry = {"cx": 0.5, "cy": 0.7, "slot_w": 0.25, "slot_h": 0.08, "plate_w": 0.22, "mode": "standard"}
+    installed = {"display": "A777AA77", "country": "RU", "rarity": "epic", "owner_id": 7}
+    catalog_car = {"car_id": 4, "title": "Demo", "plate": geometry}
+
+    car, car_plate = ns["_public_car_with_plate"](catalog_car, installed)
+
+    assert car["plate"] == geometry
+    assert car["owned"] is True
+    assert car_plate == {"display": "A777AA77", "country": "RU", "rarity": "epic"}
+    assert car["plate"] != car_plate
+
+
+def test_top_car_without_model_has_no_installed_plate():
+    ns = _load_functions("routes/top.py", {"_public_car_with_plate"}, {})
+
+    assert ns["_public_car_with_plate"](None, {"display": "A777AA77"}) == (None, None)
+
+
+def test_preview_top_player_uses_garage_car_and_sibling_public_plate():
+    ns = _load_functions("tools/preview/server.py",
+                         {"plates", "public_plate", "public_featured", "car_public", "players"}, {
+        "CATALOG": json.loads((ROOT / "data" / "cars_catalog.json").read_text(encoding="utf-8"))["cars"],
+        "PLAYER_ID": 1_000_000_001,
+        "NAMES": ["Demo_Racer", "GoldDriver", "PlateHunter", "NightRoad", "AutoFan", "RoadStar"],
+        "RARITIES": ["common", "rare", "epic", "legendary", "mythic"],
+        "COUNTRIES": ["RU", "KZ", "BY", "UA", "US", "DE"],
+    })
+
+    player = ns["players"](2)[1]
+    installed = ns["plates"](80)[1]
+
+    assert player["car"]["plate"] == ns["CATALOG"][1]["plate"]
+    assert player["car_plate"] == ns["public_plate"](installed)
+    assert set(player["car_plate"]) == {"id", "display", "country", "rarity", "region"}
+    assert player["featured"] == ns["public_featured"](installed)
 
 
 def test_market_public_listing_returns_numeric_seller_id():

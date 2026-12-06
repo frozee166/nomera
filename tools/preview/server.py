@@ -45,6 +45,20 @@ def plates(n: int = 60) -> list[dict]:
     return rows
 
 
+def public_plate(plate: dict | None) -> dict | None:
+    if not plate:
+        return None
+    return {"id": plate["id"], "display": plate["display"], "country": plate["country"],
+            "rarity": plate["rarity"], "region": plate.get("region")}
+
+
+def public_featured(plate: dict | None) -> dict | None:
+    if not plate:
+        return None
+    return {"display": plate.get("display"), "country": plate.get("country"),
+            "rarity": plate.get("rarity"), "region": plate.get("region")}
+
+
 def profile(empty: bool = False) -> dict:
     return {"telegram_id": PLAYER_ID, "nickname": "Demo_Racer", "avatar": "car", "level": 8,
             "xp": 735, "xp_into_level": 35, "xp_for_next": 500, "laurels": 0 if empty else 4280,
@@ -55,9 +69,11 @@ def profile(empty: bool = False) -> dict:
 
 
 def car_public(car: dict, owned: bool = False) -> dict:
-    return {"car_id": car["car_id"], "title": car["title"], "subtitle": car.get("subtitle"),
-            "image": car["image"], "tier": car["tier"], "specs": car["specs"], "gearbox": car.get("gearbox"),
-            "plate": car.get("plate"), "price": 1200 + car["tier"] * 900, "owned": owned}
+    return {"car_id": car["car_id"], "slug": car.get("slug"), "title": car["title"],
+            "subtitle": car.get("subtitle"), "full_name": car.get("full_name") or car["title"],
+            "image_url": "/static/cars/" + car["image"], "tier": car["tier"],
+            "price": 1200 + car["tier"] * 900,
+            "specs": car["specs"], "gearbox": car["gearbox"], "plate": car["plate"], "owned": owned}
 
 
 def page(items: list, query: dict, default_size: int = 20) -> dict:
@@ -103,10 +119,9 @@ def players(n: int) -> list[dict]:
                        "is_vip": False, "is_me": i == 0, "value": 40000 - i * 113,
                        "score": 40000 - i * 113, "plates_count": max(1, 60 - i % 45),
                        "total_spins": 2000 - i * 7, "duel_wins": max(0, 40 - i), "duel_losses": i % 17,
-                       "duel_winrate": round(max(0, 0.8 - i * .003) * 100, 1), "featured": plate,
-                       "car": ({"car_id": model["car_id"], "title": model["title"],
-                                "subtitle": model.get("subtitle"), "image": model["image"], "plate": plate}
-                               if model else None)})
+                       "duel_winrate": round(max(0, 0.8 - i * .003) * 100, 1), "featured": public_featured(plate),
+                       "car": car_public(model, owned=True) if model else None,
+                       "car_plate": public_plate(plate) if model else None})
     return result
 
 
@@ -369,15 +384,18 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if path == "plates/lookup": return self._json({"exists": True, "owner_id": PLAYER_ID + 2, "owner_nickname": "GoldDriver", "owner_level": 15, **plates(1)[0]})
 
         if path == "top": return self._json({"kind": q.get("kind", "score"), "coming_soon": False, "items": players(180 if scenario == "long" else 0 if empty else 30)})
-        if path == "top/me": return self._json({"kind": q.get("kind", "score"), "place": 1 if not empty else None, "value": 40000 if not empty else 0,
-                                                 "in_top": not empty, "top_limit": 200, "score": own["score"], "plates_count": own["plates_count"],
-                                                 "total_players": 500, "car": None if empty else players(1)[0]["car"]})
+        if path == "top/me":
+            mine = players(1)[0] if not empty else {"car": None, "car_plate": None}
+            return self._json({"kind": q.get("kind", "score"), "place": 1 if not empty else None, "value": 40000 if not empty else 0,
+                               "in_top": not empty, "top_limit": 200, "score": own["score"], "plates_count": own["plates_count"],
+                               "total_players": 500, "car": mine["car"], "car_plate": mine["car_plate"]})
         if path == "top/search": return self._json({"items": [] if empty else players(6)})
         if path == "top/featured":
             if method == "POST":
                 display = (body.get("display") or "").strip()
-                return self._json({"featured": None if not display or empty else {**plates(1)[0], "display": display}})
-            return self._json({"featured": None if empty else plates(1)[0]})
+                featured = {**plates(1)[0], "display": display} if display and not empty else None
+                return self._json({"featured": public_featured(featured)})
+            return self._json({"featured": None if empty else public_featured(plates(1)[0])})
         if path == "top/plates": return self._json(page([] if empty else plates(180 if scenario == "long" else 50), query, 50))
         if path == "cars":
             items = [car_public(car, car["car_id"] in {1, 5, 8}) for car in CATALOG]
@@ -396,7 +414,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
             car = next((car for car in CATALOG if car["car_id"] == car_id), None)
             return self._json({"car": car_public(car, car_id in {1, 5, 8}), "laurels": own["laurels"]} if car else {"error": "Автомобиль не найден"}, 200 if car else 404)
         if path == "garage":
-            items = [] if empty else [{"car": car_public(car, True), "plate": plates(20)[i] if i % 2 == 0 else None}
+            items = [] if empty else [{"car": car_public(car, True), "plate": public_plate(plates(20)[i]) if i % 2 == 0 else None}
                                       for i, car in enumerate(CATALOG[:5])]
             return self._json({"items": items, "cars_count": len(items), "collection_value": sum(item["car"]["price"] for item in items), "laurels": own["laurels"]})
         if path == "workshop/recipes":
