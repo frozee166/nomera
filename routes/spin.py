@@ -4,19 +4,25 @@ import logging
 import math
 import re
 import time
+import uuid
 from collections import deque
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
+import config
 import referral
 import rarity as rr
 from auth import get_current_user
-from db import get_listings, get_plates, get_users, log_transaction
-from issuing import issue_plate
-from services.score import safe_recalc_score
+from db import get_listings, get_plate_reservations, get_plates, get_users, log_transaction
+from issuing import generate_pending_plate, issue_plate, public_plate, run_tx
+from services.antiskip_rules import (make_pending, parse_plate, pending_for_claim,
+                                     pending_status, replacement_error, request_mode)
+from services.score import recalc_score, safe_recalc_score
 from routes import tasks
 from routes.profile import level_info
 
@@ -33,6 +39,24 @@ ALLOWED_COUNTS = (1, 10)
 class SpinIn(BaseModel):
     country: str
     count: int
+    manual_claim: bool = False
+    confirm_skip: bool = False
+
+
+class AntiskipPreviewIn(BaseModel):
+    country: str
+    text: str
+
+
+class AntiskipAddIn(BaseModel):
+    kind: str
+    rarity: str | None = None
+    country: str | None = None
+    text: str | None = None
+
+
+class AntiskipRemoveIn(BaseModel):
+    id: str
 
 
 # ---------- Защита от частых запросов (в памяти процесса) ----------
@@ -126,6 +150,122 @@ async def _refund(user_id, use_free: int, use_laurels: int, count: int, plate_id
         log.exception("Не удалось выполнить компенсацию для пользователя %s", user_id)
 
 
+def _api_error(code: str, message: str, status: int) -> JSONResponse:
+    return JSONResponse({"error": message, "code": code}, status_code=status)
+
+
+class PendingReservationMissing(RuntimeError):
+    pass
+
+
+async def _spin_manual(body: SpinIn, uid: int):
+    """Новая ветка 11Б: тратит одну попытку и атомарно заменяет pending без выдачи в plates."""
+    users, reservations = get_users(), get_plate_reservations()
+    requested_rarity = rr.pick_rarity()
+
+    for _ in range(5):
+        doc = await _load_user(uid)
+        now = datetime.now(timezone.utc)
+        skip_error = replacement_error(doc.get("pending_spin"), now, body.confirm_skip)
+        if skip_error:
+            if skip_error["code"] == "spin_locked":
+                return JSONResponse(
+                    {"error": "Подождите перед следующей прокруткой.", **skip_error}, status_code=429)
+            return _api_error("skip_confirm_required", "Подтвердите удаление защищённого номера.", 409)
+
+        free, laurels = doc["free_spins"], doc["laurels"]
+        if free + laurels < 1:
+            raise HTTPException(400, "Не хватает прокруток: нет бесплатных попыток и лавров. Ничего не списано.")
+        use_free, use_laurels = (1, 0) if free else (0, 1)
+
+        plate = await generate_pending_plate(body.country, requested_rarity)
+        pending_id = uuid.uuid4().hex
+        spin_at = datetime.now(timezone.utc)
+        pending = make_pending(plate, doc.get("antiskip", []), spin_at, pending_id)
+        previous = doc.get("pending_spin")
+        previous_id = previous.get("id") if previous else None
+        flt = {
+            "_id": doc["_id"],
+            "free_spins": {"$gte": use_free},
+            "laurels": {"$gte": use_laurels},
+        }
+        if previous_id:
+            flt["pending_spin.id"] = previous_id
+        else:
+            flt["pending_spin"] = {"$exists": False}
+
+        async def tx(session):
+            after = await users.find_one_and_update(
+                flt,
+                [
+                    {"$set": {"free_spins_updated_at": {
+                        "$cond": [{"$gte": ["$free_spins", FREE_SPINS_MAX]}, spin_at,
+                                  "$free_spins_updated_at"]}}},
+                    {"$set": {
+                        "free_spins": {"$subtract": ["$free_spins", use_free]},
+                        "laurels": {"$subtract": ["$laurels", use_laurels]},
+                        "xp": {"$add": ["$xp", 1]},
+                        "total_spins": {"$add": [{"$ifNull": ["$total_spins", 0]}, 1]},
+                        "pending_spin": pending,
+                    }},
+                ],
+                return_document=ReturnDocument.AFTER,
+                session=session,
+            )
+            if after is None:
+                return None
+            if previous_id:
+                removed = await reservations.delete_one(
+                    {"_id": previous_id, "owner_id": uid, "kind": "pending"}, session=session)
+                if removed.deleted_count != 1:
+                    raise PendingReservationMissing("Старая резервация pending не найдена")
+            await reservations.insert_one({
+                "_id": pending_id, "country": plate["country"], "key": plate["key"],
+                "owner_id": uid, "kind": "pending",
+            }, session=session)
+            return after
+
+        try:
+            after = await run_tx(tx)
+        except DuplicateKeyError:
+            # Ключ успели занять параллельная выдача или другой pending; попытка ещё не списана.
+            continue
+        except PendingReservationMissing:
+            log.exception("Нет резервации заменяемого pending для пользователя %s", uid)
+            return _api_error("pending_conflict", "Не удалось безопасно заменить сохранённый номер.", 409)
+        if after is None:
+            continue
+        break
+    else:
+        return _api_error("spin_conflict", "Данные прокрутки изменились. Попробуйте ещё раз.", 409)
+
+    lvl = _xp_fields(after["xp"])
+    try:
+        await users.update_one({"_id": after["_id"]}, {"$max": {"level": lvl["level"]}})
+    except Exception:
+        log.exception("Не удалось обновить уровень")
+    if use_laurels:
+        await log_transaction(uid, "spin", -use_laurels, 0, {"count": 1})
+    try:
+        await tasks.on_spin(uid, body.country, [plate], include_restock=False)
+    except Exception:
+        log.exception("Не удалось обновить прогресс ежедневных заданий")
+    try:
+        await referral.maybe_pay_activity_bonus(after)
+    except Exception:
+        log.exception("Не удалось проверить реферальный бонус")
+
+    return {
+        "pending": pending_status(after.get("pending_spin"), datetime.now(timezone.utc), public_plate),
+        "spent": {"free": use_free, "laurels": use_laurels},
+        "free_spins": after["free_spins"],
+        "next_free_in": _next_free_in(after, datetime.now(timezone.utc)),
+        "laurels": after["laurels"],
+        "xp": after["xp"],
+        **lvl,
+    }
+
+
 # ---------- Маршруты ----------
 @router.get("/spin/status")
 async def spin_status(tg: dict = Depends(get_current_user)):
@@ -137,14 +277,21 @@ async def spin_status(tg: dict = Depends(get_current_user)):
         "next_free_in": _next_free_in(doc, now),
         "regen_seconds": FREE_SPIN_REGEN_SECONDS,
         "laurels": doc["laurels"],
+        "pending": pending_status(doc.get("pending_spin"), now, public_plate),
     }
 
 
 @router.post("/spin")
 async def spin(body: SpinIn, tg: dict = Depends(get_current_user)):
     _rate_limit(tg["id"])
+    manual = request_mode(body.manual_claim) == "manual"
+    if manual and body.count != 1:
+        return _api_error("manual_count_must_be_one", "Ручной режим поддерживает только одну прокрутку.", 400)
     if body.country not in rr.COUNTRIES:
         raise HTTPException(400, "Выберите страну из списка: RU, UA, BY, KZ, GE.")
+    if manual:
+        return await _spin_manual(body, tg["id"])
+    # LEGACY до шага 11В: клиенты без manual_claim сохраняют прежний count и автосохранение.
     if body.count not in ALLOWED_COUNTS:
         raise HTTPException(400, "Можно крутить 1 или 10 раз за раз.")
     count = body.count
@@ -240,6 +387,162 @@ async def spin(body: SpinIn, tg: dict = Depends(get_current_user)):
         "xp": after["xp"],
         **lvl,
     }
+
+
+@router.post("/spin/claim")
+async def claim_pending_spin(tg: dict = Depends(get_current_user)):
+    """Один раз переносит pending в plates; pending, резервация и рейтинг меняются транзакционно."""
+    uid = tg["id"]
+    _rate_limit(uid)
+    users, plates, reservations = get_users(), get_plates(), get_plate_reservations()
+    current = await users.find_one({"telegram_id": uid}, {"_id": 1, "pending_spin": 1})
+    pending = (current or {}).get("pending_spin")
+    if not pending or not pending.get("id"):
+        return _api_error("no_pending", "Нет выпавшего номера для сохранения.", 409)
+    expected_id = pending["id"]
+    claim_day = await tasks.prepare_plate_claim_day(uid, datetime.now(timezone.utc))
+
+    async def tx(session):
+        before = await users.find_one_and_update(
+            {"_id": current["_id"], "pending_spin.id": expected_id},
+            {"$unset": {"pending_spin": ""}},
+            return_document=ReturnDocument.BEFORE,
+            session=session,
+        )
+        if before is None:
+            return None
+        claimed = pending_for_claim(before.get("pending_spin"), expected_id)
+        if claimed is None:
+            return None
+        plate = dict(claimed["plate"])
+        plate.update({
+            "owner_id": uid,
+            "created_at": claimed["spun_at"],
+            "source": "spin",
+            "listed": False,
+        })
+        await plates.insert_one(plate, session=session)
+        removed = await reservations.delete_one(
+            {"_id": expected_id, "owner_id": uid, "kind": "pending"}, session=session)
+        if removed.deleted_count != 1:
+            raise PendingReservationMissing("Резервация pending не найдена при claim")
+        score = await recalc_score(uid, session=session)
+        await tasks.on_plate_claim(uid, claim_day, session=session)
+        return {"plate": public_plate(plate), "score": score}
+
+    try:
+        result = await run_tx(tx)
+    except (DuplicateKeyError, PendingReservationMissing):
+        log.exception("Не удалось подтвердить pending для пользователя %s", uid)
+        return _api_error("pending_conflict", "Номер изменился. Обновите статус и попробуйте ещё раз.", 409)
+    if result is None:
+        return _api_error("no_pending", "Нет выпавшего номера для сохранения.", 409)
+    score = result["score"] or {"score": 0, "plates_count": 0}
+    return {"ok": True, "plate": result["plate"],
+            "score": score["score"], "plates_count": score["plates_count"]}
+
+
+@router.get("/antiskip")
+async def get_antiskip(tg: dict = Depends(get_current_user)):
+    uid = tg["id"]
+    _rate_limit(uid)
+    doc = await get_users().find_one({"telegram_id": uid}, {"antiskip": 1})
+    if doc is None:
+        raise HTTPException(404, "Профиль не найден. Сначала пройдите регистрацию.")
+    return {
+        "items": doc.get("antiskip") or [],
+        "max": config.ANTISKIP_MAX_ENTRIES,
+        "lock_seconds": config.ANTISKIP_LOCK_SECONDS,
+        "selectable_rarities": list(config.ANTISKIP_SELECTABLE_RARITIES),
+        "auto_protected_rarities": list(config.AUTO_PROTECTED_RARITIES),
+    }
+
+
+@router.post("/antiskip/preview")
+async def preview_antiskip(body: AntiskipPreviewIn, tg: dict = Depends(get_current_user)):
+    _rate_limit(tg["id"])
+    try:
+        parsed = parse_plate(body.country, body.text)
+    except ValueError as exc:
+        return {"valid": False, "display": None, "key": None, "rarity": None,
+                "error": str(exc)}
+    return {"valid": True, "display": parsed["display"], "key": parsed["key"],
+            "rarity": parsed["rarity"]}
+
+
+def _antiskip_same(item: dict, kind: str, rarity: str | None,
+                   country: str | None, key: str | None) -> bool:
+    if item.get("kind") != kind:
+        return False
+    if kind == "rarity":
+        return item.get("rarity") == rarity
+    return item.get("country") == country and item.get("key") == key
+
+
+@router.post("/antiskip")
+async def add_antiskip(body: AntiskipAddIn, tg: dict = Depends(get_current_user)):
+    uid = tg["id"]
+    _rate_limit(uid)
+    rarity = country = key = display = None
+    if body.kind == "rarity":
+        if body.rarity not in config.ANTISKIP_SELECTABLE_RARITIES:
+            return _api_error("invalid_rarity", "Можно выбрать только rare или epic.", 400)
+        rarity = body.rarity
+        entry = {"id": uuid.uuid4().hex, "kind": "rarity", "rarity": rarity}
+        duplicate_match = {"kind": "rarity", "rarity": rarity}
+    elif body.kind == "plate":
+        try:
+            parsed = parse_plate(body.country or "", body.text or "")
+        except ValueError as exc:
+            return _api_error("invalid_plate", str(exc), 400)
+        country, key, display, rarity = (parsed[name] for name in ("country", "key", "display", "rarity"))
+        entry = {"id": uuid.uuid4().hex, "kind": "plate", "country": country,
+                 "key": key, "display": display, "rarity": rarity}
+        duplicate_match = {"kind": "plate", "country": country, "key": key}
+    else:
+        return _api_error("invalid_kind", "kind должен быть rarity или plate.", 400)
+
+    users = get_users()
+    updated = await users.find_one_and_update(
+        {
+            "telegram_id": uid,
+            "antiskip": {"$not": {"$elemMatch": duplicate_match}},
+            "$expr": {"$lt": [{"$size": {"$ifNull": ["$antiskip", []]}},
+                              config.ANTISKIP_MAX_ENTRIES]},
+        },
+        {"$push": {"antiskip": entry}},
+        projection={"antiskip": 1},
+        return_document=ReturnDocument.AFTER,
+    )
+    if updated is not None:
+        return {"items": updated.get("antiskip") or [], "max": config.ANTISKIP_MAX_ENTRIES}
+
+    current = await users.find_one({"telegram_id": uid}, {"antiskip": 1})
+    if current is None:
+        return _api_error("profile_not_found", "Профиль не найден.", 404)
+    items = current.get("antiskip") or []
+    if any(_antiskip_same(item, body.kind, rarity, country, key) for item in items):
+        return _api_error("duplicate_antiskip", "Такая защита уже добавлена.", 409)
+    if len(items) >= config.ANTISKIP_MAX_ENTRIES:
+        return _api_error("antiskip_full", "Достигнут лимит антискипа.", 409)
+    return _api_error("antiskip_conflict", "Список изменился. Обновите его и попробуйте ещё раз.", 409)
+
+
+@router.post("/antiskip/remove")
+async def remove_antiskip(body: AntiskipRemoveIn, tg: dict = Depends(get_current_user)):
+    uid = tg["id"]
+    _rate_limit(uid)
+    if not body.id.strip():
+        return _api_error("invalid_id", "Укажите id записи.", 400)
+    users = get_users()
+    removed = await users.update_one(
+        {"telegram_id": uid, "antiskip.id": body.id},
+        {"$pull": {"antiskip": {"id": body.id}}},
+    )
+    if not removed.matched_count:
+        return _api_error("antiskip_not_found", "Запись антискипа не найдена.", 404)
+    doc = await users.find_one({"telegram_id": uid}, {"antiskip": 1})
+    return {"items": (doc or {}).get("antiskip") or [], "max": config.ANTISKIP_MAX_ENTRIES}
 
 
 @router.get("/inventory")

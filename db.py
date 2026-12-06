@@ -1,4 +1,4 @@
-"""Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates,
+"""Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates, plate_reservations,
 transactions, daily_tasks, pending_refs, listings, sales, favorites, upgrade_log, garage, duels,
 trades, blocks, dm_threads, dm_messages, reports и admin_log.
 get_client() нужен рынку: сделки выполняются в транзакциях (client.start_session)."""
@@ -38,6 +38,9 @@ async def connect() -> None:
 
     # Номера: один номер страны существует в единственном экземпляре (у одного владельца)
     await _db.plates.create_index([("country", 1), ("key", 1)], unique=True)
+    # Pending и выдача временно резервируют ключ, чтобы он не попал одновременно в склад.
+    await _db.plate_reservations.create_index([("country", 1), ("key", 1)], unique=True)
+    await _db.plate_reservations.create_index("expires_at", expireAfterSeconds=0)
     # Выборки склада с фильтром по редкости
     await _db.plates.create_index([("owner_id", 1), ("rarity", 1), ("created_at", -1)])
     # Основная сортировка склада: самые редкие первыми, затем новые
@@ -145,6 +148,13 @@ def get_plates() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.plates
+
+
+def get_plate_reservations() -> AsyncIOMotorCollection:
+    """Временные уникальные резервации номера; pending резервации живут до claim/замены."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.plate_reservations
 
 
 def get_transactions() -> AsyncIOMotorCollection:

@@ -21,6 +21,12 @@ STOP_WORDS: tuple[str, ...] = tuple(
     word.strip().casefold() for word in os.getenv("STOP_WORDS", "").split(",") if word.strip()
 )
 
+# Антискип: игрок может закрепить не более трёх редкостей/номеров.
+ANTISKIP_MAX_ENTRIES = 3
+ANTISKIP_LOCK_SECONDS = 5
+ANTISKIP_SELECTABLE_RARITIES = ("rare", "epic")
+AUTO_PROTECTED_RARITIES = ("legendary", "mythic")
+
 # Путь, на который Telegram присылает обновления
 WEBHOOK_PATH: str = "/webhook"
 # Секрет для заголовка X-Telegram-Bot-Api-Secret-Token. Выводим из токена бота,

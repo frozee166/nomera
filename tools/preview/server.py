@@ -5,8 +5,10 @@ import argparse
 import json
 import math
 import mimetypes
+import re
 import traceback
-from datetime import datetime, timezone
+import uuid
+from datetime import datetime, timedelta, timezone
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -138,6 +140,12 @@ def scenario_state(scenario: str) -> dict:
             SCENARIO_STATES[scenario] = {
                 "laurels": 0 if empty else 4280,
                 "xp": 735,
+                "free_spins": 0 if empty else 6,
+                "total_spins": 245,
+                "score": 38650 if not empty else 0,
+                "plates_count": 0 if empty else 60,
+                "pending": None,
+                "antiskip": [],
                 "garage": garage,
                 "owned_plates": [],
                 "market_purchases": [],
@@ -234,6 +242,118 @@ def trade_rows(n: int, direction: str) -> list[dict]:
     return rows
 
 
+def _preview_plate(country: str, index: int, rarity: str | None = None) -> dict:
+    rarity = rarity if rarity in RARITIES else RARITIES[index % len(RARITIES)]
+    # spin_force must show a plate whose displayed combination has that rarity too.
+    digits3 = {"common": "135", "rare": "112", "epic": "121",
+               "legendary": "777", "mythic": "777"}[rarity]
+    digits4 = {"common": "1357", "rare": "1123", "epic": "1221",
+               "legendary": "7777", "mythic": "7777"}[rarity]
+    if country == "RU":
+        letters = "ААА" if rarity == "mythic" else "АВС"
+        display, region = f"{letters[0]}{digits3}{letters[1:]} 77", "77"
+    elif country == "UA":
+        letters = "AA" if rarity == "mythic" else "BC"
+        display, region = f"AA {digits4} {letters}", "AA"
+    elif country == "BY":
+        letters = "AA" if rarity == "mythic" else "AB"
+        display, region = f"{digits4} {letters}-3", "3"
+    elif country == "KZ":
+        letters = "AAA" if rarity == "mythic" else "ABC"
+        display, region = f"{digits3} {letters} 02", "02"
+    else:
+        letters = "AA" if rarity == "mythic" else "AB"
+        display, region = f"{letters}-{digits3}-{letters}", None
+    parsed = _preview_parse_plate(country, display)
+    key, rarity = parsed["key"], parsed["rarity"]
+    return {"id": f"{country}:{key}", "display": display, "country": country, "key": key,
+            "rarity": rarity, "rarity_rank": RARITIES.index(rarity), "region": region,
+            "created_at": datetime.now(timezone.utc).isoformat(), "listed": False}
+
+
+def _preview_parse_plate(country: str, text: str) -> dict:
+    if not isinstance(country, str) or not isinstance(text, str):
+        raise ValueError("Укажите страну и номер текстом.")
+    country = country.strip().upper()
+    patterns = {
+        "RU": r"([АВЕКМНОРСТУХABEKMHOPCTYX])(\d{3})([АВЕКМНОРСТУХABEKMHOPCTYX]{2})\s+(\d{2,3})",
+        "UA": r"([A-Z]{2})\s+(\d{4})\s+([A-Z]{2})",
+        "BY": r"(\d{4})\s+([A-Z]{2})-([1-7])",
+        "KZ": r"(\d{3})\s+([A-Z]{3})\s+(\d{2})",
+        "GE": r"([A-Z]{2})-(\d{3})-([A-Z]{2})",
+    }
+    pattern = patterns.get(country)
+    match = re.fullmatch(pattern, text.strip(), re.IGNORECASE) if pattern else None
+    if match is None:
+        raise ValueError("Номер не соответствует формату страны.")
+    parts = [part.upper() for part in match.groups()]
+    if country == "RU":
+        first, digits, tail, region = parts
+        latin_to_cyr = dict(zip("ABEKMHOPCTYX", "АВЕКМНОРСТУХ"))
+        letters = "".join(latin_to_cyr.get(ch, ch) for ch in first + tail)
+        if int(region) == 0:
+            raise ValueError("Неизвестный регион.")
+        display = f"{letters[0]}{digits}{letters[1:]} {region}"
+        digit_text, letter_text = digits, letters
+    elif country == "UA":
+        region, digit_text, letter_text = parts
+        if region not in {"AA", "KA", "AI", "KI", "AB", "KB", "AC", "KC", "AE", "KE", "AH", "KH",
+                          "AM", "KM", "AO", "KO", "AP", "KP", "AT", "KT", "AX", "KX"}:
+            raise ValueError("Неизвестный регион.")
+        display = f"{region} {digit_text} {letter_text}"
+    elif country == "BY":
+        digit_text, letter_text, region = parts
+        display = f"{digit_text} {letter_text}-{region}"
+    elif country == "KZ":
+        digit_text, letter_text, region = parts
+        if not 1 <= int(region) <= 20:
+            raise ValueError("Неизвестный регион.")
+        display = f"{digit_text} {letter_text} {region}"
+    else:
+        left, digit_text, right = parts
+        letter_text = left + right
+        display = f"{left}-{digit_text}-{right}"
+    if set(digit_text) == {"0"}:
+        raise ValueError("Цифры номера не могут состоять только из нулей.")
+    key = re.sub(r"[^A-Z0-9]", "", display.translate(str.maketrans("АВЕКМНОРСТУХ", "ABEKMHOPCTYX")))
+    rarity = "common"
+    if (digit_text in {"777", "001", "007", "100", "700", "0001", "0007", "0777", "7777"}
+            or digit_text[-1:] == "0" and digit_text[0] != "0"):
+        rarity = "legendary"
+    elif (any(digit_text[index] == digit_text[index + 1] == digit_text[index + 2]
+              for index in range(len(digit_text) - 2))
+          or digit_text == digit_text[::-1]
+          or {int(digit_text[index + 1]) - int(digit_text[index])
+              for index in range(len(digit_text) - 1)} in ({1}, {-1})):
+        rarity = "epic"
+    elif any(digit_text[index] == digit_text[index + 1] for index in range(len(digit_text) - 1)):
+        rarity = "rare"
+    if letter_text and len(set(letter_text)) == 1:
+        rarity = "mythic" if rarity in {"legendary", "epic"} else "rare"
+    return {"country": country, "display": display, "key": key, "rarity": rarity,
+            "region": region if country != "GE" else None}
+
+
+def _preview_protection(plate: dict, items: list[dict]) -> str | None:
+    if plate.get("rarity") in {"legendary", "mythic"}:
+        return "auto_rarity"
+    if any(item.get("kind") == "rarity" and item.get("rarity") == plate.get("rarity") for item in items):
+        return "antiskip_rarity"
+    if any(item.get("kind") == "plate" and item.get("country") == plate.get("country")
+           and item.get("key") == plate.get("key") for item in items):
+        return "antiskip_plate"
+    return None
+
+
+def _preview_pending_view(pending: dict | None) -> dict | None:
+    if pending is None:
+        return None
+    left = max(0, math.ceil((pending["lock_until"] - datetime.now(timezone.utc)).total_seconds())) \
+        if pending.get("lock_until") else 0
+    return {"plate": public_plate(pending["plate"]), "protected": pending["protected"],
+            "matched": pending["matched"], "lock_seconds_left": left}
+
+
 class PreviewHandler(BaseHTTPRequestHandler):
     server_version = "NOMERA-Preview/9.0.2-stdlib"
 
@@ -279,6 +399,15 @@ class PreviewHandler(BaseHTTPRequestHandler):
         except Exception:
             value = "full"
         return value if value in SCENARIOS else "full"
+
+    def _cookie_spin_force(self) -> str | None:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+            value = cookie.get("preview_spin_force").value if cookie.get("preview_spin_force") else ""
+        except Exception:
+            value = ""
+        return value if value in RARITIES else None
 
     def _read_json(self) -> dict:
         try:
@@ -354,6 +483,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Set-Cookie", f"preview_scenario={mode}; Path=/; HttpOnly; SameSite=Lax")
+        spin_force = query.get("spin_force", [""])[0]
+        if spin_force in RARITIES:
+            self.send_header("Set-Cookie", f"preview_spin_force={spin_force}; Path=/; HttpOnly; SameSite=Lax")
+        elif "spin_force" in query:
+            self.send_header("Set-Cookie", "preview_spin_force=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         if self.command != "HEAD":
@@ -393,15 +527,16 @@ class PreviewHandler(BaseHTTPRequestHandler):
         preview_state = scenario_state(scenario)
         own = profile(empty)
         with SCENARIO_STATE_LOCK:
-            own["laurels"] = preview_state["laurels"]
-            own["xp"] = preview_state["xp"]
+            for field in ("laurels", "xp", "free_spins", "total_spins", "score", "plates_count"):
+                own[field] = preview_state[field]
 
-        get_paths = {"me", "info/odds", "spin/status", "inventory", "market/listings", "market/my", "market/history",
+        get_paths = {"me", "info/odds", "spin/status", "antiskip", "inventory", "market/listings", "market/my", "market/history",
                      "market/favorites", "plates/lookup", "top", "top/me", "top/search", "top/featured", "top/plates",
                      "cars", "garage", "duels/config", "duels/state", "duels/history", "trades/config", "trades/summary",
                      "trades/incoming", "trades/outgoing", "dm/summary", "dm/threads", "friends", "bonus/daily", "tasks",
                      "snowflake/status", "admin/me"}
-        post_paths = {"spin", "profile", "register", "top/featured", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
+        post_paths = {"spin", "spin/claim", "antiskip", "antiskip/preview", "antiskip/remove",
+                      "profile", "register", "top/featured", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
                       "garage/plate", "garage/plate/remove", "duels/preview", "duels/defense", "duels/start", "trades/create",
                       "trades/notify", "dm/send", "dm/hide", "dm/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch",
                       "workshop/craft", "upgrader/preview", "upgrader/run"}
@@ -444,15 +579,133 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if path == "snowflake/status": return self._json({"available": not empty, "caught": False, "next_in": 0})
         if path == "info/odds": return self._json({"rarities": rarity_data(), "rules_note": "Демонстрационные данные.", "countries": []})
         if path == "spin/status":
-            return self._json({"free_spins": 0 if empty else 6, "free_spins_max": 10, "next_free_in": 820,
-                               "regen_seconds": 3600, "laurels": own["laurels"]})
+            with SCENARIO_STATE_LOCK:
+                pending = _preview_pending_view(preview_state["pending"])
+                free_spins = preview_state["free_spins"]
+                laurels = preview_state["laurels"]
+            return self._json({"free_spins": free_spins, "free_spins_max": 10, "next_free_in": 820,
+                               "regen_seconds": 3600, "laurels": laurels, "pending": pending})
+        if path == "antiskip" and method == "GET":
+            with SCENARIO_STATE_LOCK:
+                items = list(preview_state["antiskip"])
+            return self._json({"items": items, "max": 3, "lock_seconds": 5,
+                               "selectable_rarities": ["rare", "epic"],
+                               "auto_protected_rarities": ["legendary", "mythic"]})
+        if path == "antiskip/preview":
+            try:
+                parsed = _preview_parse_plate(body.get("country"), body.get("text"))
+            except ValueError as exc:
+                return self._json({"valid": False, "display": None, "key": None,
+                                   "rarity": None, "error": str(exc)})
+            return self._json({"valid": True, "display": parsed["display"],
+                               "key": parsed["key"], "rarity": parsed["rarity"]})
+        if path == "antiskip":
+            kind = body.get("kind")
+            if kind == "rarity":
+                rarity = body.get("rarity")
+                if rarity not in {"rare", "epic"}:
+                    return self._json({"error": "Можно выбрать только rare или epic.", "code": "invalid_rarity"}, 400)
+                entry = {"id": uuid.uuid4().hex, "kind": "rarity", "rarity": rarity}
+                duplicate = lambda item: item.get("kind") == "rarity" and item.get("rarity") == rarity
+            elif kind == "plate":
+                try:
+                    parsed = _preview_parse_plate(body.get("country"), body.get("text"))
+                except ValueError as exc:
+                    return self._json({"error": str(exc), "code": "invalid_plate"}, 400)
+                entry = {"id": uuid.uuid4().hex, "kind": "plate", "country": parsed["country"],
+                         "key": parsed["key"], "display": parsed["display"], "rarity": parsed["rarity"]}
+                duplicate = lambda item: item.get("kind") == "plate" and item.get("country") == entry["country"] and item.get("key") == entry["key"]
+            else:
+                return self._json({"error": "kind должен быть rarity или plate.", "code": "invalid_kind"}, 400)
+            with SCENARIO_STATE_LOCK:
+                items = preview_state["antiskip"]
+                if any(duplicate(item) for item in items):
+                    return self._json({"error": "Такая защита уже добавлена.", "code": "duplicate_antiskip"}, 409)
+                if len(items) >= 3:
+                    return self._json({"error": "Достигнут лимит антискипа.", "code": "antiskip_full"}, 409)
+                items.append(entry)
+                result = list(items)
+            return self._json({"items": result, "max": 3})
+        if path == "antiskip/remove":
+            item_id = body.get("id")
+            with SCENARIO_STATE_LOCK:
+                items = preview_state["antiskip"]
+                before = len(items)
+                preview_state["antiskip"] = [item for item in items if item.get("id") != item_id]
+                result = list(preview_state["antiskip"])
+            if len(result) == before:
+                return self._json({"error": "Запись антискипа не найдена.", "code": "antiskip_not_found"}, 404)
+            return self._json({"items": result, "max": 3})
         if path == "spin":
-            n = max(1, min(10, int(body.get("count", 1))))
+            manual_claim = body.get("manual_claim") is True
+            try:
+                raw_count = int(body.get("count", 1))
+            except (TypeError, ValueError):
+                if manual_claim:
+                    return self._json({"error": "Ручной режим поддерживает только одну прокрутку.",
+                                       "code": "manual_count_must_be_one"}, 400)
+                raise
+            n = max(1, min(10, raw_count))
             country = body.get("country", "RU")
+            if manual_claim:
+                if raw_count != 1:
+                    return self._json({"error": "Ручной режим поддерживает только одну прокрутку.",
+                                       "code": "manual_count_must_be_one"}, 400)
+                if country not in {"RU", "UA", "BY", "KZ", "GE"}:
+                    return self._json({"error": "Неизвестная страна.", "code": "invalid_country"}, 400)
+                now = datetime.now(timezone.utc)
+                with SCENARIO_STATE_LOCK:
+                    old_pending = preview_state["pending"]
+                    if old_pending and old_pending.get("lock_until"):
+                        retry_after = max(0, math.ceil((old_pending["lock_until"] - now).total_seconds()))
+                        if retry_after:
+                            return self._json({"error": "Подождите перед следующей прокруткой.",
+                                               "code": "spin_locked", "retry_after": retry_after}, 429)
+                    if old_pending and old_pending.get("protected") and body.get("confirm_skip") is not True:
+                        return self._json({"error": "Подтвердите удаление защищённого номера.",
+                                           "code": "skip_confirm_required"}, 409)
+                    if preview_state["free_spins"] + preview_state["laurels"] < 1:
+                        return self._json({"error": "Нет бесплатных попыток и лавров. Ничего не списано."}, 400)
+                    use_free = 1 if preview_state["free_spins"] else 0
+                    use_laurels = 1 - use_free
+                    rarity = self._cookie_spin_force() or RARITIES[preview_state["total_spins"] % len(RARITIES)]
+                    plate = _preview_plate(country, preview_state["total_spins"], rarity)
+                    matched = _preview_protection(plate, preview_state["antiskip"])
+                    pending_id = uuid.uuid4().hex
+                    preview_state["pending"] = {
+                        "id": pending_id, "plate": plate,
+                        "spun_at": now,
+                        "protected": matched is not None, "matched": matched,
+                        "lock_until": now + timedelta(seconds=5) if matched else None,
+                    }
+                    preview_state["free_spins"] -= use_free
+                    preview_state["laurels"] -= use_laurels
+                    preview_state["xp"] += 1
+                    preview_state["total_spins"] += 1
+                    pending_view = _preview_pending_view(preview_state["pending"])
+                    own.update({"free_spins": preview_state["free_spins"], "laurels": preview_state["laurels"],
+                                "xp": preview_state["xp"], "total_spins": preview_state["total_spins"]})
+                return self._json({"pending": pending_view, "spent": {"free": use_free, "laurels": use_laurels},
+                                   "free_spins": own["free_spins"], "next_free_in": 820,
+                                   "laurels": own["laurels"], "xp": own["xp"], "level": own["level"],
+                                   "xp_into_level": own["xp_into_level"], "xp_for_next": own["xp_for_next"]})
             if country not in {"RU", "UA", "BY", "KZ", "GE"}: country = "RU"
             return self._json({"results": spin_plates(n, country), "free_spins": max(0, 6 - n), "free_spins_max": 10,
                                "next_free_in": 820, "regen_seconds": 3600, "laurels": own["laurels"],
                                "level": own["level"], "xp": own["xp"]})
+        if path == "spin/claim":
+            with SCENARIO_STATE_LOCK:
+                pending = preview_state["pending"]
+                if not pending:
+                    return self._json({"error": "Нет выпавшего номера для сохранения.", "code": "no_pending"}, 409)
+                plate = {**pending["plate"], "created_at": pending["spun_at"].isoformat(), "listed": False}
+                preview_state["owned_plates"].append(plate)
+                preview_state["pending"] = None
+                preview_state["plates_count"] += 1
+                preview_state["score"] += max(0, pending["plate"].get("rarity_rank", 0) * 10)
+                result = {"plate": public_plate(plate), "score": preview_state["score"],
+                          "plates_count": preview_state["plates_count"]}
+            return self._json({"ok": True, **result})
         if path == "inventory":
             with SCENARIO_STATE_LOCK:
                 owned_plates = list(preview_state["owned_plates"])

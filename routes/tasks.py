@@ -46,13 +46,16 @@ TASKS_BY_ID = {t["id"]: t for t in TASKS}
 
 
 # ---------- Чистые функции (покрыты тестами) ----------
-def build_spin_update(country: str, rarities: list[str]) -> dict:
+def build_spin_update(country: str, rarities: list[str], include_restock: bool = True) -> dict:
     """Mongo-обновление прогресса за одну прокрутку. Пустой dict — нечего обновлять.
-    Только $inc/$addToSet, поэтому параллельные прокрутки не затирают друг друга."""
+    Только $inc/$addToSet, поэтому параллельные прокрутки не затирают друг друга.
+    LEGACY до 11В сохраняет restock на броске; ручной claim переносит этот прогресс на владение."""
     n = len(rarities)
     if n == 0:
         return {}
-    inc = {"progress.warmup": n, "progress.restock": n}  # x10 = 10 прокруток и 10 новых номеров
+    inc = {"progress.warmup": n}
+    if include_restock:
+        inc["progress.restock"] = n  # LEGACY: x10 засчитывает 10 новых номеров на броске
     rare = sum(1 for r in rarities if rr.RARITY_RANK.get(r, -1) >= RARE_MIN_RANK)
     if rare:
         inc["progress.rare_find"] = rare
@@ -118,10 +121,11 @@ def _progress_expr(task_id: str) -> dict:
 
 
 # ---------- Хук для spin.py ----------
-async def on_spin(user_id: int, country: str, results: list[dict]) -> None:
+async def on_spin(user_id: int, country: str, results: list[dict],
+                  include_restock: bool = True) -> None:
     """Засчитывает прокрутку в задания. results — выданные номера (у каждого есть "rarity").
-    Вызывать после успешной выдачи; вызывающий код оборачивает вызов в try/except."""
-    update = build_spin_update(country, [p["rarity"] for p in results])
+    Вызывать после успешного броска; вызывающий код оборачивает вызов в try/except."""
+    update = build_spin_update(country, [p["rarity"] for p in results], include_restock)
     if not update:
         return
     now = datetime.now(timezone.utc)
@@ -136,6 +140,32 @@ async def on_spin(user_id: int, country: str, results: list[dict]) -> None:
             # Две прокрутки одновременно создавали документ дня: повторяем уже как обычный update
             continue
     log.warning("Прогресс заданий не записан для пользователя %s", user_id)
+
+
+async def prepare_plate_claim_day(user_id: int, now: datetime) -> str:
+    """Гарантирует документ дня до транзакции claim, чтобы рост restock вошёл в неё атомарно."""
+    day = moscow_day(now)
+    try:
+        await get_daily_tasks().update_one(
+            {"user_id": user_id, "day": day},
+            {"$setOnInsert": {"created_at": now}},
+            upsert=True,
+        )
+    except DuplicateKeyError:
+        # Параллельная прокрутка уже создала дневной документ.
+        pass
+    return day
+
+
+async def on_plate_claim(user_id: int, day: str, session=None) -> None:
+    """Засчитывает владение одним номером внутри транзакции успешного claim."""
+    result = await get_daily_tasks().update_one(
+        {"user_id": user_id, "day": day},
+        {"$inc": {"progress.restock": 1}},
+        session=session,
+    )
+    if result.matched_count != 1:
+        raise RuntimeError("Не найден дневной документ для прогресса получения номера")
 
 
 # ---------- Выдача награды ----------

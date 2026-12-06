@@ -30,6 +30,10 @@ http://127.0.0.1:8800/?scenario=full
 
 Рынок покрывает GET `/api/market/listings`, GET `/api/market/my` и POST `/api/market/buy` в формате `routes/market.py`. Успешная покупка списывает цену объявления, добавляет номер в `/api/inventory`, закрывает объявление и записывает покупку в `/api/market/my`; состояние также живёт только в памяти процесса. При недостатке лавров возвращается ошибка без списания.
 
+Прокрутки поддерживают GET `/api/spin/status`, POST `/api/spin`, POST `/api/spin/claim` и те же четыре маршрута `/api/antiskip`. Без `manual_claim:true` POST `/api/spin` сохраняет старый демонстрационный ответ с `results`. В ручном режиме запрос `{country,count:1,manual_claim:true}` сохраняет `pending` без добавления в `/api/inventory`; `/api/spin/status` показывает этот pending, а `/api/spin/claim` переносит его в инвентарь ровно один раз. Антискип в памяти сценария поддерживает GET `/api/antiskip`, POST `/api/antiskip/preview`, POST `/api/antiskip` и POST `/api/antiskip/remove`.
+
+Для защищённого броска добавьте к адресу главной страницы `?scenario=full&spin_force=legendary` (или другую редкость из `common`, `rare`, `epic`, `legendary`, `mythic`). Стенд записывает значение в cookie; следующий ручной бросок получит эту редкость. Чтобы сбросить принудительную редкость, откройте страницу с `spin_force=`.
+
 Дуэли покрывают POST `/api/duels/preview` и `/api/duels/start` в формате `routes/duels.py`: `mine`/`preview` для расчёта, а в результате `opponent`, `attacker`, `defender`, `result`, `timeline`, `rewards` и обновлённые счётчики. Для визуальной проверки стенд чередует победу и поражение, расходуя дневные атаки и начисляя соответствующие награды в памяти сценария.
 
 Для перехода на экраны используйте нижнюю навигацию «Крутить», «Склад», «Рынок», «Топ» и «Ещё». Экраны внутри «Ещё» открываются плитками из списка разделов.

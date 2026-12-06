@@ -47,9 +47,9 @@ flowchart LR
 | `main.py` | Точка запуска FastAPI, lifespan, webhook, обработчики ошибок, подключение routers и статика. |
 | `bot.py` | Telegram `/start`, кнопка Mini App и разбор реферального параметра. |
 | `auth.py` | Проверка Telegram `initData` и dependency текущего пользователя для API. |
-| `config.py` | Конфигурация окружения и валидация обязательных URL/секретов. |
+| `config.py` | Конфигурация окружения, валидация URL/секретов и константы антискипа. |
 | `db.py` | Motor-клиент, коллекции, создание MongoDB-индексов, журнал операций. |
-| `issuing.py` | Общие функции выдачи номера и MongoDB-транзакций. |
+| `issuing.py` | Общие функции выдачи номера, резервации ключей и MongoDB-транзакций. |
 | `rarity.py` | Страны, правила распознавания редкости и генератор номерных знаков. |
 | `referral.py` | Реферальные ссылки и выплаты на регистрации/активности. |
 | `timeutil.py` | Общие функции игрового времени, включая календарный день по Москве. |
@@ -75,7 +75,7 @@ flowchart LR
 | Путь | Назначение |
 |---|---|
 | `routes/` | FastAPI routers и прикладные сценарии; подробное назначение каждого `.py` перечислено в разделе Backend ниже. В текущем дереве у каталога нет `__init__.py`; импорты используют Python namespace package. |
-| `services/` | Общие расчётные функции. `score.py` пересчитывает рейтинг коллекции; `race.py` рассчитывает характеристики/заезд; `duel_rules.py` и `trade_rules.py` содержат чистые правила дуэлей и обменов; `blocks.py` проверяет взаимные блокировки; `dm_rules.py` и `moderation.py` — чистые правила и модерация текста сообщений; `realtime.py` обслуживает персональные WebSocket-события в памяти процесса. `__init__.py` пустой маркер пакета. |
+| `services/` | Общие расчётные функции. `score.py` пересчитывает рейтинг коллекции; `race.py` рассчитывает характеристики/заезд; `duel_rules.py`, `trade_rules.py` и `antiskip_rules.py` содержат чистые правила дуэлей, обменов и антискипа; `blocks.py` проверяет взаимные блокировки; `dm_rules.py` и `moderation.py` — чистые правила и модерация текста сообщений; `realtime.py` обслуживает персональные WebSocket-события в памяти процесса. `__init__.py` пустой маркер пакета. |
 | `static/js/` | ES modules клиентского приложения; назначение каждого модуля перечислено в разделе Frontend ниже. |
 | `static/*.css` | `style.css` — общая тема; `market.css` — рынок; `cars.css` — авто/гараж; `duels.css` — дуэли; `workshop.css` — мастерская; `upgrader.css` — апгрейдер; `top.css` — рейтинги; `odds.css` — типы/шансы; `plate-picker.css` — общий выбор номеров и сетки разделов; `admin.css` — тестовая админка. |
 | `static/cars/` | WebP-изображения моделей, которые ссылаются из каталога автомобилей. |
@@ -97,7 +97,7 @@ flowchart LR
 - `auth.py` — проверка подписи Telegram `initData` по HMAC-SHA256 и её возраста; FastAPI dependency `get_current_user`.
 - `db.py` — подключение/закрытие Motor, создание индексов, getters коллекций и журнал транзакций.
 - `rarity.py` — страны, нормализация и классификация номеров, генерация номеров, веса редкостей и понижение редкости.
-- `issuing.py` — транзакционный helper `run_tx`, публичные идентификаторы номеров и общая выдача номера с проверкой уникальности/коллизий.
+- `issuing.py` — транзакционный helper `run_tx`, публичные идентификаторы номеров, выдача и генерация pending-карточки. `plate_reservations` временно блокирует `(country,key)` между броском, claim и обычной выдачей.
 - `plate_rules.py` — единое определение свободного номера (`listed != true` и `installed_on` отсутствует/null), используемое разными функциями.
 - `market_rules.py` — чистые правила комиссии, цены и лимитов рынка.
 - `referral.py` — обработка приглашений, награды регистрации и активности приглашённого.
@@ -115,6 +115,7 @@ flowchart LR
 - `services/trade_rules.py` — функции без FastAPI/БД: валидация состава предложения, нормализация и сортировка номеров, генерация стабильного `offer_key`, расчёт срока и эффективного статуса, проверка лимитов.
 - `services/blocks.py` — асинхронно проверяет коллекцию `blocks`; блокировка любого направления означает запрет личных сообщений и обменов между парой игроков.
 - `services/dm_rules.py` — чистые правила сортировки пары, валидации/лимитов DM и расчёта срока мута.
+- `services/antiskip_rules.py` — строгий разбор отображаемого номера страны, нормализация RU, сопоставление антискипа, `protected`/`matched`, lock/retry_after и guards pending/claim.
 - `services/moderation.py` — чистая проверка и очистка текста; стоп-слова и разрешение ссылок задаются в `config.py`.
 - `services/realtime.py` — `/ws`-менеджер аутентифицированных соединений по Telegram ID, снимок `hello`, ping/pong и четыре персональных события. Менеджер ограничивает соединения и сообщения, очищает соединения при разрыве и закрывает их при shutdown.
 
@@ -136,7 +137,7 @@ WebSocket `/ws` объявлен в `main.py` и использует тот ж�
 
 - `profile.py` — профиль, `/me`, регистрация, изменение ника/аватара, уровни и публичное представление.
 - `indicators.py` — флаги бонусов/заданий для профиля; подключается к расчёту `/me`.
-- `spin.py` — статус и запуск прокруток, списание бесплатных прокруток/лавров, склад/инвентарь.
+- `spin.py` — статус и запуск прокруток, ручной pending/claim, API антискипа, списание бесплатных прокруток/лавров и склад/инвентарь.
 - `tasks.py` — ежедневные задания, прогресс от прокруток и получение наград.
 - `bonus.py` — ежедневный бонус со streak и бонус-снежинка.
 - `friends.py` — список приглашённых, ссылка и сводка реферальных наград.
@@ -151,6 +152,7 @@ WebSocket `/ws` объявлен в `main.py` и использует тот ж�
 - `dm.py` — GET/POST `/api/dm/threads`, `/with/{user_id}`, `/send`, `/hide`, `/summary`, `/notify`: списки и история диалогов, отправка, скрытие, счётчики непрочитанного и настройка Telegram-уведомлений.
 - `reports.py` — POST `/api/reports`; в том же модуле административные GET/POST `/api/admin/reports` подключены отдельным router и используют `routes.admin.admin_only` с ответом 404 для не-админа.
 - `top.py` — рейтинги игроков и номеров, поиск, featured номер. Публичные карточки рейтинга/поиска включают числовой `id` с Telegram ID. Карточки игроков и `/api/top/me` включают `car` в том же публичном формате, что `/api/garage`: `car.plate` содержит геометрию номерной плашки из каталога, а установленный номер передаётся отдельно в `car_plate` (или `null`). Машина выбирается по `users.duel_car_id`, если она есть в гараже; иначе берётся принадлежащая машина с максимальной `power_hp`, либо `null`. Данные собираются пакетно.
+- `spin.py` дополнительно обслуживает GET `/api/antiskip`, POST `/api/antiskip/preview`, POST `/api/antiskip`, POST `/api/antiskip/remove` и POST `/api/spin/claim`. Все маршруты используют `get_current_user`; лимит — 5 запросов в секунду на Telegram ID, общий со spin.
 - `info.py` — публичные для клиента описания типов/шансов, строящиеся из игровых конфигов.
 - `admin.py` — тестовые административные операции только для Telegram ID из `ADMIN_TG_IDS`; см. раздел безопасности.
 
@@ -182,6 +184,7 @@ WebSocket `/ws` объявлен в `main.py` и использует тот ж�
 
 - `users`: уникальные `telegram_id` и `nickname_lower`; sparse `referrer_id`; рейтинги `(score, created_at, _id)`, `(laurels, created_at, _id)`, `(total_spins, created_at, _id)` и `(duel_wins, duel_winrate, created_at, _id)`.
 - `plates`: уникальная пара `(country, key)`; складские выборки по `(owner_id, rarity, created_at)` и `(owner_id, rarity_rank, created_at, _id)`; глобальный топ по `(rarity_rank, created_at, _id)`; sparse `installed_on`. `owner_id` — Telegram ID. Публичный id — `country:key`, внутренний Mongo `_id` наружу не отдаётся.
+- `plate_reservations`: уникальная пара `(country, key)` защищает выпавший pending от параллельной выдачи. Pending-резервация хранится без `expires_at` и удаляется только при claim или замене; краткоживущая резервация обычной выдачи имеет `expires_at` и TTL на этом поле.
 - `transactions`: `(user_id, created_at)` для истории; общий helper документа/записи в `db.py`.
 - `daily_tasks`: уникальные `(user_id, day)`.
 - `pending_refs`: уникальный `telegram_id`, TTL по `created_at` на 30 дней.
@@ -216,7 +219,9 @@ Webhook `/webhook` проверяет `X-Telegram-Bot-Api-Secret-Token` чере
 - **Баланс и XP:** хранятся на профиле `users`; операции дополнительно пишут `transactions`. Общий профиль/уровень формирует `routes/profile.py`; `services/score.py` пересчитывает ценность коллекции.
 - **Номера:** уникальность номера задаёт `(country,key)` и логика `rarity.py`/`issuing.py`. `source`, владелец, редкость, `listed` и `installed_on` определяют происхождение и доступность.
 - **Прокрутки:** `routes/spin.py` расходует бесплатный запас и/или лавры, выдаёт номер через `issuing.issue_plate`, обновляет XP/счётчики и вызывает прогресс заданий/рефералки. Склад доступен через `/api/inventory`.
-- **Задания и ежедневные награды:** `routes/tasks.py` использует `timeutil.py` для дня по Москве; прогресс прокруток — интеграционная точка из `spin.py`. `routes/bonus.py` управляет streak и ограничениями снежинки.
+- **Шаг 11Б — pending и антискип:** `POST /api/spin` включает новое поведение только при `manual_claim:true`; этот режим принимает `count:1`, кладёт карточку в `users.pending_spin` и не добавляет её в `plates`. Повторный бросок атомарно заменяет pending. Защищённый pending сначала блокирует бросок до `lock_until`, затем требует `confirm_skip:true`; отказы `spin_locked`/`skip_confirm_required` не списывают попытку. `POST /api/spin/claim` по ID pending одной Mongo-транзакцией переносит номер в `plates`, снимает резервацию, обновляет `score`/`plates_count`/`featured` и прогресс задания `restock`. Pending не истекает. `GET /api/spin/status` добавляет `pending:null` или его публичную карточку, `protected`, `matched`, `lock_seconds_left`. `config.py`: `ANTISKIP_MAX_ENTRIES=3`, `ANTISKIP_LOCK_SECONDS=5`, `ANTISKIP_SELECTABLE_RARITIES=(rare, epic)`, `AUTO_PROTECTED_RARITIES=(legendary, mythic)`. Без `manual_claim:true` остаётся LEGACY-путь с автосохранением и старым `count`; удалить LEGACY-ветку только в шаге 11В.
+- **Антискип API:** GET `/api/antiskip` возвращает пользовательские `items`, `max`, `lock_seconds`, `selectable_rarities`, `auto_protected_rarities`. POST `/api/antiskip/preview` строго разбирает формат страны и возвращает `valid`, нормализованные `display`/`key`, `rarity` или `error`. POST `/api/antiskip` добавляет запись `kind=rarity` или `kind=plate`; POST `/api/antiskip/remove` принимает `{id}`. `matched`: `auto_rarity`, `antiskip_rarity`, `antiskip_plate` или `null`; для любого protected-номера lock равен пяти секундам.
+- **Задания и ежедневные награды:** `routes/tasks.py` использует `timeutil.py` для дня по Москве; прогресс прокруток — интеграционная точка из `spin.py`. `warmup`, `route`, `rare_find`, `big_spin`, XP, расход попытки и referral activity считаются на броске. `restock` в ручном режиме засчитывается внутри claim-транзакции; LEGACY до 11В оставляет старое поведение. `routes/bonus.py` управляет streak и ограничениями снежинки.
 - **Рынок:** `market_rules.py` задаёт цены/комиссию/лимиты. `routes/market.py` переводит номер и лавры между игроками, фиксируя объявление, баланс, продажу и журнал в транзакционном контуре. Комиссия сгорает по правилам.
 - **Мастерская:** `game_config.py` задаёт рецепты/шансы. `routes/workshop.py` расходует 20 номеров на рецепт и выдаёт номер либо VIP-награду; попытка и расход атомарны.
 - **Апгрейдер:** `game_config.py` задаёт очки/шансы/лимиты. `routes/upgrader.py` считает очки по документам номеров из БД, расходует ставку и при успехе выдаёт цель; не считать preview клиентским доказательством цены/владения.

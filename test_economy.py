@@ -121,6 +121,12 @@ def test_spin_update_x10_counts_ten_and_big_spin():
     assert u["$inc"]["progress.big_spin"] == 1
 
 
+def test_manual_spin_defers_restock_until_claim():
+    u = tasks.build_spin_update("RU", [LOW], include_restock=False)
+    assert u["$inc"]["progress.warmup"] == 1
+    assert "progress.restock" not in u["$inc"]
+
+
 def test_spin_update_rare_counted():
     u = tasks.build_spin_update("RU", [LOW, TOP, TOP])
     assert u["$inc"]["progress.rare_find"] == 2

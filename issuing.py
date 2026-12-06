@@ -7,7 +7,8 @@ issue_plate умеет работать в двух режимах:
     DuplicateKeyError внутри транзакции прерывает её целиком. Если гонка всё же случилась,
     ошибка уходит наверх, и вызывающий код повторяет всю транзакцию."""
 import random
-from datetime import datetime, timezone
+import logging
+from datetime import datetime, timedelta, timezone
 
 from pymongo.errors import DuplicateKeyError
 from pymongo.read_concern import ReadConcern
@@ -15,9 +16,10 @@ from pymongo.write_concern import WriteConcern
 
 import game_config as gc
 import rarity as rr
-from db import get_client, get_plates
+from db import get_client, get_plate_reservations, get_plates, get_users
 
 _rng = random.SystemRandom()
+log = logging.getLogger("nomer-club.issuing")
 
 
 # ---------- Транзакции ----------
@@ -92,12 +94,15 @@ async def issue_plate(country: str, rarity: str, owner_id: int, source: str = "s
     редкости он не подходит, дальше регион выбирается случайно.
     Возвращает сохранённый документ (с _id). Реальная редкость может быть ниже запрошенной."""
     plates = get_plates()
+    reservations = get_plate_reservations()
     current, cur_region = rarity, region
     while True:
         for _ in range(gc.SAME_RARITY_RETRIES):
             g = generate_plate(country, current, cur_region)
-            if session is not None and await plates.find_one(
-                    {"country": country, "key": g["key"]}, {"_id": 1}, session=session):
+            key_filter = {"country": country, "key": g["key"]}
+            if await plates.find_one(key_filter, {"_id": 1}, session=session):
+                continue
+            if await reservations.find_one(key_filter, {"_id": 1}, session=session):
                 continue  # ключ уже занят, пробуем другой
             doc = {
                 "country": country, "key": g["key"], "display": g["display"], "region": g["region"],
@@ -105,16 +110,67 @@ async def issue_plate(country: str, rarity: str, owner_id: int, source: str = "s
                 "owner_id": owner_id, "created_at": datetime.now(timezone.utc), "source": source,
                 "listed": False,
             }
+            reservation = {
+                **key_filter,
+                "owner_id": owner_id,
+                "kind": "issue",
+                "expires_at": datetime.now(timezone.utc) + timedelta(minutes=5),
+            }
             try:
-                await plates.insert_one(doc, session=session)  # добавит в doc поле _id
-                return doc
+                await reservations.insert_one(reservation, session=session)
             except DuplicateKeyError:
                 if session is not None:
                     raise  # внутри транзакции повторять нельзя: пусть повторит вызывающий
                 continue
+            if session is not None:
+                # Резервация и вставка номера фиксируются атомарно вместе с внешней транзакцией.
+                await plates.insert_one(doc, session=session)
+                await reservations.delete_one({"_id": reservation["_id"]}, session=session)
+                return doc
+            try:
+                await plates.insert_one(doc)  # добавит в doc поле _id
+            except DuplicateKeyError:
+                await reservations.delete_one({"_id": reservation["_id"]})
+                continue
+            except Exception:
+                try:
+                    await reservations.delete_one({"_id": reservation["_id"]})
+                except Exception:
+                    log.exception("Не удалось удалить временную резервацию номера %s:%s", country, g["key"])
+                raise
+            try:
+                await reservations.delete_one({"_id": reservation["_id"]})
+            except Exception:
+                # Успешная выдача уже записана; TTL очистит временную резервацию после сбоя.
+                log.exception("Не удалось удалить временную резервацию номера %s:%s", country, g["key"])
+            return doc
         lower = rr.downgrade(current)
         if lower is None:
             raise RuntimeError(f"Не удалось выдать номер {country}/{rarity}")
         current = lower
         if cur_region is not None and not region_supports(country, lower, cur_region):
             cur_region = None
+
+
+async def generate_pending_plate(country: str, rarity: str) -> dict:
+    """Готовит уникальную карточку без выдачи в склад; её ключ резервируется при сохранении pending."""
+    plates, reservations = get_plates(), get_plate_reservations()
+    current = rarity
+    while True:
+        for _ in range(gc.SAME_RARITY_RETRIES):
+            generated = generate_plate(country, current)
+            flt = {"country": country, "key": generated["key"]}
+            if await plates.find_one(flt, {"_id": 1}):
+                continue
+            if await reservations.find_one(flt, {"_id": 1}):
+                continue
+            return {
+                **generated,
+                "country": country,
+                "rarity": current,
+                "rarity_rank": rr.RARITY_RANK[current],
+            }
+        lower = rr.downgrade(current)
+        if lower is None:
+            raise RuntimeError(f"Не удалось зарезервировать номер {country}/{rarity}")
+        current = lower
