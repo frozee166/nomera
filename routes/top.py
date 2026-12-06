@@ -21,10 +21,13 @@ from pydantic import BaseModel
 
 import game_config as gc
 import rarity as rr
+import cars_data
+import issuing as iss
 from auth import get_current_user
-from db import get_plates, get_users
+from db import get_garage, get_plates, get_users
 from routes.profile import is_vip_active, level_info
 from services.score import recalc_score
+from services.top_car import choose_display_car
 
 log = logging.getLogger("nomer-club.top")
 router = APIRouter(prefix="/api", tags=["top"])
@@ -40,7 +43,8 @@ ERR_KIND = "Неизвестный рейтинг. Доступны: score, laur
 
 _USER_FIELDS = {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1, "vip_until": 1,
                 "is_vip": 1, "score": 1, "laurels": 1, "total_spins": 1, "plates_count": 1,
-                "featured": 1, "created_at": 1, "duel_wins": 1, "duel_losses": 1, "duel_winrate": 1}
+                "featured": 1, "created_at": 1, "duel_wins": 1, "duel_losses": 1, "duel_winrate": 1,
+                "duel_car_id": 1}
 
 
 # ---------- Защита от частых запросов (в памяти процесса) ----------
@@ -109,14 +113,61 @@ def _card(doc: dict, place: int, field: str) -> dict:
         "duel_winrate": round((doc.get("duel_winrate") or 0) * 100, 1),  # проценты
         "featured": _public_featured(doc.get("featured")),
         "_tid": doc["telegram_id"],
+        "_duel_car_id": doc.get("duel_car_id"),
     }
 
 
 def _out(card: dict, uid: int) -> dict:
-    out = {k: v for k, v in card.items() if k != "_tid"}
+    out = {k: v for k, v in card.items() if k not in {"_tid", "_duel_car_id"}}
     out["id"] = card["_tid"]
     out["is_me"] = card["_tid"] == uid
     return out
+
+
+async def _attach_cars(cards: list[dict]) -> None:
+    """Обогащает карточки машиной пакетно: один запрос в garage и максимум один в plates."""
+    if not cards:
+        return
+
+    ids = [card["_tid"] for card in cards]
+    garage_by_user: dict[int, list[dict]] = {}
+    async for item in get_garage().find(
+        {"user_id": {"$in": ids}},
+        {"_id": 0, "user_id": 1, "car_id": 1, "plate_id": 1},
+    ):
+        garage_by_user.setdefault(item["user_id"], []).append(item)
+
+    catalog = {car["car_id"]: car for car in cars_data.all_cars()}
+    chosen_by_user = {
+        card["_tid"]: choose_display_car(
+            card.get("_duel_car_id"), garage_by_user.get(card["_tid"], []), catalog
+        )
+        for card in cards
+    }
+    plate_ids = list({item["plate_id"] for item in chosen_by_user.values()
+                      if item and item.get("plate_id") is not None})
+    plates_by_id = {}
+    if plate_ids:
+        async for plate in get_plates().find(
+            {"_id": {"$in": plate_ids}},
+            {"display": 1, "country": 1, "key": 1, "rarity": 1, "region": 1},
+        ):
+            plates_by_id[plate["_id"]] = plate
+
+    for card in cards:
+        garage_car = chosen_by_user.get(card["_tid"])
+        catalog_car = catalog.get(garage_car["car_id"]) if garage_car else None
+        if not garage_car or not catalog_car:
+            card["car"] = None
+            continue
+        plate = plates_by_id.get(garage_car.get("plate_id"))
+        card["car"] = {
+            "car_id": catalog_car["car_id"],
+            "title": catalog_car["title"],
+            "subtitle": catalog_car.get("subtitle"),
+            "image": catalog_car["image"],
+            "plate": iss.public_plate(plate) if plate else None,
+        }
 
 
 async def _place(field: str, doc: dict) -> int:
@@ -175,8 +226,10 @@ async def top(kind: str = "score", limit: int = gc.TOP_LIMIT_DEFAULT,
         raise HTTPException(400, ERR_KIND)
     limit = _clamp_limit(limit, gc.TOP_LIMIT_MAX)
     full = await _cached(f"players:{kind}", lambda: _load_top(kind))
+    cards = [dict(card) for card in full[:limit]]
+    await _attach_cars(cards)
     return {"kind": kind, "coming_soon": False,
-            "items": [_out(c, tg["id"]) for c in full[:limit]]}
+            "items": [_out(card, tg["id"]) for card in cards]}
 
 
 @router.get("/top/me")
@@ -190,8 +243,11 @@ async def top_me(kind: str = "score", tg: dict = Depends(get_current_user)):
     doc = await _my_doc(tg["id"])
     if kind == KIND_DUELS:
         place = await _place_duels(doc)   # None: ещё не играл
+        card = _card(doc, place or 0, field)
+        await _attach_cars([card])
         return {
             "kind": kind, "coming_soon": False,
+            "car": card["car"],
             "place": place, "value": doc.get("duel_wins") or 0,
             "in_top": place is not None and place <= gc.TOP_LIMIT_MAX, "top_limit": gc.TOP_LIMIT_MAX,
             "duel_wins": doc.get("duel_wins") or 0, "duel_losses": doc.get("duel_losses") or 0,
@@ -204,8 +260,11 @@ async def top_me(kind: str = "score", tg: dict = Depends(get_current_user)):
         if rec:
             doc.update(rec)
     place = await _place(field, doc)
+    card = _card(doc, place, field)
+    await _attach_cars([card])
     return {
         "kind": kind, "coming_soon": False,
+        "car": card["car"],
         "place": place, "value": doc.get(field) or 0,
         "in_top": place <= gc.TOP_LIMIT_MAX, "top_limit": gc.TOP_LIMIT_MAX,
         "score": doc.get("score") or 0, "plates_count": doc.get("plates_count") or 0,
@@ -236,7 +295,9 @@ async def top_search(q: str, kind: str = "score", tg: dict = Depends(get_current
         places = await asyncio.gather(*(_place_duels(d) for d in docs))
     else:
         places = await asyncio.gather(*(_place(field, d) for d in docs))
-    return {"items": [_out(_card(d, p, field), tg["id"]) for d, p in zip(docs, places)]}
+    cards = [_card(d, p, field) for d, p in zip(docs, places)]
+    await _attach_cars(cards)
+    return {"items": [_out(card, tg["id"]) for card in cards]}
 
 
 # ---------- Номер для показа в топе ----------

@@ -1,0 +1,46 @@
+/* Рынок, шаг 9.3. Общая тема и токены заданы в style.css. */
+.mk-intro{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
+.mk-intro .sub-p{margin:0;min-width:0;max-width:220px;color:var(--text-dim);font-size:13px;line-height:1.4}
+.mk-intro #mk-sell{width:auto;flex:none;margin:0;padding:12px 14px;border:1px solid var(--gold);border-radius:var(--radius-control);background:var(--gold);color:var(--bg);font-size:13px;font-weight:800}
+.mk-summary{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:12px}
+#tab-market .mk-bal,#tab-market .mk-find{min-width:0;min-height:96px;margin:0;padding:13px;border:1px solid var(--border);border-radius:var(--radius-panel);background:linear-gradient(150deg,var(--card-2),var(--card))}
+#tab-market .mk-bal{display:grid;grid-template-columns:1fr auto;align-content:center;gap:4px 8px}
+#tab-market .mk-bal>span{font-size:12px;color:var(--text-dim);font-weight:700}
+#tab-market .mk-bal>b{grid-column:2;grid-row:1/3;align-self:center;white-space:nowrap;color:var(--gold);font-size:21px}
+#tab-market .mk-bal small{grid-column:1;max-width:none;text-align:left;font-size:10px;line-height:1.35}
+#tab-market .mk-find{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#tab-market .mk-find>b{font-size:13px}
+#tab-market .mk-find .btn{width:auto;flex:none;margin:0;padding:10px 12px;border-radius:var(--radius-control)}
+#mk-tabs{gap:7px;margin:8px -14px 12px;scroll-snap-type:x proximity}
+#mk-tabs .chip{flex:none;min-height:38px;scroll-snap-align:start}
+#mk-tabs .chip.on{background:var(--card-2);border-color:var(--gold);color:var(--gold)}
+#tab-market .fbar{margin:8px 0}
+#tab-market .fbtn{min-height:40px;border-radius:var(--radius-control);background:var(--card-2);border-color:var(--border)}
+#tab-market .fpanel{display:grid;gap:7px;padding:13px;border-radius:var(--radius-panel);background:linear-gradient(150deg,var(--card-2),var(--card))}
+#tab-market .fpanel label{margin:4px 0 0;color:var(--text-dim);font-size:11px;font-weight:800}
+#tab-market .frow{gap:7px}
+#tab-market .frow input{min-height:44px;min-width:0;border-radius:var(--radius-control)}
+#tab-market .frow .btn{min-height:44px;border-radius:var(--radius-control);background:var(--gold);color:var(--bg);font-weight:800}
+#tab-market .fpanel .hint{margin-top:-3px;font-size:10px;line-height:1.4}
+.mk-select-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;min-width:0}
+.mk-select-grid .select-row-trigger{min-height:62px;padding:9px}
+.mk-select-grid .select-row-label{grid-column:auto;text-transform:none;letter-spacing:0;font-size:10px}
+.mk-select-grid .select-row-value{grid-column:1/3;grid-row:2;max-width:100%;font-size:13px}
+.mk-select-grid .select-row-action{display:none}
+.mk-select-grid .select-row-chevron{grid-column:3;grid-row:1/3;width:15px;height:15px}
+#tab-market .fpanel>.select-row{margin-top:0}
+#tab-market .fpanel>.btn{min-height:42px;margin:5px 0 0;border-radius:var(--radius-control)}
+#tab-market .lcard{gap:11px;padding:13px;border-radius:var(--radius-panel);background:linear-gradient(155deg,var(--card-2),var(--card))}
+#tab-market .l-top{min-width:0}
+#tab-market .l-plate{min-height:82px;padding:15px 8px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--bg-2)}
+#tab-market .price{font-size:21px;font-variant-numeric:tabular-nums}
+#tab-market .lb{min-height:42px;padding:10px 22px;border-radius:var(--radius-control)}
+#tab-market .lx{min-height:40px;border-color:var(--gold-dark);color:var(--gold);opacity:1}
+#tab-market .fav{border-color:var(--gold-dark);color:var(--gold)}
+#tab-market .mk-count{padding:3px 2px;color:var(--text-dim)}
+#tab-market .hrow{min-width:0;border-radius:var(--radius-panel);background:linear-gradient(150deg,var(--card-2),var(--card))}
+#tab-market .hr-i{min-width:0;overflow-wrap:anywhere}
+#tab-market .lcard.sk,#tab-market .hrow.sk{border:1px solid var(--border);border-radius:var(--radius-panel);background:var(--card)}
+@media(min-width:430px){.mk-summary{grid-template-columns:1fr 1fr}}
+@media(max-width:359px){.mk-intro{align-items:flex-start}.mk-intro #mk-sell{padding:10px;font-size:12px}.mk-select-grid{gap:5px}.mk-select-grid .select-row-trigger{padding:8px}#tab-market .lb{padding:9px 14px}}
+@media(prefers-reduced-motion:reduce){#mk-tabs{scroll-behavior:auto}#tab-market .fbtn svg{transition:none}}

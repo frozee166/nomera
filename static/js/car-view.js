@@ -41,7 +41,7 @@ export function renderCar(car, plate, opts = {}) {
   el.className = 'cv' + (opts.cls ? ' ' + opts.cls : '');
   // API отдаёт готовый image_url (/static/cars/<файл>); запасной вариант: имя файла из каталога
   const src = car.image_url || (IMG_BASE + encodeURIComponent(car.image ?? ''));
-  el.innerHTML = `<img alt="${esc(car.title)}" decoding="async" loading="lazy" draggable="false"><div class="cv-plate" hidden></div>`;
+  el.innerHTML = `<img alt="${esc(car.title)}" width="512" height="512" decoding="async" loading="lazy" draggable="false"><div class="cv-plate" hidden></div>`;
   const img = el.querySelector('img'), pl = el.querySelector('.cv-plate');
 
   const done = () => el.classList.add('rdy');   // скелетон скрывается, когда картинка загружена (или не загрузилась)

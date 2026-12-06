@@ -99,3 +99,22 @@
 .mcard .sgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .scell.sel{border-color:var(--gold);box-shadow:0 0 12px #e8c07a40}
 .mcard.big .btn.ghost{margin-top:14px}
+
+/* Шаг 9.3 — машина игрока в подиуме и строке топа */
+.podium{gap:7px;align-items:end}
+.pd{position:relative;min-width:0;padding:13px 6px 8px;border:1px solid var(--border);border-radius:var(--radius-panel);background:linear-gradient(160deg,var(--card-2),var(--card))}
+.pd-1{padding-top:25px;border-color:var(--gold-dark);background:linear-gradient(160deg,var(--card-2),var(--card))}
+.pd-1::before{content:'♛';position:absolute;top:-16px;left:50%;transform:translateX(-50%);color:var(--gold);font-size:22px}
+.pd-ava{flex:none}
+.pd-car{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;min-width:0}
+.pd-car small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-dim);font-size:9px;font-weight:700}
+.tp-podium-car{width:min(100%,104px);aspect-ratio:1/1;border-radius:var(--radius-control)}
+.pd-1 .tp-podium-car{width:min(100%,118px)}
+.pd-car .pl{font-size:8px}
+.tp-row-car{display:flex;align-items:center;gap:8px;width:100%;min-width:0;margin-top:5px;padding:6px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--bg-2)}
+.tp-row-car>span{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
+.tp-row-car small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-dim);font-size:10px;font-weight:700}
+.tp-row-car-img{width:58px;flex:none;aspect-ratio:1/1;border-radius:var(--radius-sm)}
+.tp-row-car .pl{max-width:100%;font-size:8px}
+.tp-car-no-plate{color:var(--text-dim);font-size:10px;font-style:normal}
+@media(max-width:380px){.pd{padding-left:4px;padding-right:4px}.pd-ava{width:48px;height:48px;padding:9px}.pd-1 .pd-ava{width:62px;height:62px;padding:12px}.tp-row-car-img{width:48px}}

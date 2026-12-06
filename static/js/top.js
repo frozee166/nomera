@@ -4,6 +4,7 @@
 import { $, api, esc, toast, haptic, soon } from './api.js';
 import { avatarSvg } from './profile.js';
 import { renderPlate, badge, flag } from './plate.js';
+import { renderCar } from './car-view.js';
 import { getMy, pkey } from './market.js';
 
 const TTL = 30000;          // клиентский кэш: старше 30 секунд — обновляем при возвращении на вкладку
@@ -21,6 +22,7 @@ const KINDS = {
 const S = { mounted: false, tab: 'players', kind: 'score', shown: PAGE, items: [], civil: [], odds: null, oddsOpen: false };
 const cache = new Map();    // ключ -> { ts, data }
 let seq = 0, observer = null;
+let carCatalog = null, carCatalogPromise = null;
 
 /* ---------- Утилиты ---------- */
 const fmt = (n) => Number(n || 0).toLocaleString('ru-RU');
@@ -204,7 +206,46 @@ function paint() {
   }
   body.innerHTML = `${podium(items)}<div class="tp-list" id="tp-list"></div><div id="tp-more"></div>`;
   renderList();
+  mountCarViews(body.querySelector('.podium'));
   paintMe(); paintPick();
+  if (!carCatalog && items.some((item) => item.car)) loadCarCatalog(items);
+}
+
+async function loadCarCatalog(items) {
+  if (!carCatalogPromise) {
+    carCatalogPromise = (async () => {
+      const byId = new Map();
+      let page = 1, pages = 1;
+      do {
+        const d = await api('/api/cars?' + new URLSearchParams({ sort: 'power', page, per_page: 30 }));
+        for (const car of d.items || []) byId.set(car.car_id, car);
+        pages = d.pages || 1; page++;
+      } while (page <= pages);
+      carCatalog = byId;
+      return byId;
+    })().catch((error) => { carCatalogPromise = null; throw error; });
+  }
+  try {
+    await carCatalogPromise;
+    if (S.items === items && S.tab === 'players') paint();
+  } catch { /* Без геометрии каталога сохраняется картинка и номер в строке. */ }
+}
+
+function carVisual(car, cls) {
+  return car ? `<div data-car-view data-car-class="${cls}"></div>` : '';
+}
+
+function mountCarViews(root) {
+  root.querySelectorAll('[data-car-view]').forEach((slot) => {
+    const index = Number(slot.closest('[data-i]')?.dataset.i);
+    const car = S.items[index]?.car;
+    if (!car) return;
+    const model = carCatalog?.get(car.car_id);
+    const viewCar = model || { car_id: car.car_id, title: car.title, image: car.image, plate: null };
+    slot.append(renderCar(viewCar, model ? car.plate : null, { cls: slot.dataset.carClass }));
+    const fallback = slot.parentElement.querySelector('[data-car-fallback]');
+    if (model && fallback) fallback.hidden = true;
+  });
 }
 
 function podium(items) {
@@ -214,7 +255,7 @@ function podium(items) {
     return `<button class="pd pd-${n}" data-i="${n - 1}" ${it.is_me ? 'data-me="1"' : ''}>
       <span class="pd-ava">${avatarSvg(it.avatar)}<i class="pd-medal">${n}</i></span>
       <span class="pd-nick"><span class="tp-nm">${esc(it.nickname)}</span>${vip(it)}</span>
-      <span class="pd-pl">${it.featured ? renderPlate(it.featured, 'sm') : '<span class="pd-nopl">—</span>'}</span>
+      <div class="pd-car">${it.car ? `${carVisual(it.car, 'tp-podium-car')}<span data-car-fallback>${it.car.plate ? renderPlate(it.car.plate, 'sm') : '<span class="pd-nopl">Номер не установлен</span>'}</span><small>${esc(it.car.title)}</small>` : it.featured ? renderPlate(it.featured, 'sm') : '<span class="pd-nopl">Номер не выбран</span>'}</div>
       <span class="pd-val">${val(it.value, S.kind, it)}</span>
       <span class="pd-base">${n}</span></button>`;
   };
@@ -229,7 +270,7 @@ function rowHtml(it, i) {
     <span class="tp-main">
       <span class="tp-nick"><span class="tp-nm">${esc(it.nickname)}</span>${vip(it)}${it.is_me ? '<em class="mine">Вы</em>' : ''}</span>
       <small class="tp-sub">${fmt(n)} ${plural(n, ['номер', 'номера', 'номеров'])} · ${fmt(s)} ${plural(s, ['прокрутка', 'прокрутки', 'прокруток'])}</small>
-      ${it.featured ? renderPlate(it.featured, 'sm') : ''}
+      ${it.car ? `<div class="tp-row-car">${carVisual(it.car, 'tp-row-car-img')}<span>${it.car.plate ? renderPlate(it.car.plate, 'sm') : '<i class="tp-car-no-plate">Номер не установлен</i>'}<small>${esc(it.car.title)}</small></span></div>` : ''}
     </span>
     <span class="tp-val">${val(it.value, S.kind, it)}</span></button>`;
 }
@@ -243,6 +284,7 @@ function renderList() {
   let html = '';
   for (let i = 3; i < end; i++) html += rowHtml(S.items[i], i);
   list.innerHTML = html;
+  mountCarViews(list);
   if (end >= S.items.length) return;
   observer = new IntersectionObserver((es) => {
     if (!es.some((x) => x.isIntersecting)) return;

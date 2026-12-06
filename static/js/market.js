@@ -5,6 +5,7 @@
 import { $, api, esc, toast, haptic, soon } from './api.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate } from './plate.js';
 import { state, applySpin } from './profile.js';
+import { selectRowMarkup, bindSelectRows } from './select-row.js';
 
 /* ---------- Общие мелочи ---------- */
 export const LAU = '🌿';
@@ -201,10 +202,11 @@ export function syncBal(n) {
 
 export function mountMarket() {
   $('#tab-market').innerHTML = `<h1 class="h1">Рынок номеров</h1>
-    <p class="sub-p">Находите своё. Продавайте и обменивайте коллекцию.</p>
-    <button class="btn" id="mk-sell">+ Продать номер</button>
-    <div class="card mk-bal"><span>Ваши лавры: <b>${LAU} <span id="mk-lau">0</span></b></span><small>1 лавр = 1 прокрутка или расчёт на рынке</small></div>
+    <div class="mk-intro"><p class="sub-p">Найдите нужный номер или выставьте свой на продажу.</p>
+      <button class="btn" id="mk-sell">+ Продать номер</button></div>
+    <div class="mk-summary"><div class="card mk-bal"><span>Ваши лавры</span><b>${LAU} <span id="mk-lau">0</span></b><small>Баланс для покупок и расчётов на рынке</small></div>
     <div class="card mk-find"><b>Ищете владельца конкретного номера?</b><button class="btn ghost" id="mk-find">Поиск</button></div>
+    </div>
     <div class="chips" id="mk-tabs"></div>
     <div id="mk-filters"></div>
     <div id="mk-body"></div>`;
@@ -212,11 +214,22 @@ export function mountMarket() {
   $('#mk-sell').onclick = () => document.dispatchEvent(new CustomEvent('sell'));
   $('#mk-find').onclick = () => document.dispatchEvent(new CustomEvent('lookup'));
   $('#mk-tabs').onclick = (e) => {
-    if (e.target.closest('[data-soon]')) return soon();
+    if (e.target.closest('[data-open-trades]')) {
+      return document.dispatchEvent(new CustomEvent('screen', { detail: { name: 'trades', source: 'market' } }));
+    }
     const b = e.target.closest('[data-t]'); if (!b || b.dataset.t === S.tab) return;
     S.tab = b.dataset.t; renderTabs(); renderFilters(); loadTab();
   };
   bindFilters();
+  bindSelectRows($('#mk-filters'), ({ id, value }) => {
+    if (id === 'f-country') S.f.country = value;
+    else if (id === 'f-rarity') S.f.rarity = value;
+    else if (id === 'f-sort') S.f.sort = value;
+    else if (id === 'h-country') S.hf.country = value;
+    else if (id === 'h-rarity') S.hf.rarity = value;
+    else return;
+    paintFcount(); clearTimeout(ft); loadTab();
+  });
   $('#mk-body').onclick = onBodyClick;
   addEventListener('scroll', checkMore, { passive: true });
   S.mounted = true;
@@ -229,16 +242,20 @@ export function showMarket() {
 /* ---------- Вкладки ---------- */
 function renderTabs() {
   $('#mk-tabs').innerHTML = TABS.map(([id, n]) => `<button class="chip ${S.tab === id ? 'on' : ''}" data-t="${id}">${n}</button>`).join('') +
-    '<button class="chip soon" data-soon>Обмены<small class="mk-soon">Скоро</small></button>' +
-    '<button class="chip soon" data-soon>Сделки<small class="mk-soon">Скоро</small></button>';
+    '<button class="chip" data-open-trades>Обмены</button>';
 }
 
 /* ---------- Фильтры (сворачиваемая панель) ---------- */
-const optC = (v) => '<option value="">Все страны</option>' +
-  Object.entries(COUNTRIES).map(([c, x]) => `<option value="${c}" ${v === c ? 'selected' : ''}>${x.name}</option>`).join('');
-const optR = (v) => '<option value="">Любая</option>' +
-  RARITY_ORDER.map((r) => `<option value="${r}" ${v === r ? 'selected' : ''}>${RARITY[r].name}</option>`).join('');
 const SORTS = [['new', 'Новые сначала'], ['price_asc', 'Дешевле'], ['price_desc', 'Дороже'], ['rarity', 'Редкие сначала']];
+const countryOptions = () => [{ value: '', label: 'Все страны' }, ...Object.entries(COUNTRIES)
+  .map(([code, value]) => ({ value: code, label: value.name, leadingHtml: flag(code) }))];
+const rarityOptions = () => [{ value: '', label: 'Любая редкость' }, ...RARITY_ORDER
+  .map((id) => ({ value: id, label: RARITY[id].name }))];
+const filterSelect = (id, label, value, options, icon = false) => {
+  const selected = options.find((option) => option.value === value) || options[0];
+  const valueHtml = `${icon && value ? flag(value) : ''}<span>${esc(selected?.label ?? value)}</span>`;
+  return selectRowMarkup({ id, label, value, valueHtml, options });
+};
 
 function activeCount() {
   const f = S.f;
@@ -261,18 +278,17 @@ function renderFilters() {
         <label for="f-region">Регион</label>
         <input id="f-region" maxlength="8" autocomplete="off" spellcheck="false" placeholder="77, 997, AA, NY" value="${esc(f.region)}">
         <div class="hint">Точное совпадение кода региона или штата</div>
-        <div class="f2"><div><label for="f-country">Страна</label><select id="f-country">${optC(f.country)}</select></div>
-          <div><label for="f-rarity">Редкость</label><select id="f-rarity">${optR(f.rarity)}</select></div></div>
-        <label for="f-sort">Порядок</label>
-        <select id="f-sort">${SORTS.map(([v, n]) => `<option value="${v}" ${f.sort === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        <div class="mk-select-grid">${filterSelect('f-country', 'Страна', f.country, countryOptions(), true)}
+          ${filterSelect('f-rarity', 'Редкость', f.rarity, rarityOptions())}</div>
+        ${filterSelect('f-sort', 'Порядок', f.sort, SORTS.map(([value, label]) => ({ value, label })))}
         <div class="f2"><div><label for="f-min">Цена от</label><input id="f-min" inputmode="numeric" maxlength="6" placeholder="1" value="${esc(f.min)}"></div>
           <div><label for="f-max">Цена до</label><input id="f-max" inputmode="numeric" maxlength="6" placeholder="100000" value="${esc(f.max)}"></div></div>
         <button class="btn ghost" id="f-reset">Сбросить</button>
       </div>`;
     paintFcount();
   } else if (S.tab === 'hist') {
-    box.innerHTML = `<div class="card fpanel hf"><div class="f2"><div><label for="h-country">Страна</label><select id="h-country">${optC(S.hf.country)}</select></div>
-      <div><label for="h-rarity">Редкость</label><select id="h-rarity">${optR(S.hf.rarity)}</select></div></div></div>`;
+    box.innerHTML = `<div class="card fpanel hf"><div class="mk-select-grid">${filterSelect('h-country', 'Страна', S.hf.country, countryOptions(), true)}
+      ${filterSelect('h-rarity', 'Редкость', S.hf.rarity, rarityOptions())}</div></div>`;
   } else box.innerHTML = '';
 }
 
@@ -285,16 +301,6 @@ function bindFilters() {
     if (k === 'min' || k === 'max') e.target.value = e.target.value.replace(/\D/g, '');   // только цифры
     S.f[k] = e.target.value; paintFcount();
     clearTimeout(ft); ft = setTimeout(loadTab, 400);   // задержка 400 мс перед автозапросом
-  });
-  box.addEventListener('change', (e) => {
-    const id = e.target.id;
-    if (id === 'f-country') S.f.country = e.target.value;
-    else if (id === 'f-rarity') S.f.rarity = e.target.value;
-    else if (id === 'f-sort') S.f.sort = e.target.value;
-    else if (id === 'h-country') S.hf.country = e.target.value;
-    else if (id === 'h-rarity') S.hf.rarity = e.target.value;
-    else return;
-    paintFcount(); reload();
   });
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.target.blur(); reload(); } });
   box.addEventListener('click', (e) => {
