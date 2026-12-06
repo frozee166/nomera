@@ -1,13 +1,16 @@
 """Local-only UI preview server built entirely on Python's standard library."""
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import mimetypes
 import traceback
+from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import RLock
 from urllib.parse import parse_qs, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +26,10 @@ COUNTRIES = ["RU", "KZ", "BY", "UA", "US", "DE"]
 RARITY_NAMES = dict(zip(RARITIES, ["Обычный", "Редкий", "Эпический", "Легендарный", "Мифический"]))
 RARITY_WEIGHTS = [78.5, 16, 4.2, 1.1, 0.2]
 SCENARIOS = {"full", "empty", "long", "error"}
+CAR_TIER_PRICES = {1: 300, 2: 1000, 3: 3000, 4: 10000, 5: 30000}
+INITIAL_OWNED_CAR_IDS = {1, 5, 8}
+SCENARIO_STATES: dict[str, dict] = {}
+SCENARIO_STATE_LOCK = RLock()
 
 # Do not let the system MIME database label ES modules as application/octet-stream.
 mimetypes.add_type("text/javascript", ".js")
@@ -96,19 +103,54 @@ def car_public(car: dict, owned: bool = False) -> dict:
     return {"car_id": car["car_id"], "slug": car.get("slug"), "title": car["title"],
             "subtitle": car.get("subtitle"), "full_name": car.get("full_name") or car["title"],
             "image_url": "/static/cars/" + car["image"], "tier": car["tier"],
-            "price": 1200 + car["tier"] * 900,
+            "price": CAR_TIER_PRICES[car["tier"]],
             "specs": car["specs"], "gearbox": car["gearbox"], "plate": car["plate"], "owned": owned}
 
 
-def page(items: list, query: dict, default_size: int = 20) -> dict:
+def page(items: list, query: dict, default_size: int = 20, max_size: int = 100) -> dict:
     try:
-        per = min(100, max(1, int(query.get("per_page", [default_size])[0])))
+        per = min(max_size, max(1, int(query.get("per_page", [default_size])[0])))
         p = max(1, int(query.get("page", [1])[0]))
     except (TypeError, ValueError):
         per, p = default_size, 1
     total = len(items)
     return {"items": items[(p - 1) * per:p * per], "page": p, "per_page": per,
-            "total": total, "pages": math.ceil(total / per) if total else 0}
+            "total": total, "pages": max(1, math.ceil(total / per))}
+
+
+def scenario_state(scenario: str) -> dict:
+    """Mutable preview-only balance and garage, isolated by scenario and process lifetime."""
+    with SCENARIO_STATE_LOCK:
+        if scenario not in SCENARIO_STATES:
+            empty = scenario == "empty"
+            garage = {}
+            if not empty:
+                for index, car_id in enumerate(sorted(INITIAL_OWNED_CAR_IDS)):
+                    car = next((item for item in CATALOG if item["car_id"] == car_id), None)
+                    if car is None:
+                        continue
+                    garage[car_id] = {
+                        "car_id": car_id,
+                        "price_paid": CAR_TIER_PRICES[car["tier"]],
+                        "plate": public_plate(plates(20)[index * 2]) if index % 2 == 0 else None,
+                        "bought_at": f"2026-12-01T10:{index:02d}:00+00:00",
+                    }
+            SCENARIO_STATES[scenario] = {
+                "laurels": 0 if empty else 4280,
+                "garage": garage,
+            }
+        return SCENARIO_STATES[scenario]
+
+
+def garage_item(car: dict, entry: dict) -> dict:
+    price_paid = entry["price_paid"]
+    return {
+        "car": car_public(car, owned=True),
+        "plate": entry.get("plate"),
+        "price_paid": price_paid,
+        "sell_price": math.floor(price_paid * 0.5 + 1e-9),
+        "bought_at": entry["bought_at"],
+    }
 
 
 def rarity_data() -> list[dict]:
@@ -323,7 +365,10 @@ class PreviewHandler(BaseHTTPRequestHandler):
         empty = scenario == "empty"
         normal = 180 if scenario == "long" else (0 if empty else 60)
         q = {key: values[0] for key, values in query.items()}
+        preview_state = scenario_state(scenario)
         own = profile(empty)
+        with SCENARIO_STATE_LOCK:
+            own["laurels"] = preview_state["laurels"]
 
         get_paths = {"me", "info/odds", "spin/status", "inventory", "market/listings", "market/my", "market/history",
                      "market/favorites", "plates/lookup", "top", "top/me", "top/search", "top/featured", "top/plates",
@@ -335,13 +380,18 @@ class PreviewHandler(BaseHTTPRequestHandler):
                       "trades/notify", "dm/send", "dm/hide", "dm/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch",
                       "workshop/craft", "upgrader/preview", "upgrader/run"}
         get_paths.update({"garage/plate-candidates", "workshop/recipes", "upgrader/config"})
-        car_detail = path.startswith("cars/") and path.split("/")[-1].isdigit()
-        dynamic = car_detail or path.startswith("trades/player/") or \
-                  (path.startswith("trades/") and path.rsplit("/", 1)[-1] in {"accept", "decline", "cancel"})
+        parts = path.split("/")
+        car_detail_id = None
+        if len(parts) == 2 and parts[0] == "cars" and parts[1].isascii() and parts[1].isdecimal():
+            car_detail_id = int(parts[1])
+        trade_player_plates = (len(parts) == 4 and parts[0] == "trades" and parts[1] == "player"
+                               and parts[2].isascii() and parts[2].isdecimal() and parts[3] == "plates")
+        trade_action = (len(parts) == 3 and parts[0] == "trades" and bool(parts[1])
+                        and parts[2] in {"accept", "decline", "cancel"})
         allowed = set()
-        if path in get_paths or car_detail or dynamic and path.startswith("trades/player/"):
+        if path in get_paths or car_detail_id is not None or trade_player_plates:
             allowed.add("GET")
-        if path in post_paths or dynamic:
+        if path in post_paths or trade_action:
             allowed.add("POST")
         if method not in allowed:
             if not allowed:
@@ -387,10 +437,14 @@ class PreviewHandler(BaseHTTPRequestHandler):
             counts["total"] = normal
             return self._json({**page(items, query, 24), "counts": counts})
         if path == "garage/plate-candidates":
-            items = plates(normal)
+            with SCENARIO_STATE_LOCK:
+                installed = {entry["plate"]["id"] for entry in preview_state["garage"].values()
+                             if entry.get("plate")}
+            items = [{**public_plate(plate), "created_at": plate["created_at"]}
+                     for plate in plates(normal) if plate["id"] not in installed]
             if q.get("q"):
                 items = [item for item in items if q["q"].casefold() in item["display"].casefold()]
-            return self._json(page(items, query, 24))
+            return self._json(page(items, query, 24, 60))
         if path == "market/listings":
             items = listing_rows(normal)
             for field in ("country", "rarity"):
@@ -424,25 +478,152 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return self._json({"featured": None if empty else public_featured(plates(1)[0])})
         if path == "top/plates": return self._json(page([] if empty else plates(180 if scenario == "long" else 50), query, 50))
         if path == "cars":
-            items = [car_public(car, car["car_id"] in {1, 5, 8}) for car in CATALOG]
+            with SCENARIO_STATE_LOCK:
+                owned_ids = set(preview_state["garage"])
+                laurels = preview_state["laurels"]
+            items = [car_public(car, car["car_id"] in owned_ids) for car in CATALOG]
             if empty: items = []
-            if q.get("q"): items = [car for car in items if q["q"].casefold() in car["title"].casefold()]
+            if q.get("q"):
+                items = [car for car in items if q["q"].strip()[:32].casefold() in " ".join(
+                    str(car.get(field) or "") for field in ("title", "subtitle", "full_name", "slug")).casefold()]
             if q.get("tier"):
-                try: items = [car for car in items if car["tier"] == int(q["tier"])]
-                except ValueError: items = []
+                try:
+                    tier = int(q["tier"])
+                except ValueError:
+                    return self._json({"error": "Некорректный уровень машины."}, 400)
+                if tier not in CAR_TIER_PRICES:
+                    return self._json({"error": "Неизвестный уровень машины. Доступно: 1-5."}, 400)
+                items = [car for car in items if car["tier"] == tier]
             if q.get("owned") == "true": items = [car for car in items if car["owned"]]
-            if q.get("sort") == "power": items.sort(key=lambda car: -car["specs"]["power_hp"])
-            elif q.get("sort") == "name": items.sort(key=lambda car: car["title"])
-            else: items.sort(key=lambda car: car["price"])
-            return self._json({**page(items, query, 30), "tiers": sorted({car["tier"] for car in items}), "laurels": own["laurels"]})
-        if path.startswith("cars/"):
-            car_id = int(path.rsplit("/", 1)[1])
+            sort = q.get("sort", "price")
+            if sort not in {"price", "power", "name"}:
+                return self._json({"error": "Неизвестная сортировка. Доступно: price, power, name."}, 400)
+            if sort == "power": items.sort(key=lambda car: (-car["specs"]["power_hp"], car["title"].casefold(), car["car_id"]))
+            elif sort == "name": items.sort(key=lambda car: (car["title"].casefold(), car["car_id"]))
+            else: items.sort(key=lambda car: (car["price"], car["title"].casefold(), car["car_id"]))
+            if "per_page" in q:
+                try:
+                    per_page = min(30, max(1, int(q["per_page"])))
+                except ValueError:
+                    return self._json({"error": "Некорректное количество машин на странице."}, 400)
+                query = {**query, "per_page": [str(per_page)]}
+            if "page" in q:
+                try:
+                    page_num = max(1, int(q["page"]))
+                except ValueError:
+                    return self._json({"error": "Некорректный номер страницы."}, 400)
+                query = {**query, "page": [str(page_num)]}
+            return self._json({**page(items, query, 12, 30), "laurels": laurels})
+
+        # Exact purchase/sale routes must be dispatched before /cars/{car_id}.
+        if path in {"cars/buy", "cars/sell"}:
+            raw_car_id = body.get("car_id")
+            try:
+                car_id = int(raw_car_id)
+                if isinstance(raw_car_id, bool) or isinstance(raw_car_id, float) and raw_car_id != car_id:
+                    raise ValueError
+            except (TypeError, ValueError):
+                return self._json({"error": "car_id должен быть целым числом."}, 400)
+            car = next((item for item in CATALOG if item["car_id"] == car_id), None)
+            if car is None:
+                return self._json({"error": "Машина не найдена."}, 404)
+
+            with SCENARIO_STATE_LOCK:
+                entry = preview_state["garage"].get(car_id)
+                if path == "cars/buy":
+                    if entry is not None:
+                        return self._json({"error": "Эта машина уже в гараже"}, 409)
+                    price = CAR_TIER_PRICES[car["tier"]]
+                    if preview_state["laurels"] < price:
+                        message = (f"Не хватает лавров: нужно {price}, у вас {preview_state['laurels']}. "
+                                   "Ничего не списано.")
+                        return self._json({"error": message}, 400)
+                    preview_state["laurels"] -= price
+                    preview_state["garage"][car_id] = {
+                        "car_id": car_id,
+                        "price_paid": price,
+                        "plate": None,
+                        "bought_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    return self._json({"ok": True, "car": car_public(car, owned=True),
+                                       "price": price, "laurels": preview_state["laurels"]})
+
+                if entry is None:
+                    return self._json({"error": "Этой машины нет в гараже."}, 404)
+                payout = math.floor(entry["price_paid"] * 0.5 + 1e-9)
+                preview_state["laurels"] += payout
+                preview_state["garage"].pop(car_id)
+                return self._json({"ok": True, "car_id": car_id, "payout": payout,
+                                   "laurels": preview_state["laurels"],
+                                   "released_plate": entry.get("plate")})
+
+        if path == "garage/plate":
+            raw_car_id = body.get("car_id")
+            try:
+                car_id = int(raw_car_id)
+                if isinstance(raw_car_id, bool) or isinstance(raw_car_id, float) and raw_car_id != car_id:
+                    raise ValueError
+            except (TypeError, ValueError):
+                return self._json({"error": "car_id должен быть целым числом."}, 400)
+            plate_id = body.get("plate_id")
+            car = next((item for item in CATALOG if item["car_id"] == car_id), None)
+            with SCENARIO_STATE_LOCK:
+                entry = preview_state["garage"].get(car_id)
+                if entry is None or car is None:
+                    return self._json({"error": "Этой машины нет в гараже."}, 404)
+                plate = next((item for item in plates(normal) if item["id"] == plate_id), None)
+                if plate is None:
+                    return self._json({"error": "У вас нет такого номера."}, 404)
+                installed_on = next((other_id for other_id, other in preview_state["garage"].items()
+                                     if other.get("plate") and other["plate"].get("id") == plate_id), None)
+                if installed_on == car_id:
+                    return self._json({"error": "Этот номер уже стоит на этой машине."}, 409)
+                if installed_on is not None:
+                    return self._json({"error": "Этот номер уже стоит на другой машине. Сначала снимите его там."}, 409)
+                entry["plate"] = public_plate(plate)
+                return self._json({"ok": True, "item": garage_item(car, entry)})
+
+        if path == "garage/plate/remove":
+            raw_car_id = body.get("car_id")
+            try:
+                car_id = int(raw_car_id)
+                if isinstance(raw_car_id, bool) or isinstance(raw_car_id, float) and raw_car_id != car_id:
+                    raise ValueError
+            except (TypeError, ValueError):
+                return self._json({"error": "car_id должен быть целым числом."}, 400)
+            car = next((item for item in CATALOG if item["car_id"] == car_id), None)
+            with SCENARIO_STATE_LOCK:
+                entry = preview_state["garage"].get(car_id)
+                if entry is None or car is None:
+                    return self._json({"error": "Этой машины нет в гараже."}, 404)
+                if entry.get("plate") is None:
+                    return self._json({"error": "На этой машине нет номера."}, 400)
+                entry["plate"] = None
+                return self._json({"ok": True, "item": garage_item(car, entry)})
+
+        if car_detail_id is not None:
+            car_id = car_detail_id
             car = next((car for car in CATALOG if car["car_id"] == car_id), None)
-            return self._json({"car": car_public(car, car_id in {1, 5, 8}), "laurels": own["laurels"]} if car else {"error": "Автомобиль не найден"}, 200 if car else 404)
+            if car is None:
+                return self._json({"error": "Машина не найдена."}, 404)
+            with SCENARIO_STATE_LOCK:
+                owned = car_id in preview_state["garage"]
+                laurels = preview_state["laurels"]
+            return self._json({"car": car_public(car, owned), "laurels": laurels})
         if path == "garage":
-            items = [] if empty else [{"car": car_public(car, True), "plate": public_plate(plates(20)[i]) if i % 2 == 0 else None}
-                                      for i, car in enumerate(CATALOG[:5])]
-            return self._json({"items": items, "cars_count": len(items), "collection_value": sum(item["car"]["price"] for item in items), "laurels": own["laurels"]})
+            with SCENARIO_STATE_LOCK:
+                entries = sorted(preview_state["garage"].values(),
+                                 key=lambda entry: (entry["bought_at"], entry["car_id"]), reverse=True)
+                items = []
+                for entry in entries:
+                    car = next((item for item in CATALOG if item["car_id"] == entry["car_id"]), None)
+                    if car is not None:
+                        items.append(garage_item(car, entry))
+                cars_count = len(preview_state["garage"])
+                collection_value = sum(item["car"]["price"] for item in items)
+                laurels = preview_state["laurels"]
+            return self._json({"items": items, "cars_count": cars_count,
+                               "collection_value": collection_value, "laurels": laurels})
         if path == "workshop/recipes":
             recipes = [
                 {"id": "common_to_rare", "from": "common", "from_name": "Обычный", "to": "rare", "to_name": "Редкий", "reward_type": "plate", "vip_days": None, "need": 20, "chance": 0.65},
@@ -523,8 +704,14 @@ class PreviewHTTPServer(ThreadingHTTPServer):
 
 
 def main() -> None:
-    server = PreviewHTTPServer(("127.0.0.1", 8800), PreviewHandler)
-    print("NOMERA preview: http://127.0.0.1:8800/ (127.0.0.1:8800 only)")
+    parser = argparse.ArgumentParser(description="Local-only NOMERA UI preview server")
+    parser.add_argument("--port", type=int, default=8800, help="TCP port to listen on (default: 8800)")
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+
+    server = PreviewHTTPServer(("127.0.0.1", args.port), PreviewHandler)
+    print(f"NOMERA preview: http://127.0.0.1:{args.port}/ (127.0.0.1 only)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
