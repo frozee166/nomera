@@ -2,8 +2,10 @@
 import { $, api, esc, toast } from './api.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate } from './plate.js';
 import { LAU, busy, cancelListing, fmtNum, getMy, pkey } from './market.js';
+import { selectRowMarkup, bindSelectRows } from './select-row.js';
 
 const PER_PAGE = 24;
+const rarityClass = (value) => RARITY_ORDER.includes(value) ? `r-${value}` : '';
 const S = {
   rarity: '', country: '', q: '', onlyMarket: false, page: 0, pages: 1, items: [], counts: null,
   listed: new Map(),   // "страна|номер" -> {id, price}: что сейчас выставлено на рынок
@@ -13,20 +15,22 @@ const goSpin = () => document.dispatchEvent(new CustomEvent('nav', { detail: 'sp
 const fmtDate = (iso) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export function mountInventory() {
-  $('#tab-stash').innerHTML = `<h1 class="h1">Склад</h1>
+  $('#tab-stash').innerHTML = `<h1 class="h1">Склад</h1><p class="stash-subtitle">Ваши номера, готовые к использованию и продаже.</p>
     <div class="chips" id="inv-chips"></div>
     <div class="cflt" id="inv-cflt"></div>
-    <input class="search" id="inv-q" placeholder="Поиск по номеру" autocomplete="off" spellcheck="false">
+    <div class="stash-search"><label for="inv-q"><svg aria-hidden="true"><use href="#i-search"></use></svg><input class="search" id="inv-q" placeholder="Поиск по номеру" autocomplete="off" spellcheck="false"></label><small>Введите часть комбинации, чтобы найти номер</small></div>
     <div id="inv-body"></div>`;
   renderChips(); renderCountryFilter();
+  bindSelectRows($('#tab-stash'), ({ id, value }) => {
+    if (id !== 'inv-country') return;
+    S.country = value; renderCountryFilter(); load(true);
+  });
   $('#inv-chips').onclick = (e) => {   // чипы счётчиков одновременно фильтр по редкости
     const b = e.target.closest('[data-r]'); if (!b) return;
     S.rarity = S.rarity === b.dataset.r ? '' : b.dataset.r; renderChips(); load(true);
   };
   $('#inv-cflt').onclick = (e) => {
     if (e.target.closest('[data-m]')) { S.onlyMarket = !S.onlyMarket; renderCountryFilter(); load(true); return; }
-    const b = e.target.closest('[data-c]'); if (!b) return;
-    S.country = S.country === b.dataset.c ? '' : b.dataset.c; renderCountryFilter(); load(true);
   };
   let t;
   $('#inv-q').oninput = (e) => { clearTimeout(t); const v = e.target.value; t = setTimeout(() => { S.q = v; load(true); }, 400); };
@@ -51,9 +55,11 @@ function renderChips() {
     [...RARITY_ORDER].reverse().map((r) => `<button class="chip r-${r} ${S.rarity === r ? 'on' : ''}" data-r="${r}"><i class="dot"></i>${RARITY[r].name} <b>${c[r] ?? 0}</b></button>`).join('');
 }
 function renderCountryFilter() {
-  $('#inv-cflt').innerHTML = `<button data-m class="${S.onlyMarket ? 'on' : ''}">🏪 Только на рынке</button>` +
-    `<button data-c="" class="${S.country === '' ? 'on' : ''}">Все страны</button>` +
-    Object.keys(COUNTRIES).map((c) => `<button data-c="${c}" class="${S.country === c ? 'on' : ''}">${flag(c)}${c}</button>`).join('');
+  const selected = S.country ? `${flag(S.country)}<span>${esc(COUNTRIES[S.country]?.name ?? S.country)}</span>` : '<span>Все страны</span>';
+  $('#inv-cflt').innerHTML = `<button data-m class="market-filter ${S.onlyMarket ? 'on' : ''}"><svg aria-hidden="true"><use href="#i-market"></use></svg>Только на рынке</button>` +
+    selectRowMarkup({ id: 'inv-country', className: 'stash-country', label: 'Страна', value: S.country,
+      valueHtml: selected,
+      options: [{ value: '', label: 'Все страны' }, ...Object.entries(COUNTRIES).map(([code, item]) => ({ value: code, label: item.name, leadingHtml: flag(code) }))] });
 }
 
 // Что сейчас выставлено: берём из /api/market/my (кэш сбрасывается событием market:changed)
@@ -67,7 +73,7 @@ async function refreshListed() {
 
 function cardHtml(it, k) {
   const L = S.listed.get(pkey(it.country, it.display));
-  return `<div class="icard r-${esc(it.rarity)} ${L ? 'listed' : ''}" data-i="${k}" role="button" tabindex="0">${renderPlate(it, 'sm')}
+  return `<div class="icard ${rarityClass(it.rarity)} ${L ? 'listed' : ''}" data-i="${k}" role="button" tabindex="0">${renderPlate(it, 'sm')}
     <div class="im">${badge(it.rarity)}<span>${flag(it.country)}${esc(it.country)}</span></div>
     ${L ? `<div class="onmk">На рынке · ${fmtNum(L.price)} ${LAU}</div><button class="icx" data-cancel="${esc(L.id)}">Снять с продажи</button>` : ''}</div>`;
 }
@@ -75,7 +81,7 @@ function cardHtml(it, k) {
 async function load(reset) {
   if (reset) {
     S.page = 0; S.pages = 1; S.items = [];
-    $('#inv-body').innerHTML = '<div class="igrid" id="inv-grid"></div><div id="inv-empty"></div><div class="loader" id="inv-loader">Загрузка…</div>';
+    $('#inv-body').innerHTML = '<div class="igrid" id="inv-grid"></div><div id="inv-empty"></div><div class="loader stash-loader" id="inv-loader" aria-label="Загрузка склада"><i></i><i></i><i></i><i></i></div>';
   } else if (S.loading || S.page >= S.pages) return;
   const id = ++S.req;   // ответы на устаревшие запросы (фильтр уже сменился) игнорируем
   S.loading = true;
@@ -141,7 +147,7 @@ function openPlate(it) {
     const u = e.target.closest('[data-unlist]');
     if (u) busy(u, async () => { await cancelListing(L.id); m.classList.remove('show'); load(true); });
   };
-  m.innerHTML = `<div class="mcard r-${esc(it.rarity)}"><button class="mx" data-x aria-label="Закрыть">×</button>
+  m.innerHTML = `<div class="mcard ${rarityClass(it.rarity)}"><button class="mx" data-x aria-label="Закрыть">×</button>
     <div class="mplate">${renderPlate(it, 'lg')}</div>${badge(it.rarity, 'lg')}
     <div class="mrow">${flag(it.country)}${COUNTRIES[it.country]?.name ?? esc(it.country)}${it.region ? ` · регион ${esc(it.region)}` : ''}</div>
     ${L ? `<div class="mrow"><span class="onmk">На рынке · ${fmtNum(L.price)} ${LAU}</span></div>` : ''}

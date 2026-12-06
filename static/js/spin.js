@@ -1,39 +1,46 @@
 /* Вкладка «Крутить»: выбор страны, бесплатный запас, анимация ленты, результат */
 import { $, api, esc, toast, haptic } from './api.js';
-import { COUNTRIES, badge, flag, rank, renderPlate, randomPlate } from './plate.js';
+import { COUNTRIES, RARITY_ORDER, badge, flag, rank, renderPlate, randomPlate } from './plate.js';
 import { state, applySpin } from './profile.js';
+import { selectRowMarkup, bindSelectRows } from './select-row.js';
 
 const st = { free: 0, max: 10, regen: 360, deadline: 0, busy: false, warned: false };
 let holdUntil = 0;
 // Идёт прокрутка или только что показан результат (золотая снежинка в это время не появляется)
 export const spinBusy = () => st.busy || Date.now() < holdUntil;
+const rarityClass = (value) => RARITY_ORDER.includes(value) ? `r-${value}` : '';
 let country = localStorage.getItem('country');
 if (!COUNTRIES[country]) country = 'RU';
-const CHEV = '<svg class="ch" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
+let oddsRequest = 0;
+let oddsCache = null;
 
 export function mountSpin() {
   $('#tab-spin').innerHTML = `<h1 class="h1">Крутить</h1>
     <div class="card spin-top">
-      <div class="dd" id="dd"><button class="dd-btn" id="dd-btn"></button><div class="dd-list" id="dd-list"></div></div>
+      ${selectRowMarkup({ id: 'dd', className: 'dd', label: 'Страна', value: country,
+        valueHtml: `${flag(country)}<span>${esc(COUNTRIES[country].name)}</span>`,
+        options: Object.entries(COUNTRIES).map(([code, item]) => ({ value: code, label: item.name, leadingHtml: flag(code) })) })}
       <div class="spin-stats">
-        <div><small>Бесплатных прокруток:</small><b id="free-txt">0/10</b><span id="free-timer"></span></div>
-        <div class="lau"><small>Лавры</small><b id="lau-txt">🌿 0</b></div>
+        <div class="spin-free"><small>Бесплатные прокрутки</small><b id="free-txt">0/10</b><span id="free-timer"></span>
+          <div class="spin-stock-track" aria-hidden="true"><i id="free-progress"></i></div></div>
+        <div class="lau"><small>Ваш запас</small><b id="lau-txt">🌿 0</b><span>лавров</span></div>
       </div>
     </div>
     <div class="spin-btns"><button class="btn" id="spin1"></button><button class="btn ghost" id="spin10"></button></div>
     <div class="stage">
+      <div class="spin-garland" aria-hidden="true"><svg viewBox="0 0 360 52" preserveAspectRatio="none"><path class="garland-wire" d="M2 5C70 49 130 3 184 25s112 17 174-20"/><path class="garland-leaf" d="M22 18l-9-9m17 14 2-12m29 16-10-8m19 8 6-11m30 7-11-7m21 10 5-12m28 11-11-8m23 11 5-11m31 14-10-9m24 10 5-11m29 8-11-7m26 6 6-10m23 5-10-7m22 3 5-9"/></svg>
+        <i></i><i></i><i></i><i></i><i></i></div>
+      <div class="spin-result-title">Ваш новый номер</div>
       <div class="reel" id="reel"><div class="track" id="track"></div><div class="flash"></div></div>
       <div class="res" id="res"></div>
-    </div>`;
-  renderDd(); renderStats(); idle();
-  $('#dd-btn').onclick = () => $('#dd').classList.toggle('open');
-  $('#dd-list').onclick = (e) => {
-    const b = e.target.closest('button'); if (!b) return;
-    country = b.dataset.c; localStorage.setItem('country', country);
-    $('#dd').classList.remove('open'); renderDd(); haptic.sel();
+    </div>
+    <section class="spin-odds card" id="spin-odds" aria-label="Комбинации гражданских номеров"></section>`;
+  bindSelectRows($('#tab-spin'), ({ id, value }) => {
+    if (id !== 'dd') return;
+    country = value; localStorage.setItem('country', country); renderDd(); haptic.sel();
     if (!st.busy) idle();
-  };
-  document.addEventListener('click', (e) => { if (!e.target.closest('#dd')) $('#dd').classList.remove('open'); });
+  });
+  renderDd(); renderStats(); idle(); loadOdds();
   $('#spin1').onclick = () => doSpin(1);
   $('#spin10').onclick = () => doSpin(10);
   setInterval(tick, 1000);
@@ -43,18 +50,36 @@ export const showSpin = () => loadStatus();   // при возврате на в
 
 /* ---------- Состояние и подписи ---------- */
 function renderDd() {
-  $('#dd-btn').innerHTML = `${flag(country)}<span>${COUNTRIES[country].name}</span>${CHEV}`;
-  $('#dd-list').innerHTML = Object.entries(COUNTRIES).map(([c, v]) =>
-    `<button data-c="${c}" class="${c === country ? 'sel' : ''}">${flag(c)}<span>${v.name}</span></button>`).join('');
+  const root = $('#dd');
+  if (!root) return;
+  root.outerHTML = selectRowMarkup({ id: 'dd', className: 'dd', label: 'Страна', value: country,
+    valueHtml: `${flag(country)}<span>${esc(COUNTRIES[country].name)}</span>`,
+    options: Object.entries(COUNTRIES).map(([code, item]) => ({ value: code, label: item.name, leadingHtml: flag(code) })) });
 }
 // Что спишется: сначала бесплатные, остальное лаврами (как на сервере)
 const cost = (n) => (st.free >= n ? 'бесплатно' : st.free === 0 ? `−${n} 🌿` : `${st.free} беспл. + ${n - st.free} 🌿`);
 function renderStats() {
   $('#free-txt').textContent = `${st.free}/${st.max}`;
   $('#lau-txt').textContent = `🌿 ${state.profile?.laurels ?? 0}`;
+  const progress = $('#free-progress');
+  if (progress) progress.style.width = `${st.max ? Math.min(100, Math.max(0, st.free / st.max * 100)) : 0}%`;
   $('#spin1').innerHTML = `Крутить x1<small>${cost(1)}</small>`;
   $('#spin10').innerHTML = `Крутить x10<small>${cost(10)}</small>`;
   renderTimer();
+}
+async function loadOdds() {
+  const request = ++oddsRequest;
+  try {
+    if (!oddsCache) oddsCache = await api('/api/info/odds');
+    if (request !== oddsRequest || !$('#spin-odds')) return;
+    const rarities = oddsCache.rarities || [];
+    const valid = rarities.filter((item) => RARITY_ORDER.includes(item.id));
+    const segments = valid.map((item) => `<i class="rarity-segment r-${item.id}" style="--segment:${Math.min(100, Math.max(0, Number(item.weight_percent) || 0))}" title="${esc(item.name)}: ${esc(item.weight_percent)}%"></i>`).join('');
+    const labels = valid.map((item) => `<span><i class="rarity-dot r-${item.id}"></i>${esc(item.name)} <b>${esc(item.weight_percent)}%</b></span>`).join('');
+    $('#spin-odds').innerHTML = `<div class="spin-odds-head"><b>Комбинации гражданских номеров</b><a href="#" data-odds>Все типы и шансы выпадения <span>›</span></a></div>
+      <div class="rarity-strip" role="img" aria-label="Шансы выпадения по редкости">${segments}</div><div class="rarity-legend">${labels}</div>`;
+    $('#spin-odds').onclick = (event) => { if (event.target.closest('[data-odds]')) { event.preventDefault(); document.dispatchEvent(new CustomEvent('screen', { detail: 'odds' })); } };
+  } catch { /* Плашка шансов необязательна при временной ошибке API. */ }
 }
 function renderTimer() {
   const el = $('#free-timer');
@@ -128,7 +153,7 @@ async function doSpin(count) {
 function showResult(results, best) {
   holdUntil = Date.now() + 4000;
   const rk = rank(best.rarity);
-  $('#reel').className = `reel r-${best.rarity} fx`;   // вспышка и свечение для epic и выше — в CSS
+  $('#reel').className = `reel ${rarityClass(best.rarity)} fx`;   // вспышка и свечение для epic и выше — в CSS
   rk >= 4 ? haptic.heavy() : rk >= 2 ? haptic.ok() : haptic.tap();
   if (results.length === 1) {
     $('#res').innerHTML = `<div class="res-sub">${badge(best.rarity, 'lg')}</div>
@@ -137,6 +162,6 @@ function showResult(results, best) {
   }
   const sorted = [...results].sort((a, b) => rank(b.rarity) - rank(a.rarity));
   $('#res').innerHTML = `<div class="best">Лучший: ${badge(best.rarity)}<span>${esc(best.display)}</span></div>
-    <div class="rgrid">${sorted.map((p, i) => `<div class="cell r-${p.rarity} ${rank(p.rarity) >= 2 ? 'hot' : ''}" style="animation-delay:${i * 60}ms">
+    <div class="rgrid">${sorted.map((p, i) => `<div class="cell ${rarityClass(p.rarity)} ${rank(p.rarity) >= 2 ? 'hot' : ''}" style="animation-delay:${i * 60}ms">
       ${renderPlate(p, 'sm')}${badge(p.rarity)}</div>`).join('')}</div>`;
 }
