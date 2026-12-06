@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import mimetypes
+import traceback
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -128,12 +129,26 @@ def trade_rows(n: int, direction: str) -> list[dict]:
 
 
 class PreviewHandler(BaseHTTPRequestHandler):
-    server_version = "NOMERA-Preview/stdlib"
+    server_version = "NOMERA-Preview/9.0.2-stdlib"
 
     def log_message(self, fmt: str, *args: object) -> None:
         print("[preview] " + (fmt % args))
 
+    def _guard(self, handler) -> None:
+        """Keep handler exceptions as JSON responses instead of dropping the socket."""
+        try:
+            handler()
+        except Exception as exc:
+            traceback.print_exc()
+            if getattr(self, "_response_started", False):
+                return
+            try:
+                self._json({"error": f"Ошибка стенда: {exc}"}, 500)
+            except Exception:
+                traceback.print_exc()
+
     def _send(self, status: int, content: bytes, content_type: str) -> None:
+        self._response_started = True
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
@@ -176,6 +191,9 @@ class PreviewHandler(BaseHTTPRequestHandler):
         return value
 
     def do_GET(self) -> None:
+        self._guard(self._handle_get)
+
+    def _handle_get(self) -> None:
         path, query = self._query()
         if path == "/":
             self._index(query)
@@ -192,16 +210,16 @@ class PreviewHandler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self) -> None:
-        self._dispatch_write()
+        self._guard(self._dispatch_write)
 
     def do_PUT(self) -> None:
-        self._dispatch_write()
+        self._guard(self._dispatch_write)
 
     def do_PATCH(self) -> None:
-        self._dispatch_write()
+        self._guard(self._dispatch_write)
 
     def do_DELETE(self) -> None:
-        self._dispatch_write()
+        self._guard(self._dispatch_write)
 
     def _dispatch_write(self) -> None:
         path, query = self._query()
@@ -273,14 +291,19 @@ class PreviewHandler(BaseHTTPRequestHandler):
                      "cars", "garage", "duels/config", "duels/state", "duels/history", "trades/config", "trades/summary",
                      "trades/incoming", "trades/outgoing", "dm/summary", "dm/threads", "friends", "bonus/daily", "tasks",
                      "snowflake/status", "admin/me"}
-        post_paths = {"spin", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
+        post_paths = {"spin", "profile", "register", "top/featured", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
                       "garage/plate", "garage/plate/remove", "duels/preview", "duels/defense", "duels/start", "trades/create",
-                      "trades/notify", "dm/send", "dm/hide", "dm/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch"}
+                      "trades/notify", "dm/send", "dm/hide", "dm/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch",
+                      "workshop/craft", "upgrader/preview", "upgrader/run"}
+        get_paths.update({"garage/plate-candidates", "workshop/recipes", "upgrader/config"})
         car_detail = path.startswith("cars/") and path.split("/")[-1].isdigit()
         dynamic = car_detail or path.startswith("trades/player/") or \
                   (path.startswith("trades/") and path.rsplit("/", 1)[-1] in {"accept", "decline", "cancel"})
-        allowed = {"GET"} if path in get_paths or car_detail or dynamic and path.startswith("trades/player/") else \
-                  {"POST"} if path in post_paths or dynamic else set()
+        allowed = set()
+        if path in get_paths or car_detail or dynamic and path.startswith("trades/player/"):
+            allowed.add("GET")
+        if path in post_paths or dynamic:
+            allowed.add("POST")
         if method not in allowed:
             if not allowed:
                 print(f"[preview] API не покрыт стендом: {method} /api/{path}")
@@ -291,6 +314,13 @@ class PreviewHandler(BaseHTTPRequestHandler):
 
         if path == "admin/me": return self._json({"error": "Недоступно в стенде"}, 404)
         if path == "me": return self._json({"needs_registration": False, "profile": own})
+        if path in {"profile", "register"}:
+            updated = {**own, "nickname": body.get("nickname", own["nickname"]),
+                       "avatar": body.get("avatar", own["avatar"])}
+            if path == "register":
+                updated.update({"laurels": 500, "xp": 0, "level": 1, "free_spins": 10,
+                                "plates_count": 0, "score": 0, "total_spins": 0})
+            return self._json({"needs_registration": False, "profile": updated})
         if path in {"trades/summary", "dm/summary"}:
             return self._json({"incoming_pending": 3 if not empty else 0, "unread": 2 if not empty else 0,
                                "notify_trades": True, "notify_dm": True})
@@ -315,6 +345,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
             counts = {rarity: sum(item["rarity"] == rarity for item in plates(normal)) for rarity in RARITIES}
             counts["total"] = normal
             return self._json({**page(items, query, 24), "counts": counts})
+        if path == "garage/plate-candidates":
+            items = plates(normal)
+            if q.get("q"):
+                items = [item for item in items if q["q"].casefold() in item["display"].casefold()]
+            return self._json(page(items, query, 24))
         if path == "market/listings":
             items = listing_rows(normal)
             for field in ("country", "rarity"):
@@ -338,7 +373,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
                                                  "in_top": not empty, "top_limit": 200, "score": own["score"], "plates_count": own["plates_count"],
                                                  "total_players": 500, "car": None if empty else players(1)[0]["car"]})
         if path == "top/search": return self._json({"items": [] if empty else players(6)})
-        if path == "top/featured": return self._json({"featured": None if empty else plates(1)[0]})
+        if path == "top/featured":
+            if method == "POST":
+                display = (body.get("display") or "").strip()
+                return self._json({"featured": None if not display or empty else {**plates(1)[0], "display": display}})
+            return self._json({"featured": None if empty else plates(1)[0]})
         if path == "top/plates": return self._json(page([] if empty else plates(180 if scenario == "long" else 50), query, 50))
         if path == "cars":
             items = [car_public(car, car["car_id"] in {1, 5, 8}) for car in CATALOG]
@@ -360,6 +399,44 @@ class PreviewHandler(BaseHTTPRequestHandler):
             items = [] if empty else [{"car": car_public(car, True), "plate": plates(20)[i] if i % 2 == 0 else None}
                                       for i, car in enumerate(CATALOG[:5])]
             return self._json({"items": items, "cars_count": len(items), "collection_value": sum(item["car"]["price"] for item in items), "laurels": own["laurels"]})
+        if path == "workshop/recipes":
+            recipes = [
+                {"id": "common_to_rare", "from": "common", "from_name": "Обычный", "to": "rare", "to_name": "Редкий", "reward_type": "plate", "vip_days": None, "need": 20, "chance": 0.65},
+                {"id": "rare_to_epic", "from": "rare", "from_name": "Редкий", "to": "epic", "to_name": "Эпический", "reward_type": "plate", "vip_days": None, "need": 20, "chance": 0.65},
+                {"id": "mythic_vip", "from": "mythic", "from_name": "Мифический", "to": None, "to_name": None, "reward_type": "vip", "vip_days": 7, "need": 20, "chance": 0.65},
+            ]
+            countries = [{"code": code, "name": name, "regions": ["77", "99"] if code == "RU" else []}
+                         for code, name in zip(COUNTRIES, ["Россия", "Казахстан", "Беларусь", "Украина", "США", "Германия"])]
+            available = {rarity: (0 if empty else (24 if rarity == "common" else 21 if rarity == "rare" else 4)) for rarity in RARITIES}
+            return self._json({"recipes": recipes, "available": available, "countries": countries,
+                               "success_chance": 0.65, "xp_per_craft": 25, "vip_until": None})
+        if path == "workshop/craft":
+            result_plate = plates(1)[0]
+            reward = {"type": "plate", "plate": result_plate, "downgraded": False}
+            return self._json({"success": True, "recipe": body.get("recipe", "common_to_rare"),
+                               "reward": reward, "burned": [item["display"] for item in plates(20)],
+                               "burned_count": 20, "gained_xp": 25, "xp": own["xp"] + 25,
+                               "level": own["level"], "xp_into_level": 60, "xp_for_next": 500})
+        if path == "upgrader/config":
+            points = dict(zip(RARITIES, [1, 3, 8, 20, 50]))
+            targets = [{"id": rarity, "name": RARITY_NAMES[rarity], "points": points[rarity],
+                        "allowed_rarities": RARITIES[:index]} for index, rarity in enumerate(RARITIES[1:], 1)]
+            countries = [{"code": code, "name": name, "regions": ["77", "99"] if code == "RU" else []}
+                         for code, name in zip(COUNTRIES, ["Россия", "Казахстан", "Беларусь", "Украина", "США", "Германия"])]
+            return self._json({"points": points, "targets": targets,
+                               "formula": {"chance": "clamp(points / (target * divisor), min, max)", "divisor": 3, "min": 0.01, "max": 0.75},
+                               "min_plates": 1, "max_plates": 20, "runs_per_hour": 5, "countries": countries})
+        if path == "upgrader/preview":
+            target = body.get("target", "rare")
+            count = len(body.get("plate_ids", []))
+            return self._json({"target": target, "count": count, "points": max(1, count * 3),
+                               "target_points": 3, "chance": 0.35, "chance_percent": 35.0,
+                               "can_run": count >= 1, "reason": None if count >= 1 else "Нужно минимум 1 номер."})
+        if path == "upgrader/run":
+            return self._json({"success": True, "target": body.get("target", "rare"), "chance": 0.35,
+                               "chance_percent": 35.0, "points": 12,
+                               "reward": {"type": "plate", "plate": plates(1)[0], "downgraded": False},
+                               "burned": [item["display"] for item in plates(4)], "burned_count": 4})
         if path == "duels/config": return self._json({"daily_limit": 5, "tier_range": 2, "rewards": {"win": 20, "loss": 0}})
         if path == "duels/state": return self._json({"wins": 14, "losses": 5, "winrate": 73.7, "attacks_left": 3, "daily_limit": 5,
                                                       "defense": {"car_id": 1, "is_auto": False, "side": "defense"}})
@@ -396,8 +473,13 @@ class PreviewHandler(BaseHTTPRequestHandler):
         self._json({"error": "Не найдено (стенд)"}, 404)
 
 
+class PreviewHTTPServer(ThreadingHTTPServer):
+    # Avoid Windows SO_REUSEADDR choosing unpredictably between two preview instances.
+    allow_reuse_address = False
+
+
 def main() -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", 8800), PreviewHandler)
+    server = PreviewHTTPServer(("127.0.0.1", 8800), PreviewHandler)
     print("NOMERA preview: http://127.0.0.1:8800/ (127.0.0.1:8800 only)")
     try:
         server.serve_forever()
