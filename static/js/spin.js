@@ -1,20 +1,29 @@
-/* Вкладка «Крутить»: выбор страны, бесплатный запас, анимация ленты, результат */
+/* Вкладка «Крутить»: только ручной claim, одна прокрутка, состояние сервера — источник истины. */
 import { $, api, esc, toast, haptic } from './api.js';
-import { COUNTRIES, RARITY_ORDER, badge, flag, rank, renderPlate, renderLargePlate, updatePlateSnow, randomPlate } from './plate.js';
+import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, rank, renderLargePlate, updatePlateSnow, randomPlate } from './plate.js';
 import { state, applySpin } from './profile.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
 import { firGarlandSVG } from './festive.js';
 import { sfx } from './sound.js';
+import { openModal } from './car-view.js';
+import { openAntiskip } from './antiskip.js';
 
-const st = { free: 0, max: 10, regen: 360, deadline: 0, busy: false, warned: false };
+const st = { free: 0, max: 10, regen: 360, deadline: 0, busy: false, warned: false,
+  pending: null, pendingDeadline: 0, interval: 0 };
 let holdUntil = 0;
-// Идёт прокрутка или только что показан результат (золотая снежинка в это время не появляется)
-export const spinBusy = () => st.busy || Date.now() < holdUntil;
-const rarityClass = (value) => RARITY_ORDER.includes(value) ? `r-${value}` : '';
+let statusRequest = 0;
 let country = localStorage.getItem('country');
 if (!COUNTRIES[country]) country = 'RU';
 let oddsRequest = 0;
 let oddsCache = null;
+const motionReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rarityClass = (value) => RARITY_ORDER.includes(value) ? `r-${value}` : '';
+const lockIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>';
+const stashIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-stash"/></svg>';
+const spinIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spin"/></svg>';
+
+// Идёт запрос, вращение или коротко показывается его результат.
+export const spinBusy = () => st.busy || Date.now() < holdUntil;
 
 export function mountSpin() {
   $('#tab-spin').innerHTML = `<h1 class="h1">Крутить</h1>
@@ -28,28 +37,33 @@ export function mountSpin() {
         <div class="lau"><small>Ваш запас</small><b id="lau-txt">🌿 0</b><span>лавров</span></div>
       </div>
     </div>
-    <div class="spin-btns"><button class="btn" id="spin1"></button><button class="btn ghost" id="spin10"></button></div>
-    <div class="stage">
+    <div class="spin-btns" id="spin-start-actions">
+      <button class="btn spin-main" id="spin-main" data-action="spin">Крутить<small>бесплатно</small></button>
+      <button class="spin-lock" data-action="antiskip" aria-label="Антискип" title="Антискип">${lockIcon}</button>
+    </div>
+    <div class="stage" id="spin-stage">
       ${firGarlandSVG()}
       <div class="spin-result-title">Ваш новый номер</div>
-      <div class="reel" id="reel"><div class="track" id="track"></div><div class="flash"></div></div>
+      <div class="reel idle" id="reel"><div class="track" id="track"></div><div class="flash"></div></div>
       <div class="res" id="res"></div>
+      <div class="spin-actions" id="spin-actions" hidden></div>
     </div>
     <section class="spin-odds card" id="spin-odds" aria-label="Комбинации гражданских номеров"></section>`;
+
   bindSelectRows($('#tab-spin'), ({ id, value }) => {
     if (id !== 'dd') return;
     country = value; localStorage.setItem('country', country); renderDd(); haptic.sel();
-    if (!st.busy) idle();
+    if (!st.busy && !st.pending) idle();
   });
   renderDd(); renderStats(); idle(); loadOdds();
-  $('#spin1').onclick = () => doSpin(1);
-  $('#spin10').onclick = () => doSpin(10);
-  setInterval(tick, 1000);
+  $('#tab-spin').addEventListener('click', handleSpinClick);
+  if (st.interval) clearInterval(st.interval);
+  st.interval = setInterval(tick, 250);
   loadStatus();
 }
-export const showSpin = () => loadStatus();   // при возврате на вкладку сверяемся с сервером
 
-/* ---------- Состояние и подписи ---------- */
+export const showSpin = () => loadStatus();  // повторная проверка при каждом возврате на вкладку
+
 function renderDd() {
   const root = $('#dd');
   if (!root) return;
@@ -57,17 +71,19 @@ function renderDd() {
     valueHtml: `${flag(country)}<span>${esc(COUNTRIES[country].name)}</span>`,
     options: Object.entries(COUNTRIES).map(([code, item]) => ({ value: code, label: item.name, leadingHtml: flag(code) })) });
 }
-// Что спишется: сначала бесплатные, остальное лаврами (как на сервере)
-const cost = (n) => (st.free >= n ? 'бесплатно' : st.free === 0 ? `−${n} 🌿` : `${st.free} беспл. + ${n - st.free} 🌿`);
+
+// Сначала используется бесплатный запас, затем лавры — по серверным значениям статуса.
+const cost = () => (st.free > 0 ? 'Бесплатно' : '−1 🌿');
 function renderStats() {
   $('#free-txt').textContent = `${st.free}/${st.max}`;
   $('#lau-txt').textContent = `🌿 ${state.profile?.laurels ?? 0}`;
   const progress = $('#free-progress');
   if (progress) progress.style.width = `${st.max ? Math.min(100, Math.max(0, st.free / st.max * 100)) : 0}%`;
-  $('#spin1').innerHTML = `Крутить x1<small>${cost(1)}</small>`;
-  $('#spin10').innerHTML = `Крутить x10<small>${cost(10)}</small>`;
-  renderTimer();
+  const main = $('#spin-main');
+  if (main) main.innerHTML = `Крутить<small>${cost()}</small>`;
+  renderTimer(); renderPendingActions();
 }
+
 async function loadOdds() {
   const request = ++oddsRequest;
   try {
@@ -75,99 +91,251 @@ async function loadOdds() {
     if (request !== oddsRequest || !$('#spin-odds')) return;
     const rarities = oddsCache.rarities || [];
     const valid = rarities.filter((item) => RARITY_ORDER.includes(item.id));
-    const segments = valid.map((item) => `<i class="rarity-segment r-${item.id}" style="--segment:${Math.min(100, Math.max(0, Number(item.weight_percent) || 0))}" title="${esc(item.name)}: ${esc(item.weight_percent)}%"></i>`).join('');
-    const labels = valid.map((item) => `<span><i class="rarity-dot r-${item.id}"></i>${esc(item.name)} <b>${esc(item.weight_percent)}%</b></span>`).join('');
+    const segments = valid.map((item) => `<i class="rarity-segment r-${esc(item.id)}" style="--segment:${Math.min(100, Math.max(0, Number(item.weight_percent) || 0))}" title="${esc(item.name)}: ${esc(item.weight_percent)}%"></i>`).join('');
+    const labels = valid.map((item) => `<span><i class="rarity-dot r-${esc(item.id)}"></i>${esc(item.name)} <b>${esc(item.weight_percent)}%</b></span>`).join('');
     $('#spin-odds').innerHTML = `<div class="spin-odds-head"><b>Комбинации гражданских номеров</b><a href="#" data-odds>Все типы и шансы выпадения <span>›</span></a></div>
       <div class="rarity-strip" role="img" aria-label="Шансы выпадения по редкости">${segments}</div><div class="rarity-legend">${labels}</div>`;
     $('#spin-odds').onclick = (event) => { if (event.target.closest('[data-odds]')) { event.preventDefault(); document.dispatchEvent(new CustomEvent('screen', { detail: 'odds' })); } };
   } catch { /* Плашка шансов необязательна при временной ошибке API. */ }
 }
+
 function renderTimer() {
   const el = $('#free-timer');
+  if (!el) return;
   if (st.free >= st.max || !st.deadline) { el.textContent = 'Запас полон'; return; }
   const s = Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000));
   el.textContent = `Следующая через ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
-function setStatus(d) {
-  st.free = d.free_spins; st.max = d.free_spins_max ?? st.max; st.regen = d.regen_seconds ?? st.regen;
-  st.deadline = st.free < st.max ? Date.now() + (d.next_free_in || 1) * 1000 : 0;
-}
-function tick() {   // локальный отсчёт: +1 бесплатная каждые regen секунд
-  let changed = false;
-  while (st.deadline && st.free < st.max && Date.now() >= st.deadline) { st.free++; st.deadline += st.regen * 1000; changed = true; }
-  if (st.free >= st.max) st.deadline = 0;
-  changed ? renderStats() : renderTimer();
-}
-async function loadStatus() {
-  if (st.busy) return;
-  try {
-    const d = await api('/api/spin/status');
-    setStatus(d); applySpin({ laurels: d.laurels }); renderStats();
-  } catch (e) { if (!st.warned) { st.warned = true; toast(e.message); } }
-}
-const setBusy = (b) => { st.busy = b; ['#spin1', '#spin10', '#dd-btn'].forEach((s) => ($(s).disabled = b)); };
 
-/* ---------- Анимация ---------- */
-function idle() {
-  $('#reel').className = 'reel idle';
+function setPending(pending) {
+  st.pending = pending || null;
+  const left = Math.max(0, Number(st.pending?.lock_seconds_left) || 0);
+  st.pendingDeadline = st.pending?.protected && left ? performance.now() + left * 1000 : 0;
+  setPendingDot(Boolean(st.pending));
+}
+
+function setStatus(data) {
+  st.free = Number(data.free_spins ?? st.free);
+  st.max = Number(data.free_spins_max ?? st.max);
+  st.regen = Number(data.regen_seconds ?? st.regen);
+  st.deadline = st.free < st.max && Number(data.next_free_in) > 0
+    ? Date.now() + Number(data.next_free_in) * 1000 : 0;
+  if (Object.hasOwn(data, 'pending')) setPending(data.pending);
+}
+
+function setPendingDot(on) {
+  document.querySelector('#nav button[data-tab="spin"]')?.classList.toggle('has-dot', on);
+}
+
+function remainingLock() {
+  return st.pendingDeadline ? Math.max(0, Math.ceil((st.pendingDeadline - performance.now()) / 1000)) : 0;
+}
+
+function renderPendingActions() {
+  const actions = $('#spin-actions');
+  if (!actions || !st.pending) return;
+  const locked = Boolean(st.pending.protected && remainingLock() > 0);
+  actions.innerHTML = `<button class="btn spin-claim" data-action="claim" ${st.busy ? 'disabled' : ''}>${stashIcon}<span>На склад</span></button>
+    <button class="btn ghost spin-next" data-action="spin" ${st.busy || locked ? 'disabled' : ''}>${spinIcon}<span>Крутить дальше${locked ? ` · ${remainingLock()}` : ''}<small>${esc(cost())}</small></span></button>
+    <button class="spin-lock" data-action="antiskip" aria-label="Антискип" title="Антискип" ${st.busy ? 'disabled' : ''}>${lockIcon}</button>`;
+}
+
+function renderPending(pending) {
+  const startActions = $('#spin-start-actions'), actions = $('#spin-actions');
+  if (!startActions || !actions) return;
+  if (!pending) { startActions.hidden = false; actions.hidden = true; idle(); return; }
+  startActions.hidden = true; actions.hidden = false;
+  const plate = pending.plate;
+  const reason = pending.matched === 'auto_rarity'
+    ? `Автозащита: ${esc((RARITY[plate.rarity]?.name || plate.rarity || '').toLowerCase())}`
+    : 'Защита: антискип';
+  const protect = pending.protected
+    ? `<div class="spin-protection">${lockIcon}<span>${reason}</span><b id="spin-lock-count">${remainingLock() ? `${remainingLock()} сек` : 'Подтверждение при пропуске'}</b></div>`
+    : '';
+  $('#reel').className = `reel pending fx ${rarityClass(plate.rarity)}`;
   $('#track').style.cssText = '';
-  $('#track').innerHTML = `<div class="row">${renderLargePlate(randomPlate(country))}</div>`;
+  $('#track').innerHTML = `<div class="row">${renderLargePlate(plate)}</div>`;
   updatePlateSnow($('#track'));
-  $('#res').innerHTML = '<div class="hint-c">Выбери страну и нажми «Крутить»</div>';
-}
-// Лента из случайных номеров; последний в ленте — РЕАЛЬНЫЙ результат. Быстрый старт, плавное торможение.
-function playReel(final) {
-  const track = $('#track'), n = 30;
-  const rows = Array.from({ length: n }, () => renderLargePlate(randomPlate(final.country)));
-  rows.push(renderLargePlate(final));
-  track.style.transition = 'none'; track.style.transform = 'translateY(0)';
-  track.innerHTML = rows.map((h) => `<div class="row">${h}</div>`).join('');
-  updatePlateSnow(track);
-  $('#reel').className = 'reel go';
-  const rh = track.firstElementChild.offsetHeight;   // чтение размеров заодно сбрасывает стиль
-  track.style.transition = 'transform 2.3s cubic-bezier(.08,.7,.12,1)';
-  track.style.transform = `translateY(${-n * rh}px)`;
-  return new Promise((res) => {
-    let done = false, fallback = 0;
-    const ticks = setInterval(() => sfx.play('spin_tick'), 180);
-    const fin = () => { if (done) return; done = true; clearInterval(ticks); clearTimeout(fallback); track.removeEventListener('transitionend', fin); res(); };
-    track.addEventListener('transitionend', fin);
-    fallback = setTimeout(fin, 2700);   // страховка, если transitionend не придёт
-  });
+  $('#res').innerHTML = `<div class="spin-result-rarity ${rarityClass(plate.rarity)}"><i></i>${badge(plate.rarity, 'lg')}</div>
+    ${protect}<div class="spin-result-caption">Забрать или испытать удачу ещё раз?</div>`;
+  renderPendingActions();
 }
 
-async function doSpin(count) {
-  if (st.busy) return;
-  setBusy(true);
-  const lvl0 = state.profile?.level ?? 1;
+function idle() {
+  const reel = $('#reel'), track = $('#track'), result = $('#res');
+  if (!reel || !track || !result) return;
+  reel.className = 'reel idle';
+  track.style.cssText = '';
+  track.innerHTML = `<div class="row">${renderLargePlate(randomPlate(country))}</div>`;
+  updatePlateSnow(track);
+  result.innerHTML = '<div class="hint-c">Выбери страну и нажми «Крутить»</div>';
+  const actions = $('#spin-actions'); if (actions) actions.hidden = true;
+  const start = $('#spin-start-actions'); if (start) start.hidden = false;
+}
+
+function tick() {
+  if (st.deadline && st.free < st.max && Date.now() >= st.deadline) {
+    while (st.deadline && st.free < st.max && Date.now() >= st.deadline) {
+      st.free++; st.deadline += st.regen * 1000;
+    }
+    if (st.free >= st.max) st.deadline = 0;
+    renderStats();
+  } else renderTimer();
+  if (st.pending) {
+    renderPendingActions();
+    const counter = $('#spin-lock-count');
+    if (counter) counter.textContent = remainingLock() ? `${remainingLock()} сек` : 'Подтверждение при пропуске';
+  }
+}
+
+async function loadStatus(force = false) {
+  if (st.busy && !force) return;
+  const request = ++statusRequest;
   try {
-    let r;
-    try { r = await api('/api/spin', { method: 'POST', body: { country, count } }); }
-    catch (e) { sfx.play('fail'); toast(e.message); haptic.err(); return; }   // текст берётся из поля error
+    const data = await api('/api/spin/status');
+    if (request !== statusRequest) return;
+    setStatus(data); applySpin({ laurels: data.laurels }); renderStats(); renderPending(st.pending);
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    if (force || !st.warned) { st.warned = true; toast(error.message); }
+  }
+}
+
+function setBusy(value) {
+  st.busy = value;
+  const dropdown = $('#dd-btn'); if (dropdown) dropdown.disabled = value;
+  const start = $('#spin-main'), locks = document.querySelectorAll('#tab-spin .spin-lock');
+  if (start) start.disabled = value;
+  locks.forEach((button) => { button.disabled = value; });
+  renderPendingActions();
+}
+
+function handleSpinClick(event) {
+  const action = event.target.closest('[data-action]')?.dataset.action;
+  if (!action) return;
+  if (action === 'antiskip') { sfx.play('tap'); openAntiskip(); }
+  else if (action === 'claim') { sfx.play('tap'); claimPending(); }
+  else if (action === 'spin') { sfx.play('tap'); advanceSpin(); }
+}
+
+function advanceSpin() {
+  if (st.busy) return;
+  if (st.pending?.protected) {
+    if (remainingLock() > 0) return;
+    showSkipConfirmation();
+    return;
+  }
+  spinOne(false);
+}
+
+function showSkipConfirmation() {
+  const modal = openModal(`<div class="mcard gold spin-confirm-card">
+    <h2>Пропустить этот номер?</h2><p>Он будет потерян, если вы продолжите прокрутку.</p>
+    <div class="spin-confirm-actions"><button class="btn ghost" data-stay>Оставить</button><button class="btn" data-skip>Пропустить</button></div>
+  </div>`, { top: true });
+  modal.el.querySelector('[data-stay]').onclick = () => { sfx.play('tap'); modal.close(); };
+  modal.el.querySelector('[data-skip]').onclick = () => { sfx.play('tap'); modal.close(); spinOne(true); };
+}
+
+function setServerLock(seconds) {
+  if (!st.pending) return;
+  st.pending = { ...st.pending, protected: true };
+  st.pendingDeadline = performance.now() + Math.max(0, Number(seconds) || 0) * 1000;
+  renderPending(st.pending);
+}
+
+async function spinOne(confirmSkip) {
+  if (st.busy) return;
+  st.busy = true; statusRequest++;
+  setBusy(true);
+  const previousLevel = state.profile?.level ?? 1;
+  try {
+    const body = { country, count: 1, manual_claim: true };
+    if (confirmSkip) body.confirm_skip = true;
+    const result = await api('/api/spin', { method: 'POST', body });
+    if (!result.pending?.plate) {
+      applySpin(result); await loadStatus(true);
+      throw new Error('В ответе сервера отсутствует новый номер.');
+    }
     sfx.play('spin_start');
-    setStatus(r); applySpin(r); renderStats();               // шапка, XP, уровень, баланс
-    document.dispatchEvent(new CustomEvent('plates:changed'));   // склад обновится при открытии
-    const best = r.results.reduce((a, b) => (rank(b.rarity) > rank(a.rarity) ? b : a));
-    $('#res').innerHTML = '';
-    await playReel(best);
-    showResult(r.results, best);
-    if (r.level > lvl0) setTimeout(() => toast(`Новый уровень: ${r.level} 🎉`), 900);
+    setStatus(result); applySpin(result); renderStats(); renderPending(result.pending);
+    await playSymbols(result.pending.plate);
+    holdUntil = Date.now() + 2600;
+    sfx.play(`spin_result_${RARITY_ORDER.includes(result.pending.plate.rarity) ? result.pending.plate.rarity : 'common'}`);
+    const rarityRank = rank(result.pending.plate.rarity);
+    rarityRank >= 4 ? haptic.heavy() : rarityRank >= 2 ? haptic.ok() : haptic.tap();
+    renderPending(st.pending);
+    if (result.level > previousLevel) setTimeout(() => toast(`Новый уровень: ${result.level} 🎉`), 900);
+  } catch (error) {
+    sfx.play('fail'); haptic.err();
+    if (error.code === 'spin_locked') {
+      setServerLock(error.retry_after); toast(error.message || 'Подождите перед следующей прокруткой.');
+      await loadStatus(true);  // уточняем причину защиты и оставшееся время по серверному статусу
+    } else if (error.code === 'skip_confirm_required') {
+      if (!st.pending) await loadStatus(true);
+      if (st.pending) { st.pending = { ...st.pending, protected: true }; renderPending(st.pending); }
+      showSkipConfirmation();
+    } else if (error.code === 'pending_conflict' || error.code === 'no_pending') {
+      toast(error.message); await loadStatus(true);
+    } else toast(error.message);
   } finally { setBusy(false); }
 }
 
-function showResult(results, best) {
-  holdUntil = Date.now() + 4000;
-  const rk = rank(best.rarity);
-  sfx.play(`spin_result_${RARITY_ORDER.includes(best.rarity) ? best.rarity : 'common'}`);
-  $('#reel').className = `reel ${rarityClass(best.rarity)} fx`;   // вспышка и свечение для epic и выше — в CSS
-  rk >= 4 ? haptic.heavy() : rk >= 2 ? haptic.ok() : haptic.tap();
-  if (results.length === 1) {
-    $('#res').innerHTML = `<div class="res-sub">${badge(best.rarity, 'lg')}</div>
-      <div class="res-sub">${flag(best.country)}${COUNTRIES[best.country].name}</div>`;
-    return;
-  }
-  const sorted = [...results].sort((a, b) => rank(b.rarity) - rank(a.rarity));
-  $('#res').innerHTML = `<div class="best">Лучший: ${badge(best.rarity)}<span>${esc(best.display)}</span></div>
-    <div class="rgrid">${sorted.map((p, i) => `<div class="cell ${rarityClass(p.rarity)} ${rank(p.rarity) >= 2 ? 'hot' : ''}" style="animation-delay:${i * 60}ms">
-      ${renderPlate(p, 'sm')}${badge(p.rarity)}</div>`).join('')}</div>`;
+function playSymbols(plate) {
+  const reel = $('#reel'), track = $('#track');
+  const canAnimate = !motionReduced();
+  reel.className = `reel ${rarityClass(plate.rarity)} ${canAnimate ? 'spinning' : 'pending'}`;
+  track.style.cssText = '';
+  track.innerHTML = `<div class="row">${renderLargePlate(plate, { rolling: canAnimate })}</div>`;
+  updatePlateSnow(track);
+  if (!canAnimate) return Promise.resolve();
+
+  const plateNode = track.querySelector('.pl');
+  const slots = [...track.querySelectorAll('.plate-symbol-slot')];
+  const longestDelay = slots.reduce((n, slot) => Math.max(n, Number.parseFloat(getComputedStyle(slot).getPropertyValue('--spin-delay')) || 0), 0);
+  const duration = 1220;
+  plateNode?.getBoundingClientRect();  // фиксируем исходное положение перед CSS transition
+  sfx.play('spin_tick');
+  const tickTimer = setInterval(() => sfx.play('spin_tick'), 180);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true; clearInterval(tickTimer); plateNode?.classList.remove('rolling'); resolve();
+    };
+    requestAnimationFrame(() => plateNode?.classList.add('rolling'));
+    setTimeout(finish, duration + longestDelay + 60);
+  });
+}
+
+async function claimPending() {
+  if (st.busy || !st.pending) return;
+  st.busy = true; statusRequest++;
+  setBusy(true);
+  try {
+    const result = await api('/api/spin/claim', { method: 'POST' });
+    sfx.play('success'); haptic.ok(); applySpin(result);
+    await animateToStash();
+    st.pending = null; st.pendingDeadline = 0; setPendingDot(false);
+    document.dispatchEvent(new Event('plates:changed'));
+    renderStats(); renderPending(null); toast('Номер добавлен на склад');
+  } catch (error) {
+    sfx.play('fail'); haptic.err(); toast(error.message);
+    if (error.code === 'no_pending' || error.code === 'pending_conflict') await loadStatus(true);
+  } finally { setBusy(false); }
+}
+
+async function animateToStash() {
+  if (motionReduced()) return;
+  const card = $('#spin-stage'), stash = document.querySelector('#nav button[data-tab="stash"]');
+  if (!card || !stash || typeof card.animate !== 'function') return;
+  const a = card.getBoundingClientRect(), b = stash.getBoundingClientRect();
+  const dx = b.left + b.width / 2 - (a.left + a.width / 2);
+  const dy = b.top + b.height / 2 - (a.top + a.height / 2);
+  try {
+    await card.animate([
+      { transform: 'translate(0,0) scale(1)', opacity: 1 },
+      { transform: `translate(${dx}px,${dy}px) scale(.14)`, opacity: .14 },
+    ], { duration: 420, easing: 'cubic-bezier(.2,.8,.25,1)' }).finished;
+  } catch { /* отменённая анимация не меняет результат claim */ }
 }

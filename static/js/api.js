@@ -32,12 +32,21 @@ export async function api(path, opts = {}) {
       method: opts.method || 'GET',
       headers: { 'Authorization': 'tma ' + tg.initData, 'Content-Type': 'application/json' },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
+      signal: opts.signal,
     });
-  } catch {
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error;
     throw new Error('Нет связи с сервером. Проверьте интернет.');
   }
   let data = {};
   try { data = await r.json(); } catch { /* не JSON */ }
-  if (!r.ok) throw new Error(data.error || `Ошибка сервера (${r.status})`);
+  if (!r.ok) {
+    const error = new Error(data.error || (typeof data.detail === 'string' ? data.detail : '') || `Ошибка сервера (${r.status})`);
+    error.code = data.code;
+    error.status = r.status;
+    error.retry_after = data.retry_after;
+    error.data = data;
+    throw error;
+  }
   return data;
 }

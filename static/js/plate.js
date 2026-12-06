@@ -32,26 +32,46 @@ const FLAGS = {
 export const flag = (c) => `<svg class="fl" viewBox="0 0 30 20" aria-hidden="true">${FLAGS[c] || ''}</svg>`;
 export const badge = (r, cls = '') => `<span class="badge r-${esc(r)} ${esc(cls)}">${RARITY[r]?.name || esc(r)}</span>`;
 
+const LATIN_ROLL_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const ROLL_LETTERS = {
+  RU: 'АВЕКМНОРСТУХ', UA: 'ABCEHIKMOPTX', BY: 'ABEIKMHOPCTX',
+  KZ: LATIN_ROLL_LETTERS, GE: LATIN_ROLL_LETTERS,
+  AM: LATIN_ROLL_LETTERS, US: LATIN_ROLL_LETTERS, DE: LATIN_ROLL_LETTERS,
+  FR: LATIN_ROLL_LETTERS, GB: LATIN_ROLL_LETTERS, IT: LATIN_ROLL_LETTERS,
+  ES: LATIN_ROLL_LETTERS, PL: LATIN_ROLL_LETTERS, AE: LATIN_ROLL_LETTERS,
+};
+const rollText = (value, country, seq) => Array.from(String(value ?? '')).map((ch) => {
+  if (!/[\p{L}\d]/u.test(ch)) return esc(ch);
+  const pool = /^\d$/.test(ch) ? '0123456789' : (ROLL_LETTERS[country] || 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+  const count = 6 + Math.floor(Math.random() * 3);
+  const strip = Array.from({ length: count - 1 }, () => pool[Math.floor(Math.random() * pool.length)]);
+  strip.push(ch);   // Последняя ячейка ленты — подтверждённый сервером символ.
+  const delay = Math.min(seq.value * 18, 240); seq.value++;
+  return `<span class="plate-symbol-slot" style="--spin-delay:${delay}ms;--spin-steps:${count - 1}"><span class="plate-symbol-strip">${strip.map((x) => `<i>${esc(x)}</i>`).join('')}</span></span>`;
+}).join('');
+
 /* renderPlate(plate, size): plate = {display, country, region}, size = 'sm' | 'md' | 'lg'.
    Возвращает HTML-строку. Все размеры внутри знака в em, поэтому он масштабируется от размера шрифта. */
-export function renderPlate(p, size = 'md') {
-  const c = p.country, d = String(p.display || ''), reg = esc(p.region ?? '');
+export function renderPlate(p, size = 'md', options = {}) {
+  const c = p.country, d = String(p.display || ''), rolling = options.rolling === true, seq = { value: 0 };
+  const text = (value) => rolling ? rollText(value, c, seq) : esc(value);
   let main = d;                                              // «основной» текст без блока региона
-  if (c === 'RU') main = d.split(' ')[0];                    // «А777АА 77»  -> «А777АА»
-  else if (c === 'BY') main = d.split('-')[0];               // «1234 AB-7»  -> «1234 AB»
-  else if (c === 'KZ') main = d.slice(0, d.lastIndexOf(' ')); // «123 ABC 02» -> «123 ABC»
+  let region = p.region == null ? '' : String(p.region);
+  if (c === 'RU') { [main] = d.split(' '); if (!region) region = d.split(' ')[1] || ''; } // «А777АА 77»
+  else if (c === 'BY') { main = d.split('-')[0]; if (!region) region = d.split('-')[1] || ''; } // «1234 AB-7»
+  else if (c === 'KZ') { main = d.slice(0, d.lastIndexOf(' ')); if (!region) region = d.slice(d.lastIndexOf(' ') + 1); } // «123 ABC 02»
   const padX = Math.max(.15, .5 - .015 * Math.max(0, Array.from(main).length - 1));
-  const tx = `<span class="tx" style="--plate-pad-x:${padX}em">${esc(main)}</span>`;
+  const tx = `<span class="tx" style="--plate-pad-x:${padX}em">${text(main)}</span>`;
   const side = `<span class="side">${flag(c)}<em>${esc(c)}</em></span>`;  // национальная полоса слева
   let inner;
-  if (c === 'RU') inner = `${tx}<span class="reg"><b>${reg}</b><i>RUS ${flag('RU')}</i></span>`;
-  else if (c === 'BY') inner = `${tx}<span class="reg"><b>${reg}</b><i>${flag('BY')}</i></span>`;
-  else if (c === 'KZ') inner = `${side}${tx}<span class="reg"><b>${reg}</b></span>`;
+  if (c === 'RU') inner = `${tx}<span class="reg"><b>${text(region)}</b><i>RUS ${flag('RU')}</i></span>`;
+  else if (c === 'BY') inner = `${tx}<span class="reg"><b>${text(region)}</b><i>${flag('BY')}</i></span>`;
+  else if (c === 'KZ') inner = `${side}${tx}<span class="reg"><b>${text(region)}</b></span>`;
   else inner = `${side}${tx}`;                               // UA, GE и остальные форматы без отдельного региона
-  return `<span class="pl ${size} pl-${esc(c)}" role="img" aria-label="${esc(d)}">${inner}</span>`;
+  return `<span class="pl ${size} pl-${esc(c)}${rolling ? ' roll-ready' : ''}" role="img" aria-label="${esc(d)}">${inner}</span>`;
 }
 
-export const renderLargePlate = (p) => `<span class="plate-snow">${snowCapSVG()}${renderPlate(p, 'lg')}</span>`;
+export const renderLargePlate = (p, options = {}) => `<span class="plate-snow">${snowCapSVG()}${renderPlate(p, 'lg', options)}</span>`;
 
 export function updatePlateSnow(root = document) {
   root.querySelectorAll('.plate-snow').forEach((wrap) => {

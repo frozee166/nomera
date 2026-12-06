@@ -64,7 +64,7 @@ export function setTradeCount(value) {
 export function applySpin(r) {
   if (!state.profile) return;
   const patch = {};
-  ['laurels', 'xp', 'level', 'xp_into_level', 'xp_for_next', 'duel_wins', 'duel_losses'].forEach((k) => { if (r[k] !== undefined) patch[k] = r[k]; });
+  ['laurels', 'xp', 'level', 'xp_into_level', 'xp_for_next', 'duel_wins', 'duel_losses', 'score', 'plates_count'].forEach((k) => { if (r[k] !== undefined) patch[k] = r[k]; });
   setProfile({ ...state.profile, ...patch });
 }
 
