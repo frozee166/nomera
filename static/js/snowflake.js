@@ -4,6 +4,59 @@ import { applySpin } from './profile.js';
 import { spinBusy } from './spin.js';
 import { sfx } from './sound.js';
 
+export const SNOW_BUILDUP_SECONDS = 60;
+const BUILDUP_MS = SNOW_BUILDUP_SECONDS * 1000;
+const SNOW_SPEED = (() => {
+  const value = Number(new URLSearchParams(location.search).get('snowspeed'));
+  return Number.isFinite(value) && value > 0 ? value : 1;
+})();
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let buildupElapsed = 0, buildupLast = 0, buildupTimer = 0, buildupActive = false;
+const paintSnowLevel = () => document.documentElement.style.setProperty('--snow-level', String(Math.min(1, buildupElapsed / BUILDUP_MS)));
+paintSnowLevel();
+
+function stopSnowBuildup() {
+  if (buildupActive && buildupLast) {
+    buildupElapsed += Math.max(0, performance.now() - buildupLast) * SNOW_SPEED;
+    buildupLast = 0;
+    paintSnowLevel();
+  }
+  buildupActive = false;
+  if (buildupTimer) { clearInterval(buildupTimer); buildupTimer = 0; }
+}
+
+function advanceSnowBuildup() {
+  const now = performance.now();
+  if (buildupLast) buildupElapsed += Math.max(0, now - buildupLast) * SNOW_SPEED;
+  buildupLast = now;
+  paintSnowLevel();
+  if (buildupElapsed >= BUILDUP_MS) {
+    buildupElapsed = BUILDUP_MS;
+    buildupLast = 0;
+    paintSnowLevel();
+    if (buildupTimer) { clearInterval(buildupTimer); buildupTimer = 0; }
+  }
+}
+
+export function setSnowBuildupEnabled(enabled) {
+  if (!enabled || document.hidden) { stopSnowBuildup(); return; }
+  buildupActive = true;
+  if (reducedMotion.matches) {
+    buildupElapsed = BUILDUP_MS;
+    buildupLast = 0;
+    paintSnowLevel();
+    if (buildupTimer) { clearInterval(buildupTimer); buildupTimer = 0; }
+    return;
+  }
+  if (buildupElapsed >= BUILDUP_MS || buildupTimer) return;
+  buildupLast = performance.now();
+  buildupTimer = setInterval(advanceSnowBuildup, 1000);
+}
+
+reducedMotion.addEventListener?.('change', (event) => {
+  if (event.matches && buildupActive) setSnowBuildupEnabled(true);
+});
+
 const POLL_MS = 60_000;            // проверка статуса раз в минуту (и при запуске)
 const FLY_MS = 12_000;             // если не поймали за 12 секунд, улетает
 const MISS_COOLDOWN_MS = 180_000;  // после пропуска не показываем снова минимум 3 минуты

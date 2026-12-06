@@ -5,7 +5,7 @@ import { mountSpin, showSpin } from './spin.js';
 import { mountInventory, showInventory } from './inventory.js';
 import { openBonuses, closeBonuses, initBonusBadge } from './bonuses.js';
 import { openFriends } from './friends.js';
-import { initSnowflake } from './snowflake.js';
+import { initSnowflake, setSnowBuildupEnabled } from './snowflake.js';
 import { mountMarket, showMarket } from './market.js';
 import { openSell } from './market-sell.js';
 import { openLookup } from './lookup.js';
@@ -76,12 +76,17 @@ function initSnow() {
     btn.classList.toggle('on', on); btn.classList.toggle('off', !on);
     btn.setAttribute('aria-pressed', String(on));
     document.documentElement.dataset.snowEnabled = String(on);
+    setSnowBuildupEnabled(on && !document.hidden);
   };
 
   resize();
   flakes = Array.from({ length: N }, () => mk(true));
   addEventListener('resize', resize);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(raf); raf = 0; } else if (on) start(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+    else if (on) start();
+    setSnowBuildupEnabled(on && !document.hidden);
+  });
   btn.onclick = () => {
     on = !on; localStorage.setItem('snow', on ? '1' : '0'); paint();
     on ? start() : stop();

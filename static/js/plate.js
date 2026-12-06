@@ -19,6 +19,15 @@ const FLAGS = {
   BY: '<rect width="30" height="13.4" fill="#c8313e"/><rect y="13.4" width="30" height="6.6" fill="#4aa657"/>',
   KZ: '<rect width="30" height="20" fill="#00afca"/><circle cx="15" cy="10" r="4" fill="#fec50c"/>',
   GE: '<rect width="30" height="20" fill="#fff"/><path d="M15 0v20M0 10h30" stroke="#e8112d" stroke-width="4"/><path d="M7 3v4M5 5h4M23 3v4M21 5h4M7 13v4M5 15h4M23 13v4M21 15h4" stroke="#e8112d" stroke-width="1"/>',
+  AM: '<rect width="30" height="6.7" fill="#d90012"/><rect y="6.7" width="30" height="6.6" fill="#0033a0"/><rect y="13.3" width="30" height="6.7" fill="#f2a800"/>',
+  US: '<rect width="30" height="20" fill="#fff"/><path d="M0 0h30v2H0zm0 4h30v2H0zm0 4h30v2H0zm0 4h30v2H0zm0 4h30v2H0z" fill="#b22234"/><rect width="13" height="11" fill="#3c3b6e"/><g fill="#fff"><circle cx="2" cy="2" r=".65"/><circle cx="6" cy="2" r=".65"/><circle cx="10" cy="2" r=".65"/><circle cx="4" cy="5" r=".65"/><circle cx="8" cy="5" r=".65"/><circle cx="2" cy="8" r=".65"/><circle cx="6" cy="8" r=".65"/><circle cx="10" cy="8" r=".65"/></g>',
+  DE: '<rect width="30" height="6.7" fill="#111"/><rect y="6.7" width="30" height="6.6" fill="#d00"/><rect y="13.3" width="30" height="6.7" fill="#ffce00"/>',
+  FR: '<rect width="10" height="20" fill="#0055a4"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ef4135"/>',
+  GB: '<rect width="30" height="20" fill="#012169"/><path d="M0 0 30 20M30 0 0 20" stroke="#fff" stroke-width="5"/><path d="M0 0 30 20M30 0 0 20" stroke="#c8102e" stroke-width="2"/><path d="M15 0v20M0 10h30" stroke="#fff" stroke-width="7"/><path d="M15 0v20M0 10h30" stroke="#c8102e" stroke-width="3"/>',
+  IT: '<rect width="10" height="20" fill="#009246"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ce2b37"/>',
+  ES: '<rect width="30" height="5" fill="#aa151b"/><rect y="5" width="30" height="10" fill="#f1bf00"/><rect y="15" width="30" height="5" fill="#aa151b"/>',
+  PL: '<rect width="30" height="10" fill="#fff"/><rect y="10" width="30" height="10" fill="#dc143c"/>',
+  AE: '<rect width="8" height="20" fill="#ce1126"/><rect x="8" width="22" height="6.7" fill="#00732f"/><rect x="8" y="6.7" width="22" height="6.6" fill="#fff"/><rect x="8" y="13.3" width="22" height="6.7" fill="#111"/>',
 };
 export const flag = (c) => `<svg class="fl" viewBox="0 0 30 20" aria-hidden="true">${FLAGS[c] || ''}</svg>`;
 export const badge = (r, cls = '') => `<span class="badge r-${esc(r)} ${esc(cls)}">${RARITY[r]?.name || esc(r)}</span>`;
@@ -31,13 +40,14 @@ export function renderPlate(p, size = 'md') {
   if (c === 'RU') main = d.split(' ')[0];                    // «А777АА 77»  -> «А777АА»
   else if (c === 'BY') main = d.split('-')[0];               // «1234 AB-7»  -> «1234 AB»
   else if (c === 'KZ') main = d.slice(0, d.lastIndexOf(' ')); // «123 ABC 02» -> «123 ABC»
-  const tx = `<span class="tx">${esc(main)}</span>`;
-  const side = `<span class="side">${flag(c)}<em>${esc(c)}</em></span>`;  // синяя полоса слева
+  const padX = Math.max(.15, .5 - .015 * Math.max(0, Array.from(main).length - 1));
+  const tx = `<span class="tx" style="--plate-pad-x:${padX}em">${esc(main)}</span>`;
+  const side = `<span class="side">${flag(c)}<em>${esc(c)}</em></span>`;  // национальная полоса слева
   let inner;
   if (c === 'RU') inner = `${tx}<span class="reg"><b>${reg}</b><i>RUS ${flag('RU')}</i></span>`;
-  else if (c === 'BY') inner = `${tx}<span class="reg"><b>${reg}</b></span>`;
+  else if (c === 'BY') inner = `${tx}<span class="reg"><b>${reg}</b><i>${flag('BY')}</i></span>`;
   else if (c === 'KZ') inner = `${side}${tx}<span class="reg"><b>${reg}</b></span>`;
-  else inner = `${side}${tx}`;                               // UA и GE (у UA регион в самом номере)
+  else inner = `${side}${tx}`;                               // UA, GE и остальные форматы без отдельного региона
   return `<span class="pl ${size} pl-${esc(c)}" role="img" aria-label="${esc(d)}">${inner}</span>`;
 }
 
@@ -49,7 +59,43 @@ export function updatePlateSnow(root = document) {
     wrap.classList.toggle('is-large', Boolean(plate && plate.getBoundingClientRect().width >= 200));
   });
 }
-addEventListener('resize', () => updatePlateSnow());
+
+const observedPlates = new Set();
+const frameResizeObserver = typeof ResizeObserver !== 'undefined'
+  ? new ResizeObserver((entries) => entries.forEach(({ target }) => updatePlateFrame(target)))
+  : null;
+function updatePlateFrame(plate) {
+  const width = plate.getBoundingClientRect().width;
+  if (width) plate.classList.toggle('no-rim', width < 90);
+}
+function watchPlateTree(node, observe = true) {
+  if (!(node instanceof Element)) return;
+  const plates = [...(node.matches('.pl') ? [node] : []), ...node.querySelectorAll('.pl')];
+  for (const plate of plates) {
+    if (observe && !observedPlates.has(plate)) {
+      observedPlates.add(plate);
+      frameResizeObserver?.observe(plate);
+      updatePlateFrame(plate);
+    } else if (!observe && observedPlates.has(plate)) {
+      frameResizeObserver?.unobserve(plate);
+      observedPlates.delete(plate);
+    }
+  }
+}
+if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+  document.querySelectorAll('.pl').forEach((plate) => watchPlateTree(plate));
+  const plateObserver = new MutationObserver((records) => {
+    records.forEach((record) => {
+      record.removedNodes.forEach((node) => watchPlateTree(node, false));
+      record.addedNodes.forEach((node) => watchPlateTree(node));
+    });
+  });
+  plateObserver.observe(document.documentElement, { childList: true, subtree: true });
+}
+addEventListener('resize', () => {
+  observedPlates.forEach(updatePlateFrame);
+  updatePlateSnow();
+});
 
 /* Случайные «декоративные» номера для ленты анимации (настоящий результат приходит только от API) */
 const L = {

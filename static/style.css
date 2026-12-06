@@ -11,6 +11,7 @@
   --radius-card:14px;--radius-panel:16px;--radius-badge:99px;
   --radius-pill:999px;
   --shadow-card:0 10px 24px #0005;
+  --snow-level:0;
   /* safe-area: системная + Telegram (sa-* выставляет app.js) */
   --top:max(env(safe-area-inset-top,0px),var(--sa-top,0px));
   --bot:max(env(safe-area-inset-bottom,0px),var(--sa-bot,0px));
@@ -157,22 +158,32 @@ input:focus{border-color:var(--gold)}
 .fl{width:1.5em;height:1em;flex:none;border-radius:.12em;stroke:none;vertical-align:middle;box-shadow:0 0 0 1px #0003}
 
 /* ---------- Номерные знаки ---------- */
-.pl{display:inline-flex;align-items:stretch;height:2.5em;max-width:100%;background:linear-gradient(#fff,#ecece6);color:#101010;
-  border:.1em solid #101010;border-radius:.34em;overflow:hidden;white-space:nowrap;line-height:1;
-  font-family:'Roboto Mono','Oswald',ui-monospace,monospace;font-weight:700;box-shadow:0 .15em .5em rgba(0,0,0,.55);user-select:none}
+.pl{position:relative;isolation:isolate;display:inline-flex;align-items:stretch;box-sizing:border-box;height:2.5em;max-width:100%;padding:.1em;border:0;
+  background:linear-gradient(#fff,#ecece6);color:#101010;border-radius:.08em;overflow:hidden;white-space:nowrap;line-height:1;
+  font-family:'Roboto Mono','Oswald',ui-monospace,monospace;font-weight:800;box-shadow:0 .15em .5em rgba(0,0,0,.55);user-select:none}
+.pl::before{content:"";position:absolute;inset:max(1px,.04em);z-index:3;border:max(1px,.08em) solid #101010;border-radius:.04em;pointer-events:none}
+.pl>.tx,.pl>.side,.pl>.reg{position:relative;z-index:1}
+.pl.no-rim::before{inset:0;border-radius:.08em}
 .pl.sm{font-size:11px}
 .pl.md{font-size:16px}
 .pl.lg{font-size:clamp(19px,6.3vw,27px)}
 .pl-BY.lg{font-size:clamp(16px,5vw,19px)}
-.pl .tx{display:flex;align-items:center;justify-content:center;padding:0 .5em;font-size:1.45em;letter-spacing:.03em}
+.pl .tx{display:flex;align-items:center;justify-content:center;padding:0 var(--plate-pad-x,.5em);font-size:1.45em;letter-spacing:.06em}
 .pl .side{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.22em;width:2.2em;flex:none;background:#0a3d9c;color:#fff}
 .pl .side .fl{width:1.3em;height:.87em;box-shadow:0 0 0 1px #fff6}
 .pl .side em{font-style:normal;font-size:.6em;font-weight:800;letter-spacing:.04em}
 .pl .reg{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none;min-width:2.3em;padding:0 .4em;border-left:.1em solid #101010}
-.pl .reg b{font-size:1.2em}
-.pl .reg i{display:flex;align-items:center;gap:.3em;font-style:normal;font-size:.5em;font-weight:800;margin-top:.2em}
-.pl-BY{border-color:#c8202f}
-.pl-BY .reg{border-left-color:#c8202f}
+.pl .reg b{font-size:1.27em;line-height:1}
+.pl .reg i{display:flex;align-items:center;justify-content:center;gap:.22em;font-style:normal;font-size:.5em;font-weight:800;margin-top:.13em}
+.pl .reg .fl{width:1.15em;height:.77em;box-shadow:none}
+.pl-BY .reg{background:linear-gradient(90deg,transparent 0 86%,rgba(200,32,47,.08) 86% 100%)}
+.pl-KZ .side{background:#00afca;color:#11343a}
+.pl-AM .side{background:linear-gradient(180deg,#c50c30 0 33%,#0033a0 33% 66%,#e5a317 66%);}
+.pl-AE .side{background:#08743d}
+.pl-GB{background:#f5dc57;color:#101010}
+.pl-GB .side{background:#173d82}
+.pl-US .side{background:#173d82}
+.pl-DE .side,.pl-FR .side,.pl-IT .side,.pl-ES .side,.pl-PL .side{background:#1552a2}
 
 /* ---------- Вкладка «Крутить» ---------- */
 .spin-top{display:grid;gap:12px}
@@ -560,7 +571,6 @@ body.modal-open{overflow:hidden}
 .plate-snow>.pl.lg{max-width:none}
 .plate-snow>.fx-snowcap{display:none}
 .plate-snow.is-large>.fx-snowcap{display:block}
-html[data-snow-enabled="false"] .plate-snow>.fx-snowcap{display:none}
 .spin-odds{padding:13px;margin:12px 0 18px;background:linear-gradient(145deg,var(--card-2),var(--card))}
 .spin-odds-head{display:flex;flex-direction:column;gap:5px}
 .spin-odds-head>b{font-size:14px}

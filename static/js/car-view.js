@@ -56,6 +56,7 @@ export function renderCar(car, plate, opts = {}) {
     const nw = inner.offsetWidth, nh = inner.offsetHeight;
     if (!nw || !nh) return;
     const tw = geo.plate_w * W, s = tw / nw;
+    inner.querySelector('.pl')?.classList.toggle('no-rim', tw < 90);
     pl.style.width = tw + 'px';
     pl.style.height = nh * s + 'px';
     inner.style.transform = `scale(${s})`;

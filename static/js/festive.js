@@ -141,27 +141,25 @@ export function firGarlandSVG() {
 
 /** Снежная шапка по верхней кромке номера: вставляй первым дочерним элементом контейнера номера (position:relative). */
 export function snowCapSVG() {
-  const W = 300, H = 12;
+  const W = 300, H = 40;
   const r = rng(11);
-  let d = `M0 ${H} L0 6`;
-  let x = 0;
-  while (x < W) {
-    const w = 30 + r() * 38, h = 2.5 + r() * 3.5;
-    let x1 = Math.min(W, x + w); if (W - x1 < 24) x1 = W;
-    d += ` C ${f(x + w * 0.2)} ${f(6 - h)} ${f(x + w * 0.8)} ${f(6 - h)} ${f(x1)} 6`;
+  let d = `M5 ${H} L5 28 Q5 22 12 21`;
+  let x = 12;
+  while (x < W - 12) {
+    const w = 24 + r() * 28;
+    const x1 = Math.min(W - 12, x + w);
+    const trough = 17 + r() * 8;
+    const peak = 3 + r() * 10;
+    const dx = x1 - x;
+    d += ` C${f(x + dx * .18)} ${f(trough - 1)} ${f(x + dx * .16)} ${f(peak)} ${f(x + dx * .5)} ${f(peak + r() * 2)}`;
+    d += ` C${f(x + dx * .83)} ${f(peak - r() * 1.5)} ${f(x + dx * .82)} ${f(trough)} ${f(x1)} ${f(17 + r() * 8)}`;
     x = x1;
   }
-  d += ` L${W} ${H} Z`;
-  // небольшие снежные комья, свисающие на номер
-  let lumps = '';
-  for (let i = 0; i < 5; i++) {
-    const cx = 18 + r() * (W - 36), rad = 2.2 + r() * 2.8;
-    lumps += `<ellipse cx="${f(cx)}" cy="${f(H - 2.5 + r() * 1.5)}" rx="${f(rad * 1.7)}" ry="${f(rad)}" fill="#e8f0fa"/>`;
-  }
+  d += ` Q${W - 5} 23 ${W - 5} 30 L${W - 5} ${H} Z`;
   return (
-    `<svg class="fx-snowcap" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" aria-hidden="true">` +
-    `<defs><linearGradient id="fxSnow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfddef"/></linearGradient></defs>` +
-    `<path d="${d}" fill="url(#fxSnow)"/>` + lumps +
+    `<svg class="fx-snowcap" viewBox="0 0 ${W} ${H}" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true">` +
+    `<path d="${d}" fill="#fff"/>` +
+    `<path d="M7 36 Q${W / 2} 39 ${W - 7} 36" fill="none" stroke="#d7e3ef" stroke-width="2" stroke-linecap="round"/>` +
     `</svg>`
   );
 }

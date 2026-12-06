@@ -10,7 +10,16 @@
 @keyframes fxTwinkle { 0%, 100% { opacity: 1; } 45% { opacity: .55; } 60% { opacity: .9; } }
 .fx-orn { transform-box: fill-box; transform-origin: 50% 0; animation: fxSway 5s ease-in-out infinite; }
 @keyframes fxSway { 0%, 100% { transform: rotate(-1.2deg); } 50% { transform: rotate(1.2deg); } }
-/* контейнер номера со снегом: .plate-snow { position: relative; } снег лежит по верхней кромке */
-.plate-snow { position: relative; display: inline-block; }
-.plate-snow > .fx-snowcap { position: absolute; left: -1%; top: -7px; width: 102%; height: 12px; z-index: 2; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+/* Снег обнимает верхнюю кромку знака и растёт от его нижнего края. */
+.plate-snow { position: relative; display: inline-block; isolation: isolate; }
+.plate-snow > .fx-snowcap {
+  position: absolute; left: -.5%; top: calc(-16% + 3px); width: 101%; height: 16%; z-index: 2;
+  transform: scaleY(var(--snow-level, 0)); transform-origin: 50% 100%;
+  opacity: max(.06, var(--snow-level, 0));
+  filter: drop-shadow(0 1px 1px rgba(0,0,0,.28));
+  transition: transform 1s linear, opacity 1s linear;
+}
+html[data-snow-enabled="false"] .plate-snow > .fx-snowcap {
+  opacity: 0; transition: opacity .6s linear, transform 1s linear;
+}
 @media (prefers-reduced-motion: reduce) { .fx-bulb, .fx-orn { animation: none; } }
