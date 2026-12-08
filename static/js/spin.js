@@ -1,6 +1,6 @@
 /* Вкладка «Крутить»: только ручной claim, одна прокрутка, состояние сервера — источник истины. */
 import { $, api, esc, toast, haptic } from './api.js';
-import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, rank, renderLargePlate, updatePlateSnow, randomPlate } from './plate.js';
+import { COUNTRIES, RARITY, RARITY_ORDER, flag, rank, renderLargePlate, updatePlateSnow, randomPlate } from './plate.js';
 import { state, applySpin } from './profile.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
 import { regionMarkup, bindRegion, loadRegions, setRegionCountry, getRegion, resetRegion, setRegionDisabled } from './region.js';
@@ -76,9 +76,9 @@ function updateCountry() {
   });
 }
 
-// Строка запаса стоит под основной кнопкой, а при выпавшем номере — под его карточкой.
+// Строка запаса стоит под основной кнопкой, а при выпавшем номере — в его карточке под кнопками.
 function placeFreeLine(hasPending) {
-  const line = $('#free-line'), anchor = $(hasPending ? '#spin-stage' : '#spin-start-actions');
+  const line = $('#free-line'), anchor = $(hasPending ? '#spin-actions' : '#spin-start-actions');
   if (line && anchor && anchor.nextElementSibling !== line) anchor.after(line);
 }
 
@@ -163,8 +163,8 @@ function renderPending(pending) {
   $('#track').style.cssText = '';
   $('#track').innerHTML = `<div class="row">${renderLargePlate(plate)}</div>`;
   updatePlateSnow($('#track'));
-  $('#res').innerHTML = `<div class="spin-result-rarity ${rarityClass(plate.rarity)}"><i></i>${badge(plate.rarity, 'lg')}</div>
-    ${protect}<div class="spin-result-caption">Забрать или испытать удачу ещё раз?</div>`;
+  $('#res').innerHTML = `<div class="spin-result-line"><span class="spin-result-rarity ${rarityClass(plate.rarity)}"><i></i>${esc(RARITY[plate.rarity]?.name || plate.rarity)}</span>
+    <span class="spin-result-caption">Забрать или испытать удачу ещё раз?</span></div>${protect}`;
   renderPendingActions();
 }
 

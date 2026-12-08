@@ -34,7 +34,7 @@ const GLOW_DEFS =
 /** Мелкая гирлянда для шапки: тонкий провод с лёгким провисом и тёплые огоньки, высота 20px.
     Полотно шире любого телефона, поэтому при slice масштаб равен 1 и размеры заданы в пикселях. */
 export function lightsGarlandSVG() {
-  const W = 960, H = 20, seg = 48, sag = 6, y0 = 1.5;
+  const W = 960, H = 20, seg = 90, sag = 7, y0 = 1.5;
   const r = rng(7);
   let wire = `M0 ${y0}`;
   let bulbs = '';
@@ -42,7 +42,7 @@ export function lightsGarlandSVG() {
   for (let x = 0; x < W; x += seg) {
     const x1 = x + seg, mid = x + seg / 2;
     wire += ` Q ${mid} ${y0 + sag * 2} ${x1} ${y0}`;
-    for (const t of [0.2, 0.5, 0.8]) {
+    for (const t of [0.1, 0.3, 0.5, 0.7, 0.9]) {
       const bx = (1 - t) * (1 - t) * x + 2 * (1 - t) * t * mid + t * t * x1;
       const by = y0 + 4 * (1 - t) * t * sag;
       bulbs += bulb(bx, by + 3.2, 2.2, 'b' + (i++ % 6), r() > 0.7 ? '#ffc766' : '#fff1c2');
