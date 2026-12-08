@@ -6,6 +6,7 @@ import json
 import math
 import mimetypes
 import re
+import sys
 import traceback
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -18,7 +19,13 @@ from urllib.parse import parse_qs, unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 STATIC = ROOT / "static"
 PREVIEW = Path(__file__).resolve().parent
-# The car catalog is the only project data read by this isolated server.
+# Pure stdlib modules with the region reference: the stand shows the same list as the real API.
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+import rarity as rr  # noqa: E402
+import region_rules  # noqa: E402
+
+# The car catalog is the only project data file read by this isolated server.
 CATALOG = json.loads((ROOT / "data" / "cars_catalog.json").read_text(encoding="utf-8"))["cars"]
 
 PLAYER_ID = 1_000_000_001  # synthetic preview identity
@@ -242,7 +249,8 @@ def trade_rows(n: int, direction: str) -> list[dict]:
     return rows
 
 
-def _preview_plate(country: str, index: int, rarity: str | None = None) -> dict:
+def _preview_plate(country: str, index: int, rarity: str | None = None,
+                   region_choice: str | None = None) -> dict:
     rarity = rarity if rarity in RARITIES else RARITIES[index % len(RARITIES)]
     # spin_force must show a plate whose displayed combination has that rarity too.
     digits3 = {"common": "135", "rare": "112", "epic": "121",
@@ -264,6 +272,18 @@ def _preview_plate(country: str, index: int, rarity: str | None = None) -> dict:
     else:
         letters = "AA" if rarity == "mythic" else "AB"
         display, region = f"{letters}-{digits3}-{letters}", None
+    # Same variant-A rule as production: a common plate never takes a capital or "beauty" region.
+    special = rr.COUNTRIES[country]["capital"] | rr.COUNTRIES[country]["beauty"]
+    applied = region_choice is not None and not (rarity == "common" and region_choice in special)
+    if applied:
+        display = {"RU": f"{display.rsplit(' ', 1)[0]} {region_choice}",
+                   "UA": f"{region_choice} {display.split(' ', 1)[-1]}",
+                   "BY": f"{display.rsplit('-', 1)[0]}-{region_choice}",
+                   "KZ": f"{display.rsplit(' ', 1)[0]} {region_choice}"}[country]
+        region = region_choice
+    elif region_choice is not None:
+        plain = next(code for code in rr.COUNTRIES[country]["regions"] if code not in special)
+        display, region = display.replace(region, plain), plain
     parsed = _preview_parse_plate(country, display)
     key, rarity = parsed["key"], parsed["rarity"]
     return {"id": f"{country}:{key}", "display": display, "country": country, "key": key,
@@ -297,8 +317,7 @@ def _preview_parse_plate(country: str, text: str) -> dict:
         digit_text, letter_text = digits, letters
     elif country == "UA":
         region, digit_text, letter_text = parts
-        if region not in {"AA", "KA", "AI", "KI", "AB", "KB", "AC", "KC", "AE", "KE", "AH", "KH",
-                          "AM", "KM", "AO", "KO", "AP", "KP", "AT", "KT", "AX", "KX"}:
+        if region not in rr.COUNTRIES["UA"]["regions"]:
             raise ValueError("Неизвестный регион.")
         display = f"{region} {digit_text} {letter_text}"
     elif country == "BY":
@@ -531,7 +550,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 own[field] = preview_state[field]
 
         get_paths = {"me", "info/odds", "spin/status", "antiskip", "inventory", "market/listings", "market/my", "market/history",
-                     "market/favorites", "plates/lookup", "top", "top/me", "top/search", "top/featured", "top/plates",
+                     "market/favorites", "plates/lookup", "spin/regions", "top", "top/me", "top/search", "top/featured", "top/plates",
                      "cars", "garage", "duels/config", "duels/state", "duels/history", "trades/config", "trades/summary",
                      "trades/incoming", "trades/outgoing", "dm/summary", "dm/threads", "friends", "bonus/daily", "tasks",
                      "snowflake/status", "admin/me"}
@@ -578,6 +597,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if path == "tasks": return self._json({"items": [], "tasks": [], "daily_streak": 3, "unclaimed_tasks": 0 if empty else 1})
         if path == "snowflake/status": return self._json({"available": not empty, "caught": False, "next_in": 0})
         if path == "info/odds": return self._json({"rarities": rarity_data(), "rules_note": "Демонстрационные данные.", "countries": []})
+        if path == "spin/regions":
+            return self._json({"countries": {code: region_rules.selectable_regions(code) for code in rr.COUNTRIES}})
         if path == "spin/status":
             with SCENARIO_STATE_LOCK:
                 pending = _preview_pending_view(preview_state["pending"])
@@ -647,6 +668,12 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 raise
             n = max(1, min(10, raw_count))
             country = body.get("country", "RU")
+            region_choice = None
+            if country in rr.COUNTRIES:
+                try:
+                    region_choice = region_rules.resolve_region_choice(country, body.get("region"))
+                except ValueError as exc:
+                    return self._json({"error": str(exc), "code": "invalid_region"}, 400)
             if manual_claim:
                 if raw_count != 1:
                     return self._json({"error": "Ручной режим поддерживает только одну прокрутку.",
@@ -669,7 +696,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
                     use_free = 1 if preview_state["free_spins"] else 0
                     use_laurels = 1 - use_free
                     rarity = self._cookie_spin_force() or RARITIES[preview_state["total_spins"] % len(RARITIES)]
-                    plate = _preview_plate(country, preview_state["total_spins"], rarity)
+                    plate = _preview_plate(country, preview_state["total_spins"], rarity, region_choice)
+                    region_applied = region_choice is not None and plate["region"] == region_choice
                     matched = _preview_protection(plate, preview_state["antiskip"])
                     pending_id = uuid.uuid4().hex
                     preview_state["pending"] = {
@@ -685,7 +713,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                     pending_view = _preview_pending_view(preview_state["pending"])
                     own.update({"free_spins": preview_state["free_spins"], "laurels": preview_state["laurels"],
                                 "xp": preview_state["xp"], "total_spins": preview_state["total_spins"]})
-                return self._json({"pending": pending_view, "spent": {"free": use_free, "laurels": use_laurels},
+                return self._json({"pending": pending_view, "region_applied": region_applied, "spent": {"free": use_free, "laurels": use_laurels},
                                    "free_spins": own["free_spins"], "next_free_in": 820,
                                    "laurels": own["laurels"], "xp": own["xp"], "level": own["level"],
                                    "xp_into_level": own["xp_into_level"], "xp_for_next": own["xp_for_next"]})
