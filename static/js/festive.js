@@ -31,30 +31,27 @@ const GLOW_DEFS =
   `<defs><radialGradient id="fxGlow"><stop offset="0" stop-color="#fff0b8" stop-opacity="1"/>` +
   `<stop offset=".35" stop-color="#ffd27a" stop-opacity=".35"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient></defs>`;
 
-/** Гирлянда-огоньки для шапки: провисающий провод и тёплые лампочки с мерцанием. */
+/** Мелкая гирлянда для шапки: тонкий провод с лёгким провисом и тёплые огоньки, высота 20px.
+    Полотно шире любого телефона, поэтому при slice масштаб равен 1 и размеры заданы в пикселях. */
 export function lightsGarlandSVG() {
-  const W = 480, H = 40, seg = 60, sag = 11, y0 = 9;
+  const W = 960, H = 20, seg = 48, sag = 6, y0 = 1.5;
   const r = rng(7);
-  let wire = `M0 ${y0 - 2}`;
+  let wire = `M0 ${y0}`;
   let bulbs = '';
   let i = 0;
-  for (let x = 0; x < W + seg; x += seg) {
+  for (let x = 0; x < W; x += seg) {
     const x1 = x + seg, mid = x + seg / 2;
-    wire += ` Q ${mid} ${y0 + sag * 2} ${x1} ${y0 - 2}`;
-    // две лампочки на сегмент: на «провисе» и ближе к концу
-    const pts = [0.5, 0.18, 0.82];
-    for (const t of pts) {
+    wire += ` Q ${mid} ${y0 + sag * 2} ${x1} ${y0}`;
+    for (const t of [0.2, 0.5, 0.8]) {
       const bx = (1 - t) * (1 - t) * x + 2 * (1 - t) * t * mid + t * t * x1;
-      const by = (1 - t) * (1 - t) * (y0 - 2) + 2 * (1 - t) * t * (y0 + sag * 2) + t * t * (y0 - 2);
-      if (t !== 0.5 && r() > 0.45) continue;
-      const col = r() > 0.78 ? '#ffc766' : '#fff1c2';
-      bulbs += bulb(bx, by + 3, 3.1, 'b' + (i++ % 6), col);
+      const by = y0 + 4 * (1 - t) * t * sag;
+      bulbs += bulb(bx, by + 3.2, 2.2, 'b' + (i++ % 6), r() > 0.7 ? '#ffc766' : '#fff1c2');
     }
   }
   return (
     `<svg class="fx-lights" viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="xMidYMin slice" aria-hidden="true">` +
     GLOW_DEFS +
-    `<path d="${wire}" fill="none" stroke="#8a7440" stroke-opacity=".75" stroke-width="1.1" stroke-linecap="round"/>` +
+    `<path d="${wire}" fill="none" stroke="#8a7440" stroke-opacity=".75" stroke-width=".8" stroke-linecap="round"/>` +
     bulbs +
     `</svg>`
   );
@@ -62,43 +59,40 @@ export function lightsGarlandSVG() {
 
 /** Еловая гирлянда для верхней кромки карточки: хвоя, золотой провод с огоньками, шары и снежинка. */
 export function firGarlandSVG() {
-  const W = 360, H = 78;
+  const W = 360, H = 46;
   const r = rng(2026);
   const greens = ['#0f2c1a', '#143a22', '#1b4a2b', '#245c35', '#2f7040', '#3f8a4f', '#5ea365'];
   let back = '', front = '';
   // «лапы»: хвоинки растут от линии ветки вниз веером
   for (let k = 0; k < 760; k++) {
     const x = r() * (W + 20) - 10;
-    const base = 2 + r() * 14 + Math.sin(x / 22) * 3;       // линия ветки с лёгкой волной
+    const base = 1 + r() * 7 + Math.sin(x / 22) * 1.5;       // линия ветки с лёгкой волной
     const ang = (r() - 0.5) * 1.15;                           // отклонение от вертикали
-    const len = 18 + r() * 28 - Math.abs(ang) * 6;
+    const len = 10 + r() * 16 - Math.abs(ang) * 3.5;
     const x2 = x + Math.sin(ang) * len, y2 = base + Math.cos(ang) * len * (0.75 + r() * 0.35);
     const col = greens[Math.min(greens.length - 1, Math.floor(r() * r() * greens.length + (k > 420 ? 2 : 0)))];
-    const sw = 0.9 + r() * 0.9;
+    const sw = 0.7 + r() * 0.7;
     const line = `<path d="M${f(x)} ${f(base)} Q ${f(x + Math.sin(ang) * len * 0.5 + (r() - 0.5) * 3)} ${f(base + len * 0.5)} ${f(x2)} ${f(y2)}" stroke="${col}" stroke-width="${f(sw)}" fill="none" stroke-linecap="round"/>`;
-    (k < 300 ? back : front).concat('');
     if (k < 420) back += line; else front += line;
   }
   // золотой провод
-  const wirePts = [];
-  let wire = 'M-4 34';
-  for (let x = 0; x <= W + 40; x += 60) wire += ` Q ${x + 30} 54 ${x + 60} 34`;
+  let wire = 'M-4 18';
+  for (let x = 0; x <= W + 40; x += 60) wire += ` Q ${x + 30} 30 ${x + 60} 18`;
   // огоньки на проводе
   let lights = '';
   const lightX = [24, 62, 101, 139, 176, 214, 251, 292, 331];
   lightX.forEach((x, idx) => {
     const seg = Math.floor(x / 60), t = (x - seg * 60) / 60;
-    const x0 = seg * 60, x1 = x0 + 60, mid = x0 + 30;
-    const y = (1 - t) * (1 - t) * 34 + 2 * (1 - t) * t * 54 + t * t * 34;
-    lights += bulb(x, y + 2, 2.9, 'b' + (idx % 6), idx % 4 === 2 ? '#ffc766' : '#fff1c2');
+    const y = 18 + 4 * (1 - t) * t * 12;
+    lights += bulb(x, y + 1, 1.8, 'b' + (idx % 6), idx % 4 === 2 ? '#ffc766' : '#fff1c2');
   });
   // шары на «крючках»
   const ball = (x, y, rad, kind, id) => {
     const g1 = kind === 'red' ? ['#ff6a6a', '#d02a35', '#7a0f1a'] : ['#fff0a8', '#e6b84a', '#9a6a1b'];
     return (
       `<g class="fx-orn">` +
-      `<line x1="${x}" y1="${y - rad - 5}" x2="${x}" y2="${y - rad}" stroke="#b99a4a" stroke-width=".9"/>` +
-      `<rect x="${x - 2.4}" y="${y - rad - 3.4}" width="4.8" height="3.4" rx=".8" fill="#d8b45a"/>` +
+      `<line x1="${x}" y1="${y - rad - 3}" x2="${x}" y2="${y - rad}" stroke="#b99a4a" stroke-width=".7"/>` +
+      `<rect x="${f(x - 1.5)}" y="${f(y - rad - 2)}" width="3" height="2.1" rx=".5" fill="#d8b45a"/>` +
       `<circle cx="${x}" cy="${y}" r="${rad}" fill="url(#${id})"/>` +
       `<ellipse cx="${f(x - rad * 0.35)}" cy="${f(y - rad * 0.4)}" rx="${f(rad * 0.28)}" ry="${f(rad * 0.18)}" fill="#fff" opacity=".75" transform="rotate(-30 ${f(x - rad * 0.35)} ${f(y - rad * 0.4)})"/>` +
       `</g>`
@@ -120,16 +114,16 @@ export function firGarlandSVG() {
       const px = -Math.sin(ang) * s * 0.2, py = Math.cos(ang) * s * 0.2;
       a += `<line x1="${f(bx - px)}" y1="${f(by - py)}" x2="${f(bx + px)}" y2="${f(by + py)}"/>`;
     }
-    return `<g class="fx-orn" stroke="#e23a45" stroke-width="1.7" stroke-linecap="round"><line x1="${x}" y1="${y - s - 6}" x2="${x}" y2="${y - s}" stroke="#b99a4a" stroke-width=".9"/>${a}<circle cx="${x}" cy="${y}" r="2.2" fill="#ff8a86" stroke="none"/></g>`;
+    return `<g class="fx-orn" stroke="#e23a45" stroke-width="1.1" stroke-linecap="round"><line x1="${x}" y1="${y - s - 3}" x2="${x}" y2="${y - s}" stroke="#b99a4a" stroke-width=".7"/>${a}<circle cx="${x}" cy="${y}" r="1.4" fill="#ff8a86" stroke="none"/></g>`;
   };
   const orn =
-    ball(32, 62, 9.5, 'red', 'fxRed') + ball(78, 66, 9.5, 'gold', 'fxGold') + ball(124, 60, 8.5, 'red', 'fxRed') +
-    flake(168, 64, 11) + ball(214, 63, 9.5, 'gold', 'fxGold') + ball(262, 64, 10, 'red', 'fxRed') +
-    ball(306, 62, 9.5, 'gold', 'fxGold') + ball(344, 63, 9, 'red', 'fxRed');
+    ball(32, 35, 5.5, 'red', 'fxRed') + ball(78, 37, 5.5, 'gold', 'fxGold') + ball(124, 34, 5, 'red', 'fxRed') +
+    flake(168, 36, 6.5) + ball(214, 36, 5.5, 'gold', 'fxGold') + ball(262, 37, 6, 'red', 'fxRed') +
+    ball(306, 35, 5.5, 'gold', 'fxGold') + ball(344, 36, 5, 'red', 'fxRed');
   return (
     `<svg class="fx-fir" viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="xMidYMin slice" aria-hidden="true">` +
     defs +
-    `<rect x="0" y="0" width="${W}" height="14" fill="#10301c"/>` +
+    `<rect x="0" y="0" width="${W}" height="7" fill="#10301c"/>` +
     back +
     `<path d="${wire}" fill="none" stroke="#c9a85a" stroke-opacity=".85" stroke-width="1" stroke-linecap="round"/>` +
     front +

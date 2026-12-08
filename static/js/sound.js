@@ -182,7 +182,10 @@ function tone(voice, frequency, options = {}) {
 }
 
 function noise(voice, options = {}) {
-  const { delay = 0, duration = 0.08, volume = 0.025, filterFrequency = 1200 } = options;
+  const {
+    delay = 0, duration = 0.08, volume = 0.025, filterFrequency = 1200,
+    endFilterFrequency, filterType = 'lowpass', attack = Math.min(0.012, duration / 3),
+  } = options;
   const start = context.currentTime + 0.008 + delay;
   const end = start + duration;
   const source = context.createBufferSource();
@@ -192,10 +195,11 @@ function noise(voice, options = {}) {
   const gain = context.createGain();
   voice.nodes.push(gain);
   source.buffer = noiseBuffer;
-  filter.type = 'lowpass';
+  filter.type = filterType;
   filter.frequency.setValueAtTime(filterFrequency, start);
+  if (endFilterFrequency) filter.frequency.exponentialRampToValueAtTime(endFilterFrequency, end);
   gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(Math.max(0.001, volume), start + Math.min(0.012, duration / 3));
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.001, volume), start + attack);
   gain.gain.exponentialRampToValueAtTime(0.0001, end);
   source.connect(filter);
   filter.connect(gain);
@@ -239,7 +243,15 @@ function engine(voice) {
   noise(voice, { delay: 0.03, duration: 0.72, volume: 0.014, filterFrequency: 1700 });
 }
 
+// Раскат списка: восходящий свуш и тики в ритме каскада пунктов (28 мс).
+function unroll(voice) {
+  noise(voice, { duration: 0.2, volume: 0.06, filterType: 'bandpass', filterFrequency: 500, endFilterFrequency: 3200, attack: 0.09 });
+  [0, 1, 2, 3].forEach((i) => tone(voice, 1300 + i * 110, { delay: 0.03 + i * 0.028, duration: 0.02, volume: 0.022, type: 'triangle', attack: 0.001 }));
+}
+
 const synth = {
+  unroll,
+  roll_up: (v) => noise(v, { duration: 0.13, volume: 0.038, filterType: 'bandpass', filterFrequency: 2400, endFilterFrequency: 500, attack: 0.025 }),
   tap: (v) => tone(v, 760, { duration: 0.045, volume: 0.055, attack: 0.002 }),
   nav: (v) => tone(v, 1060, { duration: 0.055, volume: 0.06, attack: 0.002 }),
   spin_start: (v) => [470, 590, 720, 880].forEach((hz, i) => tone(v, hz, { delay: i * 0.035, duration: 0.045, volume: 0.055, type: 'triangle', attack: 0.002 })),

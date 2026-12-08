@@ -202,7 +202,8 @@ document.addEventListener(window.PointerEvent ? 'pointerdown' : 'touchend', (e) 
     const soundToggle = action.id === 'sound-btn';
     const tabButton = action.closest('#nav button[data-tab]');
     const sound = tabButton && !tabButton.classList.contains('on') ? 'nav' : 'tap';
-    if (soundToggle || !sfx.enabled) sfx.play(sound);
+    if (action.dataset.sfx === 'own') void sfx.unlock().catch(() => {});   // элемент сам играет свой звук по click
+    else if (soundToggle || !sfx.enabled) sfx.play(sound);
     else void sfx.unlock().then(() => sfx.play(sound)).catch(() => {});
   }
   const b = target.closest('button');
