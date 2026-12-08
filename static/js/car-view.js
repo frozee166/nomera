@@ -1,8 +1,11 @@
 /* Общий компонент «машина с номером» (шаг 6Б) + окна, характеристики и эффекты для магазина авто и гаража.
    renderCar(car, plate, opts) -> DOM-элемент. У элемента есть метод setPlate(plate, flash) для смены номера на лету.
+   Если у машины есть views (шаг 12Б), номер встаёт по четырёхугольнику вида (opts.view: front | rear | angle),
+   а renderCarViewer добавляет переключатель видов. Без views работает прежний путь по car.plate.
    Картинки машин: WebP с прозрачным фоном, обычный <img> с ленивой загрузкой и скелетоном (класс .rdy ставится по загрузке). */
 import { api, esc } from './api.js';
 import { renderPlate } from './plate.js';
+import { quadMatrix3d, fitRect } from './quad.js';
 
 export const cid = (c) => c.car_id ?? c.id;
 export const TIER_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
@@ -37,6 +40,7 @@ export const closeAllModals = () => { [...modals].forEach((m) => m.close()); };
 
 /* ---------- renderCar ---------- */
 export function renderCar(car, plate, opts = {}) {
+  if (car.views?.front) return renderViews(car, plate, opts);
   const el = document.createElement('div');
   el.className = 'cv' + (opts.cls ? ' ' + opts.cls : '');
   // API отдаёт готовый image_url (/static/cars/<файл>); запасной вариант: имя файла из каталога
@@ -79,6 +83,168 @@ export function renderCar(car, plate, opts = {}) {
   };
   if (plate) el.setPlate(plate); else ro?.observe(el);
   return el;
+}
+
+/* ---------- Машина с видами (шаг 12Б) ---------- */
+export const VIEW_LABELS = { front: 'Спереди', rear: 'Сзади', angle: 'Под углом' };
+
+// Один ResizeObserver на все машины. Узел, который был на странице и исчез, перестаёт отслеживаться
+const watched = new WeakMap();   // узел -> { layout, seen }
+const sizes = typeof ResizeObserver !== 'undefined' ? new ResizeObserver((entries) => {
+  const run = new Set();
+  for (const { target } of entries) {
+    const w = watched.get(target);
+    if (!w) continue;
+    if (target.isConnected) { w.seen = true; run.add(w.layout); } else if (w.seen) unwatch(target);
+  }
+  run.forEach((layout) => layout());
+}) : null;
+function watch(node, layout) {
+  if (!sizes) return;
+  watched.set(node, { layout, seen: false });
+  sizes.observe(node);
+}
+function unwatch(node) {
+  sizes?.unobserve(node);
+  watched.delete(node);
+}
+
+const idle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 300));
+
+/* Каждый вид — «сцена» натурального размера картинки (view.size): в ней картинка и номер,
+   натянутый на view.quad. Сцена целиком масштабируется под контейнер; контейнер держит
+   пропорции front, поэтому при переключении ничего не прыгает. */
+function renderViews(car, plate, opts) {
+  const views = car.views;
+  const names = Object.keys(VIEW_LABELS).filter((n) => views[n]);
+  const el = document.createElement('div');
+  el.className = 'cv cv2' + (opts.cls ? ' ' + opts.cls : '');
+  el.style.aspectRatio = `${views.front.size[0]} / ${views.front.size[1]}`;
+
+  const scenes = new Map();   // имя вида -> { node, ready }
+  let current = plate || null;
+  let want = views[opts.view] ? opts.view : 'front';
+  let shown = want;
+
+  function layoutScene(name) {
+    const W = el.clientWidth, H = el.clientHeight, { node } = scenes.get(name);
+    if (!W || !H) return;
+    const view = views[name], [w, h] = view.size, s = Math.min(W / w, H / h);
+    node.style.transform = `translate(${(W - w * s) / 2}px, ${(H - h * s) / 2}px) scale(${s})`;
+    const box = node.querySelector('.cv-q'), inner = box?.firstElementChild;
+    if (!inner) return;
+    const nw = inner.offsetWidth, nh = inner.offsetHeight;
+    if (!nw || !nh) return;
+    const quad = view.quad.map(([x, y]) => [x * w, y * h]);
+    const rect = fitRect(nw, nh, quad);
+    box.style.width = rect.w + 'px';
+    box.style.height = rect.h + 'px';
+    box.style.transform = quadMatrix3d(rect.w, rect.h, quad);
+    inner.style.left = (rect.w - nw) / 2 + 'px';
+    inner.style.top = (rect.h - nh) / 2 + 'px';
+    inner.querySelector('.pl')?.classList.toggle('no-rim', (quad[1][0] - quad[0][0]) * s < 90);
+  }
+  const layout = () => scenes.forEach((_, name) => layoutScene(name));
+
+  function paintPlate(name) {
+    const { node } = scenes.get(name);
+    const old = node.querySelector('.cv-q');
+    if (old) { unwatch(old.firstElementChild); old.remove(); }
+    if (!current) return;
+    node.insertAdjacentHTML('beforeend', `<div class="cv-q"><div class="cv-plate-in">${renderPlate(current, 'md')}</div></div>`);
+    watch(node.querySelector('.cv-plate-in'), layout);   // шрифт номера может догрузиться позже
+    layoutScene(name);
+  }
+
+  function ensure(name, lazy = false) {
+    if (scenes.has(name)) return scenes.get(name);
+    const view = views[name];
+    const node = document.createElement('div');
+    node.className = 'cv-scene';
+    node.dataset.view = name;
+    node.style.width = view.size[0] + 'px';
+    node.style.height = view.size[1] + 'px';
+    node.innerHTML = `<img alt="${esc(car.title)}" decoding="async" draggable="false"${lazy ? ' loading="lazy"' : ''}>`;
+    const img = node.firstElementChild;
+    const ready = new Promise((resolve) => { img.onload = () => resolve(true); img.onerror = () => resolve(false); });
+    img.src = view.image_url;
+    el.append(node);
+    const scene = { node, ready };
+    scenes.set(name, scene);
+    paintPlate(name);
+    layoutScene(name);
+    return scene;
+  }
+
+  const show = (name) => {
+    shown = name;
+    scenes.forEach(({ node }, n) => node.classList.toggle('on', n === name));
+  };
+
+  const first = ensure(want, true);
+  show(want);
+  first.ready.then(() => el.classList.add('rdy'));   // скелетон скрывается и при ошибке загрузки
+
+  el.views = names;
+  el.view = () => want;
+  // Быстрые нажатия: показывается только последний выбранный вид, и только когда он загрузился
+  el.setView = (name) => {
+    if (!views[name]) return;
+    want = name;
+    const scene = ensure(name);
+    scene.ready.then((ok) => {
+      if (want !== name) return;
+      if (ok) { show(name); el.classList.add('rdy'); return; }
+      if (name === shown) return;
+      scenes.delete(name); scene.node.remove();   // следующее нажатие попробует загрузить снова
+      want = shown;
+      el.dispatchEvent(new CustomEvent('viewfail'));
+    });
+  };
+  el.preloadViews = () => first.ready.then(() => idle(() => names.forEach((n) => ensure(n))));
+  el.relayout = layout;
+  el.setPlate = (p, flash = false) => {
+    current = p || null;
+    scenes.forEach((_, name) => paintPlate(name));
+    if (flash && current) {
+      el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 900);
+    }
+  };
+  watch(el, layout);
+  if (!sizes) { requestAnimationFrame(layout); addEventListener('resize', layout); }
+  return el;
+}
+
+/* Крупный показ машины: renderCar и переключатель видов под ней (если видов два и больше).
+   Звук нажатия на кнопку приложение проигрывает само (app.js). */
+export function renderCarViewer(car, plate, opts = {}) {
+  const box = document.createElement('div');
+  box.className = 'cvw';
+  const carEl = renderCar(car, plate, opts);
+  box.append(carEl);
+  box.setPlate = (p, flash) => carEl.setPlate(p, flash);
+  box.view = () => carEl.view?.() ?? 'front';
+  if (!(carEl.views?.length > 1)) return box;
+
+  const seg = document.createElement('div');
+  seg.className = 'cv-seg';
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', 'Вид машины');
+  seg.innerHTML = carEl.views.map((n) => `<button type="button" data-view="${n}">${VIEW_LABELS[n]}</button>`).join('');
+  const mark = () => seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === carEl.view())));
+  seg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-view]');
+    if (!b) return;
+    e.stopPropagation();
+    carEl.setView(b.dataset.view);
+    mark();
+  });
+  carEl.addEventListener('viewfail', mark);
+  mark();
+  box.append(seg);
+  carEl.preloadViews();
+  return box;
 }
 
 /* ---------- Характеристики ---------- */

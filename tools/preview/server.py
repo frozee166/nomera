@@ -451,10 +451,18 @@ class PreviewHandler(BaseHTTPRequestHandler):
 
     def _handle_get(self) -> None:
         path, query = self._query()
-        if path == "/":
+        if path == "/" and query.get("scenario", [""])[0] == "cars_quads":
+            self._file(PREVIEW / "cars_quads.html")   # отладка номеров на всех видах машин
+        elif path == "/":
             self._index(query)
         elif path == "/preview/tg-stub.js":
             self._file(PREVIEW / "tg-stub.js")
+        elif path == "/preview/cars_quads.js":
+            self._file(PREVIEW / "cars_quads.js")
+        elif path == "/preview/cars_quads.json":
+            # каталог перечитывается на каждый запрос: правки quad видны без перезапуска стенда
+            fresh = json.loads((ROOT / "data" / "cars_catalog.json").read_text(encoding="utf-8"))["cars"]
+            self._json([car_public(car) for car in fresh])
         elif path.startswith("/static/"):
             self._static(path)
         elif path.startswith("/api/"):

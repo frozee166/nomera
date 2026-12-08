@@ -22,6 +22,7 @@ import { openTrades, closeTrades, initTradeBadge, refreshTradeSummary } from './
 import { hasModals, closeTopModal } from './car-view.js';   // общий выбор номеров (его импортируют workshop.js и upgrader.js)
 import { lightsGarlandSVG } from './festive.js';
 import { sfx } from './sound.js';
+import { refreshProfileCar } from './profile-car.js';
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -108,7 +109,7 @@ function showTab(name, silent = false) {
   const changed = name !== cur;
   cur = name;
   if (!silent && (changed || name === 'spin')) HOOKS[name]?.();
-  if (!silent && name === 'more') refreshTradeSummary();
+  if (!silent && name === 'more') { refreshTradeSummary(); refreshProfileCar(); }
   if (!silent && changed) tg?.HapticFeedback?.selectionChanged?.();
 }
 
@@ -141,6 +142,7 @@ function closeScreen() {
   const box = $('#more-sub'); box.hidden = true; box.innerHTML = '';
   $('#more-home').hidden = false;
   tg?.BackButton?.hide?.();
+  queueMicrotask(() => { if (cur === 'more') refreshProfileCar(); });   // после гаража или магазина машина могла смениться
 }
 
 /* ---------- Запуск ---------- */

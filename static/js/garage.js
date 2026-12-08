@@ -6,7 +6,7 @@ import { applySpin } from './profile.js';
 import { RARITY_ORDER } from './plate.js';
 import { emitChanged } from './market.js';
 import { openPlatePicker } from './plate-picker.js';
-import { renderCar, openModal, closeAllModals, specsHtml, catalogStats, carBurst, keyStatsHtml, cid, TIER_ROMAN } from './car-view.js';
+import { renderCar, renderCarViewer, openModal, closeAllModals, specsHtml, catalogStats, carBurst, keyStatsHtml, cid, TIER_ROMAN } from './car-view.js';
 import { sfx } from './sound.js';
 
 const CONFIRM_DELAY = 1500;
@@ -113,7 +113,7 @@ function openItem(carId) {
     <div class="gw-btns" id="gw-btns"></div></div>`);
   sfx.play('engine');
   const q = (s) => m.el.querySelector(s);
-  const carEl = renderCar(c0, item.plate);
+  const carEl = renderCarViewer(c0, item.plate);
   q('.cw-img').append(carEl);
   q('#gw-specs').innerHTML = specsHtml(c0, null);
   catalogStats().then((st) => { if (st && m.el.isConnected) q('#gw-specs').innerHTML = specsHtml(c0, st); });

@@ -26,6 +26,29 @@
   background:radial-gradient(circle at 50% 62%,rgba(255,224,138,.85) 0,rgba(255,224,138,.25) 35%,transparent 60%);animation:flash .8s ease-out forwards}
 @keyframes cvpop{0%{filter:brightness(3) drop-shadow(0 0 10px #ffe08a)}100%{filter:none}}
 
+/* Машина с видами (шаг 12Б): сцены натурального размера, номер по четырёхугольнику */
+.cv2 .cv-scene{position:absolute;left:0;top:0;transform-origin:0 0;opacity:0;pointer-events:none;transition:opacity .15s}
+.cv2 .cv-scene.on{opacity:1}
+.cv2 .cv-scene img{position:absolute;inset:0;width:100%;height:100%;opacity:1;transition:none}
+.cv2:not(.rdy) .cv-scene{visibility:hidden}
+.cv-q{position:absolute;left:0;top:0;transform-origin:0 0}
+.cv.flash .cv-q{animation:cvpop .8s ease-out}
+
+/* Переключатель видов */
+.cvw{display:flex;flex-direction:column;gap:8px;width:100%;min-width:0}
+.cv-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;padding:3px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--bg-2)}
+.cv-seg button{min-width:0;min-height:36px;padding:0 4px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-dim);
+  font-family:inherit;font-size:12.5px;font-weight:800;white-space:nowrap;cursor:pointer}
+.cv-seg button[aria-pressed="true"]{background:linear-gradient(180deg,var(--gold),var(--gold-2));color:#1d1508}
+
+/* Машина игрока на вкладке «Ещё» (profile-car.js) */
+#more-car:empty{display:none}
+.prof-car{display:flex;flex-direction:column;align-items:center;gap:8px}
+.prof-car-title{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;min-width:0}
+.prof-car-title b{flex:none;color:var(--gold)}
+.prof-car-title small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-dim);font-weight:700}
+.prof-car .cvw{max-width:340px}
+
 /* ---------- Характеристики ---------- */
 .sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
 .sp-t{display:flex;flex-direction:column;gap:3px;min-width:0;padding:10px 12px;border-radius:var(--radius-control);background:var(--bg-2);border:1px solid var(--border)}
@@ -96,4 +119,4 @@
 @keyframes cbs{0%{opacity:1;transform:translate(0,0) rotate(0) scale(.6)}
   70%{opacity:1}
   100%{opacity:0;transform:translate(var(--x),calc(var(--y) + 140px)) rotate(var(--r)) scale(1)}}
-@media (prefers-reduced-motion:reduce){.cburst{display:none}.cv::before{animation:none}.cv.flash::after,.cv.flash .cv-plate{animation:none}}
+@media (prefers-reduced-motion:reduce){.cburst{display:none}.cv::before{animation:none}.cv.flash::after,.cv.flash .cv-plate,.cv.flash .cv-q{animation:none}.cv2 .cv-scene{transition:none}}

@@ -4,7 +4,7 @@
 import { $, api, esc, toast, haptic, soon } from './api.js';
 import { avatarSvg } from './profile.js';
 import { renderPlate, badge, flag } from './plate.js';
-import { renderCar } from './car-view.js';
+import { renderCar, renderCarViewer } from './car-view.js';
 import { getMy, pkey } from './market.js';
 
 const TTL = 30000;          // клиентский кэш: старше 30 секунд — обновляем при возвращении на вкладку
@@ -355,10 +355,12 @@ function openPlayerCard(it, kind) {
     <div class="pc-nick">${esc(it.nickname)}${vip(it)}</div>
     <div class="pc-lvl">Уровень ${it.level}</div>
     <div class="pc-place">Место ${fmt(it.place)} · по ${KINDS[k].label}</div>
+    ${it.car ? `<div class="pc-car"></div><div class="pc-car-name">${esc(it.car.title)}</div>` : ''}
     <div class="pc-stats">${stats}</div>
     <div class="pc-pl">${shownPlate ? `<span class="pl-w">${renderPlate(shownPlate, 'md')}</span>` : `<span class="pc-no">${it.car ? 'На машине номер не установлен' : 'Номер не выбран'}</span>`}</div>
     ${it.id && !it.is_me ? '<button class="btn pc-trade" data-trade>Предложить обмен</button>' : ''}
-  </div>`);
+  </div>`, it.car ? 'big' : '');   // big: карточка с машиной прокручивается на низких экранах
+  if (it.car) m.$('.pc-car').append(renderCarViewer(it.car, it.car_plate || null));
   m.el.querySelector('[data-trade]')?.addEventListener('click', () => { m.close(); document.dispatchEvent(new CustomEvent('screen', { detail: { name: 'trades', player: { id: it.id, nickname: it.nickname, avatar: it.avatar, level: it.level }, source: 'top' } })); });
   return m;
 }

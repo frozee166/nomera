@@ -2,7 +2,7 @@
    API: GET /api/cars?q=&tier=&sort=&page=, GET /api/cars/{id}, POST /api/cars/buy. */
 import { $, api, esc, toast, haptic } from './api.js';
 import { applySpin, state } from './profile.js';
-import { renderCar, openModal, closeAllModals, specsHtml, catalogStats, carBurst, cid, TIER_ROMAN } from './car-view.js';
+import { renderCar, renderCarViewer, openModal, closeAllModals, specsHtml, catalogStats, carBurst, cid, TIER_ROMAN } from './car-view.js';
 import { sfx } from './sound.js';
 
 const PER = 12;
@@ -156,7 +156,7 @@ function openCar(it) {
     <div id="cw-specs"></div>
     <div class="cw-buy" id="cw-buy"></div></div>`);
   const q = (s) => m.el.querySelector(s);
-  q('.cw-img').append(renderCar(it, null));
+  q('.cw-img').append(renderCarViewer(it, null));
 
   const paintMeta = () => {
     q('#cw-meta').innerHTML = `<span class="cw-tier">Класс ${esc(TIER_ROMAN[car.tier] ?? car.tier)}</span>

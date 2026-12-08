@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Стенд: номера на машинах</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/cars.css">
+  <style>
+    body{padding:10px;overflow-x:hidden}
+    h1{margin:4px 0 8px;font-size:18px;color:var(--gold)}
+    .cq-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;font-size:13px;font-weight:700}
+    .cq-bar label{display:flex;gap:6px;align-items:center;margin:0}
+    .cq-bar .btn{width:auto;margin:0;padding:8px 14px;font-size:13px}
+    .cq-bar select{padding:6px 8px;border-radius:8px;background:var(--bg-2);color:inherit;border:1px solid var(--border)}
+    .cq-row{margin-bottom:10px}
+    .cq-row>b{display:block;margin-bottom:4px;font-size:12.5px}
+    .cq-cells{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+    .cq-cell{position:relative;padding:0;border:1px solid var(--border);border-radius:10px;background:var(--bg-2);cursor:pointer;color:inherit}
+    .cq-cell small{position:absolute;left:6px;top:4px;font-size:10px;color:var(--text-dim);font-weight:700}
+    /* общее правило приложения svg{stroke:currentColor} здесь переопределено */
+    svg.q{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:#3cff6a;stroke-width:1}
+    svg.q polygon{vector-effect:non-scaling-stroke}
+    #editor{position:fixed;inset:0;z-index:50;overflow:auto;padding:10px;background:var(--bg)}
+    #editor[hidden]{display:none}
+    .cq-stage{position:relative;overflow:hidden;width:100%;max-width:900px;margin:0 auto;aspect-ratio:1/1}
+    .cq-zoom{position:absolute;inset:0;transform-origin:0 0}
+    .cq-h{position:absolute;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;border:2px solid #3cff6a;background:rgba(0,0,0,.25);touch-action:none;cursor:grab}
+    .cq-h::after{content:'';position:absolute;left:11px;top:11px;width:2px;height:2px;background:#fff}
+    textarea{width:100%;height:76px;margin-top:8px;font:12px/1.4 monospace;background:var(--bg-2);color:inherit;border:1px solid var(--border);border-radius:8px}
+    .cq-warn{color:#ff8a7a}
+  </style>
+</head>
+<body>
+  <h1>Номера на машинах: все виды</h1>
+  <div class="cq-bar">
+    <label>Пример номера <select id="country"></select></label>
+    <label><input type="checkbox" id="frame" checked> рамка quad</label>
+    <label><input type="checkbox" id="noplate"> без номера</label>
+    <span id="count"></span>
+  </div>
+  <div id="grid"></div>
+  <div id="editor" hidden></div>
+  <script type="module" src="/preview/cars_quads.js"></script>
+</body>
+</html>

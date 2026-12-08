@@ -1,5 +1,6 @@
 /* Профиль: состояние, шапка, карточка во вкладке «Ещё», окно регистрации/редактирования */
 import { $, api, esc, toast, haptic, soon } from './api.js';
+import { paintProfileCar } from './profile-car.js';
 
 export const state = { profile: null, badge: {}, isAdmin: false, tradeCount: 0 };   // badge: точки-индикаторы по разделам
 const NICK_RE = /^[A-Za-z0-9_А-Яа-яЁё]{3,16}$/;
@@ -95,8 +96,10 @@ function renderMore() {
       <div class="st"><b>${esc(p.duel_wins ?? 0)}</b><small>Победы в дуэлях</small></div>
       <div class="st"><b>${esc(p.duel_losses ?? 0)}</b><small>Поражения</small></div>
     </div>
+    <div id="more-car"></div>
     ${groups.map(([title, items]) => `<section class="more-group"><h2 class="more-title">${title}</h2><div class="grid">${items.map(renderTile).join('')}</div></section>`).join('')}`;
   if (state.tradeCount) setTradeCount(state.tradeCount);
+  paintProfileCar();
 }
 
 /* ---------- Окно регистрации / редактирования ---------- */
