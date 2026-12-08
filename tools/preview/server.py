@@ -24,6 +24,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import rarity as rr  # noqa: E402
 import region_rules  # noqa: E402
+from cars_data import public_views  # noqa: E402  (тот же формат views, что у боевого API)
 
 # The car catalog is the only project data file read by this isolated server.
 CATALOG = json.loads((ROOT / "data" / "cars_catalog.json").read_text(encoding="utf-8"))["cars"]
@@ -109,7 +110,8 @@ def profile(empty: bool = False) -> dict:
 
 
 def car_public(car: dict, owned: bool = False) -> dict:
-    return {"car_id": car["car_id"], "slug": car.get("slug"), "title": car["title"],
+    views = public_views(car)
+    return {**({"views": views} if views else {}), "car_id": car["car_id"], "slug": car.get("slug"), "title": car["title"],
             "subtitle": car.get("subtitle"), "full_name": car.get("full_name") or car["title"],
             "image_url": "/static/cars/" + car["image"], "tier": car["tier"],
             "price": CAR_TIER_PRICES[car["tier"]],

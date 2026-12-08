@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import car_config
+import cars_data
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,6 +65,7 @@ def test_preview_top_player_uses_garage_car_and_sibling_public_plate():
                          {"plates", "public_plate", "public_featured", "car_public", "players"}, {
         "CATALOG": json.loads((ROOT / "data" / "cars_catalog.json").read_text(encoding="utf-8"))["cars"],
         "CAR_TIER_PRICES": car_config.CAR_TIER_PRICES,
+        "public_views": cars_data.public_views,
         "PLAYER_ID": 1_000_000_001,
         "NAMES": ["Demo_Racer", "GoldDriver", "PlateHunter", "NightRoad", "AutoFan", "RoadStar"],
         "RARITIES": ["common", "rare", "epic", "legendary", "mythic"],

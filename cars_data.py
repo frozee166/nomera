@@ -5,6 +5,8 @@
 и сервис не запускается: лучше упасть на старте, чем отдавать игрокам битые карточки.
 
 Цена машины берётся из tier по car_config.CAR_TIER_PRICES и кладётся в car["price"].
+Необязательное поле views (шаг 12Б) — виды front/rear/angle с четырёхугольником номера;
+его заполняет tools/cars_v2/build_views.py.
 """
 import json
 import logging
@@ -26,6 +28,8 @@ SPEC_NULLABLE = frozenset({"t0_200_s"})
 # Положение номера на картинке: доли от размера картинки, 0..1
 PLATE_RATIO_FIELDS = ("cx", "cy", "slot_w", "slot_h", "plate_w")
 REQUIRED_FIELDS = ("title", "image", "tier", "specs", "gearbox", "plate")
+# Виды машины в порядке переключателя; front обязателен, если views вообще есть
+VIEW_NAMES = ("front", "rear", "angle")
 
 
 class CatalogError(RuntimeError):
@@ -38,6 +42,83 @@ _loaded = False
 
 def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def webp_size(path: Path) -> tuple[int, int] | None:
+    """Размер WebP по заголовку файла (без Pillow: в зависимостях приложения его нет)."""
+    with path.open("rb") as f:
+        head = f.read(30)
+    if len(head) < 30 or head[:4] != b"RIFF" or head[8:12] != b"WEBP":
+        return None
+    chunk = head[12:16]
+    if chunk == b"VP8X":
+        return (int.from_bytes(head[24:27], "little") + 1,
+                int.from_bytes(head[27:30], "little") + 1)
+    if chunk == b"VP8L" and head[20] == 0x2F:
+        bits = int.from_bytes(head[21:25], "little")
+        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    if chunk == b"VP8 " and head[23:26] == b"\x9d\x01\x2a":
+        return (int.from_bytes(head[26:28], "little") & 0x3FFF,
+                int.from_bytes(head[28:30], "little") & 0x3FFF)
+    return None
+
+
+def quad_error(quad) -> str | None:
+    """Четырёхугольник номера: 4 точки в долях картинки, выпуклый, порядок углов
+    левый верхний, правый верхний, правый нижний, левый нижний. None — всё в порядке."""
+    if not (isinstance(quad, list) and len(quad) == 4
+            and all(isinstance(p, list) and len(p) == 2 for p in quad)):
+        return "quad должен состоять из 4 точек [x, y]"
+    if not all(_is_number(v) and 0 <= v <= 1 for p in quad for v in p):
+        return "координаты quad должны быть числами от 0 до 1"
+    # ось y вниз: при обходе по часовой стрелке все повороты положительны
+    for i in range(4):
+        (ax, ay), (bx, by), (cx, cy) = quad[i], quad[(i + 1) % 4], quad[(i + 2) % 4]
+        if (bx - ax) * (cy - by) - (by - ay) * (cx - bx) <= 0:
+            return "quad должен быть выпуклым, с ненулевой площадью и обходом по часовой стрелке"
+    tl, tr, br, bl = quad
+    if not (tl[0] < tr[0] and bl[0] < br[0] and tl[1] + tr[1] < bl[1] + br[1]):
+        return "неверный порядок углов quad"
+    return None
+
+
+def _validate_views(views, name: str, images_dir: Path | None, errors: list[str]) -> None:
+    if not isinstance(views, dict):
+        errors.append(f"{name}: views должен быть объектом")
+        return
+    unknown = sorted(set(views) - set(VIEW_NAMES))
+    if unknown:
+        errors.append(f"{name}: неизвестные виды в views: {', '.join(unknown)}")
+    if "front" not in views:
+        errors.append(f"{name}: в views нет обязательного вида front")
+    for view_name in VIEW_NAMES:
+        if view_name not in views:
+            continue
+        label = f"{name}: views.{view_name}"
+        view = views[view_name]
+        if not isinstance(view, dict):
+            errors.append(f"{label} должен быть объектом")
+            continue
+        size = view.get("size")
+        size_ok = (isinstance(size, list) and len(size) == 2
+                   and all(type(v) is int and v > 0 for v in size))
+        if not size_ok:
+            errors.append(f"{label}.size должен быть [ширина, высота] в пикселях")
+        image = view.get("image")
+        if not (isinstance(image, str) and image) or "/" in image or "\\" in image \
+                or image.startswith("."):
+            errors.append(f"{label}.image должен быть именем файла без пути")
+        elif images_dir is not None:
+            path = images_dir / image
+            if not path.is_file():
+                errors.append(f"{label}: нет файла картинки static/cars/{image}")
+            elif size_ok:
+                real = webp_size(path)
+                if real != tuple(size):
+                    errors.append(f"{label}.size {size} не совпадает с размером файла {real}")
+        problem = quad_error(view.get("quad"))
+        if problem:
+            errors.append(f"{label}: {problem}")
 
 
 def validate_catalog(raw, images_dir: Path | None = None) -> dict[int, dict]:
@@ -118,6 +199,9 @@ def validate_catalog(raw, images_dir: Path | None = None) -> dict[int, dict]:
         elif plate is not None:
             errors.append(f"{name}: plate должен быть объектом")
 
+        if "views" in src:
+            _validate_views(src["views"], name, images_dir, errors)
+
         if len(errors) == n_before:
             car = dict(src)
             car["price"] = cc.tier_price(src["tier"])
@@ -159,9 +243,20 @@ def get_car(car_id: int) -> dict | None:
     return _CARS.get(car_id)
 
 
+def public_views(car: dict) -> dict | None:
+    """Виды машины для клиента в порядке переключателя (служебное manual не отдаётся)."""
+    views = car.get("views")
+    if not views:
+        return None
+    return {name: {"image_url": IMAGE_URL_PREFIX + views[name]["image"],
+                   "size": views[name]["size"], "quad": views[name]["quad"]}
+            for name in VIEW_NAMES if name in views}
+
+
 def public_car(car: dict, owned: bool | None = None) -> dict:
     """Карточка машины для клиента. specs и plate отдаются как есть:
-    plate — положение номера на картинке в долях её размера (cx, cy — центр)."""
+    plate — положение номера на картинке в долях её размера (cx, cy — центр).
+    views есть только у машин, для которых он записан в каталоге."""
     out = {
         "car_id": car["car_id"],
         "slug": car.get("slug"),
@@ -175,6 +270,9 @@ def public_car(car: dict, owned: bool | None = None) -> dict:
         "gearbox": car["gearbox"],
         "plate": car["plate"],
     }
+    views = public_views(car)
+    if views:
+        out["views"] = views
     if owned is not None:
         out["owned"] = owned
     return out
