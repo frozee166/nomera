@@ -17,6 +17,7 @@ from pymongo.errors import DuplicateKeyError
 import config
 import referral
 import rarity as rr
+import region_rules
 from auth import get_current_user
 from db import get_listings, get_plate_reservations, get_plates, get_users, log_transaction
 from issuing import generate_pending_plate, issue_plate, public_plate, run_tx
@@ -41,6 +42,7 @@ class SpinIn(BaseModel):
     count: int
     manual_claim: bool = False
     confirm_skip: bool = False
+    region: str | None = None   # шаг 12А: код региона; None/«случайный» — случайный регион
 
 
 class AntiskipPreviewIn(BaseModel):
@@ -158,7 +160,7 @@ class PendingReservationMissing(RuntimeError):
     pass
 
 
-async def _spin_manual(body: SpinIn, uid: int):
+async def _spin_manual(body: SpinIn, uid: int, region: str | None = None):
     """Новая ветка 11Б: тратит одну попытку и атомарно заменяет pending без выдачи в plates."""
     users, reservations = get_users(), get_plate_reservations()
     requested_rarity = rr.pick_rarity()
@@ -178,7 +180,7 @@ async def _spin_manual(body: SpinIn, uid: int):
             raise HTTPException(400, "Не хватает прокруток: нет бесплатных попыток и лавров. Ничего не списано.")
         use_free, use_laurels = (1, 0) if free else (0, 1)
 
-        plate = await generate_pending_plate(body.country, requested_rarity)
+        plate = await generate_pending_plate(body.country, requested_rarity, region)
         pending_id = uuid.uuid4().hex
         spin_at = datetime.now(timezone.utc)
         pending = make_pending(plate, doc.get("antiskip", []), spin_at, pending_id)
@@ -257,6 +259,7 @@ async def _spin_manual(body: SpinIn, uid: int):
 
     return {
         "pending": pending_status(after.get("pending_spin"), datetime.now(timezone.utc), public_plate),
+        "region_applied": plate["region_applied"],
         "spent": {"free": use_free, "laurels": use_laurels},
         "free_spins": after["free_spins"],
         "next_free_in": _next_free_in(after, datetime.now(timezone.utc)),
@@ -267,6 +270,13 @@ async def _spin_manual(body: SpinIn, uid: int):
 
 
 # ---------- Маршруты ----------
+@router.get("/spin/regions")
+async def spin_regions(tg: dict = Depends(get_current_user)):
+    """Регионы, доступные для выбора перед прокруткой (шаг 12А): {country: [{code, name}]}.
+    Страны без регионов (GE) отдают пустой список; клиент скрывает для них строку выбора."""
+    return {"countries": {c: region_rules.selectable_regions(c) for c in rr.COUNTRIES}}
+
+
 @router.get("/spin/status")
 async def spin_status(tg: dict = Depends(get_current_user)):
     doc = await _load_user(tg["id"])
@@ -289,8 +299,12 @@ async def spin(body: SpinIn, tg: dict = Depends(get_current_user)):
         return _api_error("manual_count_must_be_one", "Ручной режим поддерживает только одну прокрутку.", 400)
     if body.country not in rr.COUNTRIES:
         raise HTTPException(400, "Выберите страну из списка: RU, UA, BY, KZ, GE.")
+    try:
+        region = region_rules.resolve_region_choice(body.country, body.region)
+    except ValueError as e:
+        return _api_error("invalid_region", str(e), 400)
     if manual:
-        return await _spin_manual(body, tg["id"])
+        return await _spin_manual(body, tg["id"], region)
     # LEGACY до шага 11В: клиенты без manual_claim сохраняют прежний count и автосохранение.
     if body.count not in ALLOWED_COUNTS:
         raise HTTPException(400, "Можно крутить 1 или 10 раз за раз.")

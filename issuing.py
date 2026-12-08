@@ -152,13 +152,20 @@ async def issue_plate(country: str, rarity: str, owner_id: int, source: str = "s
             cur_region = None
 
 
-async def generate_pending_plate(country: str, rarity: str) -> dict:
-    """Готовит уникальную карточку без выдачи в склад; её ключ резервируется при сохранении pending."""
+async def generate_pending_plate(country: str, rarity: str, region: str | None = None) -> dict:
+    """Готовит уникальную карточку без выдачи в склад; её ключ резервируется при сохранении pending.
+
+    region — выбранный игроком код (вариант A, шаг 12А): редкость уже выпала и не меняется.
+    Регион применяется, только если он совместим с редкостью (`region_supports`); иначе
+    (например, common + столичный/красивый) номер получает случайный регион, как при region=None.
+    Если при коллизии редкость понизилась и регион перестал подходить, он тоже сбрасывается.
+    В результат добавлено `region_applied` — реально ли применён выбранный регион."""
     plates, reservations = get_plates(), get_plate_reservations()
     current = rarity
+    cur_region = region if region is not None and region_supports(country, rarity, region) else None
     while True:
         for _ in range(gc.SAME_RARITY_RETRIES):
-            generated = generate_plate(country, current)
+            generated = generate_plate(country, current, cur_region)
             flt = {"country": country, "key": generated["key"]}
             if await plates.find_one(flt, {"_id": 1}):
                 continue
@@ -169,8 +176,11 @@ async def generate_pending_plate(country: str, rarity: str) -> dict:
                 "country": country,
                 "rarity": current,
                 "rarity_rank": rr.RARITY_RANK[current],
+                "region_applied": cur_region is not None,
             }
         lower = rr.downgrade(current)
         if lower is None:
             raise RuntimeError(f"Не удалось зарезервировать номер {country}/{rarity}")
         current = lower
+        if cur_region is not None and not region_supports(country, lower, cur_region):
+            cur_region = None
