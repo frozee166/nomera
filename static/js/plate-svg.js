@@ -185,6 +185,8 @@ function run(text, cx, yb, h, s, gap, k = 1) {
   return chars.map((ch, i) => { const g = glyph(ch, x, yb - h, h, s, '', kk(ch)).svg; x += ws[i] + gap; return g; }).join('');
 }
 
+const runWidth = (text, h, gap, k = 1) => [...text].reduce((a, ch) => a + glyphWidth(ch, h, k), 0) + gap * ([...text].length - 1);
+
 const FLAG_RU = (x, y, w, h) => `<g transform="translate(${f(x)} ${f(y)})"><rect width="${f(w)}" height="${f(h / 3)}" fill="#fff"/><rect y="${f(h / 3)}" width="${f(w)}" height="${f(h / 3)}" fill="#1c57a5"/><rect y="${f(h * 2 / 3)}" width="${f(w)}" height="${f(h / 3)}" fill="#d52b1e"/><rect width="${f(w)}" height="${f(h)}" fill="none" stroke="#111" stroke-width=".8"/></g>`;
 
 /* Толщина штриха, мм. Замер на стенде: модель уменьшается до разрешения референса,
@@ -226,17 +228,23 @@ export function plateRU(display, opts = {}) {
   ].filter((c) => c.ch);
   const ink = opts.ink ?? '#121212';
   const three = region.length > 2, R = RU_REG;
+  // opts.compact (мелкий номер, шаг 13А): регион ниже (44 мм), «RUS» и флаг крупнее ГОСТ в 1,4–1,7 раза,
+  // чтобы на знаке шириной 35–60 px флаг читался цветной полоской, а «RUS» — мелким текстом
+  const C = opts.compact, rh = C ? 44 : R.h, rb = C ? 52 : 71.7, rs = C ? f(W.ruReg * 44 / R.h) : W.ruReg;
   const [body, reg] = rollable(opts, 'RU', () => [placed(cells, 93, 76, S), three
-    ? run(region, R.cx3, 71.7, R.h, W.ruReg, R.gap3, R.k3)
-    : run(region, R.cx2, 71.7, R.h, W.ruReg, R.gap2, (c) => R.k2 * (c === '7' ? R.k7 : 1))]);
+    ? run(region, R.cx3, rb, rh, rs, R.gap3 * rh / R.h, R.k3)
+    : run(region, R.cx2, rb, rh, rs, R.gap2 * rh / R.h, (c) => R.k2 * (c === '7' ? R.k7 : 1))]);
   // Регион: те же глифы, что в основной строке, высота 58,3 мм по референсу.
   // Три цифры полной ширины в поле не помещаются — знаки сужены на 5 % (k3), форма та же.
   // «RUS» и флаг на одной вертикальной середине (y 89,5); высота 20 мм и ширина 56 мм по референсу.
   // Группа .pl-rus: в приложении её прячет CSS, когда знак около 20 px по высоте и мельче (там не читается);
   // opts.mini убирает её совсем (номер на машине в строках топа и дуэлях).
-  const rus = run('RUS', 433.6, 99.5, 20, W.rus, 3, 1.15);
+  const rus = C ? run('RUS', 401.5 + runWidth('RUS', 30, 3, .9) / 2, 102.5, 30, 5.4, 3, .9)
+    : run('RUS', 433.6, 99.5, 20, W.rus, 3, 1.15);
   const chars = `<g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${body}${reg}</g>`;
-  const rusFlag = opts.mini ? '' : `<g class="pl-rus"><g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${rus}</g>${FLAG_RU(474.7, 81.6, 34.5, 15.8)}</g>`;
+  // Компактный блок: класс pl-rusc, CSS его не прячет (флаг виден всегда)
+  const rusFlag = C ? `<g class="pl-rusc"><g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${rus}</g>${FLAG_RU(470, 69, 43.5, 33)}</g>`
+    : opts.mini ? '' : `<g class="pl-rus"><g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${rus}</g>${FLAG_RU(474.7, 81.6, 34.5, 15.8)}</g>`;
   const emboss = opts.emboss === false ? '' :
     `<g stroke="#fff" stroke-linejoin="miter" stroke-miterlimit="2.2" opacity=".85" transform="translate(-.5 -.7)">${body}${reg}</g>`
     + `<g stroke="#000" stroke-linejoin="miter" stroke-miterlimit="2.2" opacity=".28" transform="translate(.7 1)">${body}${reg}</g>`;
@@ -290,8 +298,9 @@ function ink(body, emboss) {
     + g('stroke="#121212"');
 }
 // Синяя полоса слева (UA, GE): флаг сверху, код страны белым снизу. Левые углы скруглены вместе с полем.
-function blueBand(c) {
-  return `<path d="M45.5 3.4V108.6H10.4a7 7 0 0 1-7-7V10.4a7 7 0 0 1 7-7Z" fill="#0f4aa8"/>${flagAt(c, 12.7, 24, 25.4, 16)}`
+// compact (шаг 13А): флаг крупнее в 1,5 раза — на мелком номере виден цветной полоской
+function blueBand(c, compact) {
+  return `<path d="M45.5 3.4V108.6H10.4a7 7 0 0 1-7-7V10.4a7 7 0 0 1 7-7Z" fill="#0f4aa8"/>${compact ? flagAt(c, 6, 14, 36, 24) : flagAt(c, 12.7, 24, 25.4, 16)}`
     + `<g stroke="#fff" stroke-linejoin="miter">${run(c, 25.4, 90, 21, 3.9, 2.6)}</g>`;
 }
 // Без полосы (BY, KZ): крупный флаг слева сверху, под ним код страны чёрным.
@@ -303,13 +312,13 @@ function whiteBand(c, [fx, fy, fw, fh], [cx, yb, th, ts]) {
 export function plateUA(display, opts = {}) {
   const parts = String(display).split(' ').filter(Boolean);   // «AA 1234 BC»
   const body = rollable(opts, 'UA', () => groups(parts, 56, 507, 90, 64, sw(opts).ua, 11, 39, (c) => (/\d/.test(c) ? .82 : .76)));
-  return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('UA') + ink(body, opts.emboss), opts);
+  return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('UA', opts.compact) + ink(body, opts.emboss), opts);
 }
 export function plateBY(display, opts = {}) {
   const [main = '', reg = ''] = String(display).split('-');   // «1234 AB-7»
   const [digits = '', letters = ''] = main.split(' ').filter(Boolean);
   const body = rollable(opts, 'BY', () => groups([digits, letters, '-', reg], 84, 492, 88.5, 64, sw(opts).by, 12, [31.5, 16, 23], (c) => ({ '1': 1.08, '-': .87, T: .9 }[c] ?? .94), BY_FORMS));
-  return svgWrap(display, frame([[3.4, 513.2]]) + whiteBand('BY', [9.4, 22.7, 53.4, 26], [30.8, 94.7, 24, 3.4]) + ink(body, opts.emboss), opts);
+  return svgWrap(display, frame([[3.4, 513.2]]) + whiteBand('BY', opts.compact ? [7, 9, 66, 42] : [9.4, 22.7, 53.4, 26], [30.8, 94.7, 24, 3.4]) + ink(body, opts.emboss), opts);
 }
 /* KZ по фото настоящих номеров (мм знака 520×112): цифры 81,5 мм (верх 14,5, база 96), буквы 62,5 мм
    на той же базе — отношение высот 1,3; ширина знаков 0,87 от РФ; промежутки 9,2 мм и между группами
@@ -322,10 +331,10 @@ const KZ_FORMS = {
   // «1»: флажок от верха стойки вниз влево до 0,43 высоты, конец среза поперёк штриха
   '1': (b) => `${M(b.x1, -b.o)}V${f(b.h + b.o)}${M(b.x1, b.y0)}L${f(b.x0)} ${f(b.h * .43)}`,
 };
-function kzCode() {
+function kzCode(compact) {
   const K = glyph('K', 10.2, 96 - 30.5, 30.5, 3.4, '', 23 / (.76 * 30.5)).svg;
   const zh = 30.5 * KZ.zh, z = glyph('Z', 39.8, 96 - zh, zh, 3.4, '', 23.4 / (.7 * zh)).svg;
-  return `${flagAt('KZ', 8.5, 18.5, 54.5, 33)}<g stroke="#121212" stroke-linejoin="miter">${K}${z}</g>`;
+  return `${compact ? flagAt('KZ', 6, 8, 64, 48) : flagAt('KZ', 8.5, 18.5, 54.5, 33)}<g stroke="#121212" stroke-linejoin="miter">${K}${z}</g>`;
 }
 export function plateKZ(display, opts = {}) {
   const t = String(display).split(' ').filter(Boolean);   // «123 ABC 02»
@@ -334,12 +343,12 @@ export function plateKZ(display, opts = {}) {
   const body = rollable(opts, 'KZ', () => groups(t, 78.8, 384.5, KZ.base, (c) => (dig(c) ? KZ.dh : KZ.lh), (c) => (dig(c) ? W.kz : W.kzLet),
     KZ.gap, KZ.gg, kzK, KZ_FORMS)
     + groups([reg], 404, 516, KZ.rbase, KZ.rh, W.kzReg, KZ.rgap, 0, (c) => (c === '1' ? KZ.k1 : KZ.rk), KZ_FORMS));
-  return svgWrap(display, frame([[3.4, 392.5], [400.1, 116.5]]) + kzCode() + ink(body, opts.emboss), opts);
+  return svgWrap(display, frame([[3.4, 392.5], [400.1, 116.5]]) + kzCode(opts.compact) + ink(body, opts.emboss), opts);
 }
 export function plateGE(display, opts = {}) {
   const parts = String(display).split('-').filter(Boolean);   // «AB-123-CD»
   const body = rollable(opts, 'GE', () => groups(parts.flatMap((p, i) => (i ? ['-', p] : [p])), 56, 510, 90, 64, sw(opts).ge, 10, 12, .86));
-  return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('GE') + ink(body, opts.emboss), opts);
+  return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('GE', opts.compact) + ink(body, opts.emboss), opts);
 }
 // opts.decor: подпись даёт обёртка (renderPlate), сам SVG скрыт от экранного диктора
 const svgWrap = (label, inner, opts = {}) => `<svg class="pls" viewBox="0 0 520 112" ${opts.decor ? 'aria-hidden="true" focusable="false"'

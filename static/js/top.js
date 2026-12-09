@@ -219,7 +219,7 @@ function mountCarViews(root) {
     const car = player?.car;
     if (!car) return;
     slot.append(renderCar(car, player.car_plate || null,
-      { cls: slot.dataset.carClass, fit: 'content', view: player.profile_car_view || undefined }));
+      { cls: slot.dataset.carClass, fit: 'content', view: player.profile_car_view || undefined, platePolicy: 'top' }));
   });
 }
 

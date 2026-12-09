@@ -38,11 +38,13 @@ export const badge = (r, cls = '') => `<span class="badge r-${esc(r)} ${esc(cls)
    Ширина обёртки в em (11,6em при высоте 2,5em), поэтому размер задаётся font-size, как раньше.
    sm — списки (склад, рынок, обмены, выбор номера): без тиснения.
    «RUS» и флаг РФ прячет CSS (container query в style.css), когда знак не шире 100 px (около 21,5 px по высоте):
-   строки топа, «Номер:» в гараже, мелкие обмены. options.mini убирает их совсем (номер на машине).
+   «Номер:» в гараже, мелкие обмены (в топе порог 60 px). options.mini убирает их совсем (номер на машине вне топа).
+   options.compact (шаг 13А) — вариант для очень мелких знаков (номер на машине в топе): блок страны крупнее ГОСТ,
+   флаг и «RUS» видны всегда.
    options.rolling — символы крутятся лентой (экран «Крутить»), см. класс .rolling в style.css. */
 export function renderPlate(p, size = 'md', options = {}) {
   const c = String(p.country || 'RU'), d = String(p.display || ''), rolling = options.rolling === true, small = size === 'sm';
-  const svg = plateSVG({ country: c, display: d }, { decor: true, rolling, emboss: !small, mini: options.mini === true });
+  const svg = plateSVG({ country: c, display: d }, { decor: true, rolling, emboss: !small, mini: options.mini === true, compact: options.compact === true });
   return `<span class="pl ${size} pl-${esc(c)}${rolling ? ' roll-ready' : ''}" role="img" aria-label="${esc(d)}">${svg}</span>`;
 }
 

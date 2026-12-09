@@ -170,7 +170,9 @@ input:focus{border-color:var(--gold)}
 .pl.sm{font-size:11px;box-shadow:0 .1em .3em rgba(0,0,0,.45)}
 /* «RUS» и флаг РФ видны, пока знак шире 100 px (выше ~21,5 px): склад, рынок, выбор номера; мельче не читаются */
 .pl{container-type:inline-size}
-@container (max-width:100px){.pl-rus{display:none}}
+@container (max-width:100px){:not(.tp-bigpl)>.pl .pl-rus{display:none}}
+/* Топ (шаг 13А): крупный номер под машиной показывает «RUS» и флаг до 60 px ширины */
+@container (max-width:60px){.tp-bigpl>.pl .pl-rus{display:none}}
 .pl.md{font-size:16px}
 .pl.lg{font-size:clamp(19px,6.3vw,27px)}
 
