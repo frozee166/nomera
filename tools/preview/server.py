@@ -451,7 +451,9 @@ class PreviewHandler(BaseHTTPRequestHandler):
 
     def _handle_get(self) -> None:
         path, query = self._query()
-        if path == "/" and query.get("scenario", [""])[0] == "cars_quads":
+        if path == "/" and query.get("scenario", [""])[0] == "plates":
+            self._file(PREVIEW / "plates.html")   # сравнение шрифтов и пропорций номеров (шаг 12Б.1)
+        elif path == "/" and query.get("scenario", [""])[0] == "cars_quads":
             self._file(PREVIEW / "cars_quads.html")   # отладка номеров на всех видах машин
         elif path == "/":
             self._index(query)
