@@ -12,19 +12,18 @@ import { plateFit } from './quad.js';
 export const cid = (c) => c.car_id ?? c.id;
 export const TIER_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 const IMG_BASE = '/static/cars/';
-/* На машине номер мелкий (гараж-список, дуэли): при ширине на экране меньше SMALL_PX он рисуется
-   упрощённым (размер sm и mini: без тиснения, у РФ без «RUS» и флага). Переключается при смене размера.
-   opts.platePolicy = 'top' (шаг 13А, только топ): номер всегда полный (md, с тиснением) и масштабируется вниз;
-   при ширине меньше COMPACT_PX — компактный вариант с крупным блоком страны, флаг виден всегда. */
-const SMALL_PX = 140, COMPACT_PX = 90;
+/* Номер на машине (все места: профиль, топ, гараж, магазин, дуэли). Знак всегда рисуется полным (md, с тиснением)
+   и масштабируется вниз; вариант выбирается по ширине номера на экране и меняется при смене размера:
+   от FULL_PX — обычный знак; от FLAG_ONLY_PX до FULL_PX — компактный (блок страны крупнее ГОСТ, «RUS» и флаг видны);
+   меньше FLAG_ONLY_PX — компактный без «RUS», флаг виден всегда. Упрощённого знака без флага больше нет (шаг 13А). */
+const FULL_PX = 140, FLAG_ONLY_PX = 28;
 const FILL_W = .9, FILL_H = .92;   // доля контейнера, которую занимает машина при opts.fit = 'content'
-const sizeKey = (screenW, policy) => (policy === 'top' ? (screenW < COMPACT_PX ? 'mdc' : 'md') : screenW < SMALL_PX ? 'sm' : 'md');
-function plateVariant(inner, plate, screenW, policy) {
-  const want = sizeKey(screenW, policy);
+const sizeKey = (screenW) => (screenW >= FULL_PX ? 'md' : screenW >= FLAG_ONLY_PX ? 'mdc' : 'mdf');
+function plateVariant(inner, plate, screenW) {
+  const want = sizeKey(screenW);
   if (inner.dataset.size === want) return;
   inner.dataset.size = want;
-  inner.innerHTML = want === 'sm' ? renderPlate(plate, 'sm', { mini: true })
-    : renderPlate(plate, 'md', { compact: want === 'mdc' });
+  inner.innerHTML = renderPlate(plate, 'md', { compact: want === 'mdc' ? true : want === 'mdf' ? 'flag' : false });
 }
 
 /* ---------- Окна (свои, независимые от market.js) ---------- */
@@ -77,7 +76,7 @@ export function renderCar(car, plate, opts = {}) {
     const nw = inner.offsetWidth, nh = inner.offsetHeight;
     if (!nw || !nh) return;
     const tw = geo.plate_w * W, s = tw / nw;
-    if (inner.dataset.size !== sizeKey(tw, opts.platePolicy)) { plateVariant(inner, curPlate, tw, opts.platePolicy); return layout(); }
+    if (inner.dataset.size !== sizeKey(tw)) { plateVariant(inner, curPlate, tw); return layout(); }
     pl.style.width = tw + 'px';
     pl.style.height = nh * s + 'px';
     inner.style.transform = `scale(${s})`;
@@ -173,7 +172,7 @@ function renderViews(car, plate, opts) {
     const fit = plateFit(nw, nh, quad, { foreshortened: name === 'angle' });
     // ширина номера на экране: доля верхней стороны места, которую занимает номер
     const screenW = Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]) * s * (nw / fit.w);
-    if (inner.dataset.size !== sizeKey(screenW, opts.platePolicy)) { plateVariant(inner, current, screenW, opts.platePolicy); return layoutScene(name); }
+    if (inner.dataset.size !== sizeKey(screenW)) { plateVariant(inner, current, screenW); return layoutScene(name); }
     box.style.width = fit.w + 'px';
     box.style.height = fit.h + 'px';
     box.style.transform = fit.transform;

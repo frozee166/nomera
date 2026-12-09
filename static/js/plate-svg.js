@@ -243,7 +243,9 @@ export function plateRU(display, opts = {}) {
     : run('RUS', 433.6, 99.5, 20, W.rus, 3, 1.15);
   const chars = `<g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${body}${reg}</g>`;
   // Компактный блок: класс pl-rusc, CSS его не прячет (флаг виден всегда)
-  const rusFlag = C ? `<g class="pl-rusc"><g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${rus}</g>${FLAG_RU(470, 69, 43.5, 33)}</g>`
+  // compact: 'flag' — совсем мелкий номер: «RUS» не читается, остаётся только флаг, крупнее и по центру поля
+  const rusFlag = C === 'flag' ? `<g class="pl-rusc">${FLAG_RU(421, 63, 72, 39)}</g>`
+    : C ? `<g class="pl-rusc"><g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${rus}</g>${FLAG_RU(470, 69, 43.5, 33)}</g>`
     : opts.mini ? '' : `<g class="pl-rus"><g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${rus}</g>${FLAG_RU(474.7, 81.6, 34.5, 15.8)}</g>`;
   const emboss = opts.emboss === false ? '' :
     `<g stroke="#fff" stroke-linejoin="miter" stroke-miterlimit="2.2" opacity=".85" transform="translate(-.5 -.7)">${body}${reg}</g>`
