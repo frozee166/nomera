@@ -26,11 +26,14 @@
 <div id="out"></div>
 <script type="module">
 import { plateRU, plateSVG, glyph, GLYPH_SET } from '/static/js/plate-svg.js';
-const ref = (c) => `/preview/ref/${c.toLowerCase()}_ref.png`;
-const SAMPLES = { RU: 'А150МР 97', UA: 'AO 7702 HM', BY: '4444 AT-1', KZ: '256 FPX 13' };
+import { SETS, checkAll } from '/preview/bounds.js';
+// KZ: строки с фото настоящих номеров, выпрямленные до 520×112 (kz_xxx, kz_ggg)
+const REF = { KZ: 'kz_xxx', KZG: 'kz_ggg' };
+const ref = (c) => `/preview/ref/${REF[c] || c.toLowerCase()}_ref.png`;
+const SAMPLES = { RU: 'А150МР 97', UA: 'AO 7702 HM', BY: '4444 AT-1', KZ: '777 XXX 17', KZG: '777 GGG 17' };
 const block = (c) => {
-  const svg = plateSVG({ country: c, display: SAMPLES[c] });
-  return `<h2>${c}: ${SAMPLES[c]}</h2><div class="cmp">
+  const svg = plateSVG({ country: c === 'KZG' ? 'KZ' : c, display: SAMPLES[c] });
+  return `<h2>${c === 'KZG' ? 'KZ' : c}: ${SAMPLES[c]}</h2><div class="cmp">
     <div><small>Референс</small><div class="w"><img src="${ref(c)}" alt=""></div></div>
     <div><small>Модель</small><div class="w">${svg}</div></div>
     <div><small>Наложение</small><div class="w ov">${svg}<img src="${ref(c)}" alt=""></div></div></div>`;
@@ -40,18 +43,25 @@ const zoom = `<h2>RU: регион крупно (референс · модел�
   <div class="zr ov">${plateRU('А150МР 97')}<img src="${ref('RU')}" alt=""></div></div>
   <h2>RU: все цифры региона</h2><div class="row car">${['01', '23', '45', '67', '89', '90', '777', '123', '456', '890'].map((r) => `<div class="zr" style="--zw:105px">${plateRU('А000АА ' + r)}</div>`).join('')}</div>`;
 // Цифры 0–9 одной строкой: основная строка и регион — один и тот же рисунок, разный размер
+// Строки знаков на общей базе: rows = [{ label, h, s, k, gap, forms, chars }]
 const strip = (rows) => {
-  const H = 90, out = rows.map(({ h, s, k, gap, label, forms }, i) => {
-    let x = 70, y = 10 + i * H + (76 - h);
-    const g = [...'0123456789'].map((ch) => { const q = glyph(ch, x, y, h, s, '', k(ch), forms); x += q.w + gap; return q.svg; }).join('');
-    return `<text x="4" y="${10 + i * H + 46}" font-size="13" fill="#666" stroke="none">${label}</text>${g}`;
+  const H = 100; let wmax = 0;
+  const out = rows.map(({ h, s, k, gap, label, forms, chars = '0123456789' }, i) => {
+    let x = 70; const y = 12 + i * H + (84 - h);
+    const g = [...chars].map((ch) => { const q = glyph(ch, x, y, h, s, '', k(ch), forms); x += q.w + gap; return q.svg; }).join('');
+    wmax = Math.max(wmax, x);
+    return `<text x="4" y="${12 + i * H + 50}" font-size="13" fill="#666" stroke="none">${label}</text>${g}`;
   }).join('');
-  return `<svg viewBox="0 0 620 ${rows.length * H + 10}" style="background:#f4f4ef;width:100%;max-width:620px;border-radius:8px" xmlns="http://www.w3.org/2000/svg"><g stroke="#121212" stroke-linejoin="miter" stroke-miterlimit="2.2">${out}</g></svg>`;
+  return `<svg viewBox="0 0 ${Math.ceil(wmax + 6)} ${rows.length * H + 12}" style="background:#f4f4ef;width:100%;max-width:${Math.ceil(wmax + 6)}px;border-radius:8px" xmlns="http://www.w3.org/2000/svg"><g stroke="#121212" stroke-linejoin="miter" stroke-miterlimit="2.2">${out}</g></svg>`;
 };
+const kzLet = GLYPH_SET.kzLet;
 const digits = `<h2>RU: цифры 0–9 — основная строка и регион</h2>${strip([
   { label: 'основн.', ...GLYPH_SET.ruMain }, { label: 'регион', ...GLYPH_SET.ruReg2 }, { label: 'рег. ×3', ...GLYPH_SET.ruReg3 }])}
-  <h2>KZ: цифры 0–9 (глифы РФ) и BY</h2>${strip([{ label: 'РФ', ...GLYPH_SET.ruMain }, { label: 'KZ', ...GLYPH_SET.kzMain }, { label: 'BY', ...GLYPH_SET.by }])}
-  <h2>KZ: все цифры региона и все буквы</h2><div class="row car">${[['123 ABC', '01'], ['456 DEF', '23'], ['789 GHI', '45'], ['012 JKL', '67'], ['345 MNO', '89'], ['678 PQR', '13'], ['901 STU', '20'], ['234 VWX', '77'], ['567 YZA', '10']].map(([m, r]) => `<div class="w" style="--w:270px">${plateSVG({ country: 'KZ', display: `${m} ${r}` })}</div>`).join('')}</div>`;
+  <h2>RU: буквы</h2>${strip([{ label: 'буквы', ...GLYPH_SET.ruLet }])}
+  <h2>KZ: цифры, регион, буквы (по фото)</h2>${strip([{ label: 'цифры', ...GLYPH_SET.kzMain }, { label: 'регион', ...GLYPH_SET.kzReg },
+    { label: 'A–M', ...kzLet, chars: 'ABCDEFGHIJKLM' }, { label: 'N–Z', ...kzLet, chars: 'NOPQRSTUVWXYZ' }])}
+  <h2>BY: цифры</h2>${strip([{ label: 'BY', ...GLYPH_SET.by }])}
+  <h2>KZ: все цифры региона и все буквы</h2><div class="row car">${SETS.KZ.map((d) => `<div class="w" style="--w:270px">${plateSVG({ country: 'KZ', display: d })}</div>`).join('')}</div>`;
 const glyphs = `<h2>Все глифы</h2>
   <div class="row car">${['DF-GIJ-LN', 'QR-SUV-WYZ', 'AB-012-CD', 'EH-345-KM', 'OP-678-TX', 'RS-901-ZY'].map((d) => `<div class="w">${plateSVG({country:'GE',display:d})}</div>`).join('')}
   ${['А012АВ 345', 'Е678КМ 901', 'С111ТУ 199', 'Х999ХХ 777', 'В234ОР 56', 'М789НС 80'].map((d) => `<div class="w">${plateRU(d)}</div>`).join('')}</div>`;
@@ -65,9 +75,17 @@ async function strokeTable() {
     ${rows.map((r) => `<tr><td style="padding:2px 10px 2px 0">${r.label}</td><td align="center">${n(r.ref)}</td><td align="center">${n(r.model)}</td><td align="center">${n(r.fit)}</td><td align="center">${r.res}</td></tr>`).join('')}</table>`;
 }
 const strokeBlock = `<h2>Толщина штриха, мм (референс · модель · подобранный штрих)</h2><div id="stroke">считаю…</div>`;
+// Проверка границ: окна всех глифов внутри пластины и своего поля с отступом ≥ 1 мм (tools/preview/bounds.js)
+const boundsBlock = () => {
+  const rows = checkAll();
+  return `<h2>Границы глифов: отступ от края пластины и от края поля, мм (нужно ≥ 1)</h2>
+  <table style="border-collapse:collapse;font-size:12px"><tr><th align="left">страна</th><th>знаков</th><th>от пластины</th><th>от поля</th><th align="left">ближе всего</th><th>итог</th></tr>
+  ${rows.map((r) => `<tr><td>${r.country}</td><td align="center">${r.glyphs}</td><td align="center">${r.plate.toFixed(1)}</td><td align="center">${r.field.toFixed(1)}</td><td style="padding:0 10px">${r.worst}</td><td style="color:${r.ok ? '#7fd17f' : '#f07a6a'}">${r.ok ? 'OK' : 'FAIL: ' + r.bad.slice(0, 4).join(', ')}</td></tr>
+  <tr><td></td><td colspan="5" style="color:#a9a493;padding-bottom:6px">${r.chars}</td></tr>`).join('')}</table>`;
+};
 const only = new URLSearchParams(location.search).get('only');
-if (only) document.getElementById('out').innerHTML = ({ RUREG: zoom, DIGITS: digits, GLYPHS: glyphs, STROKE: strokeBlock })[only] ?? block(only);
-else document.getElementById('out').innerHTML = block('RU') + zoom + digits + block('UA') + block('BY') + block('KZ') + glyphs + `
+if (only) document.getElementById('out').innerHTML = ({ RUREG: () => zoom, DIGITS: () => digits, GLYPHS: () => glyphs, STROKE: () => strokeBlock, BOUNDS: boundsBlock }[only] ?? (() => block(only)))();
+else document.getElementById('out').innerHTML = block('RU') + zoom + digits + block('UA') + block('BY') + block('KZ') + block('KZG') + glyphs + boundsBlock() + `
   <h2>Размеры</h2>
   <div class="row car">${[['RU','В007ОР 190'],['UA','KA 1234 HX'],['BY','7777 MK-3'],['KZ','100 ABC 02'],['GE','AB-100-CD']].map(([c,d]) => `<div class="w" style="--w:180px">${plateSVG({country:c,display:d})}</div>`).join('')}</div>
   <div class="row car">${[['RU','А001АА 77'],['UA','AA 0070 BC'],['BY','1020 AB-7'],['KZ','100 ABC 02'],['GE','AB-100-CD']].map(([c,d]) => `<div class="w" style="--w:80px">${plateSVG({country:c,display:d},{emboss:false})}</div>`).join('')}</div>

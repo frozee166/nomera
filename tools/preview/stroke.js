@@ -53,17 +53,17 @@ export const JOBS = [
   ['rus', 'RU', 'А150МР 97', [402, 468, 77, 102], 'RU «RUS»'],
   ['ua', 'UA', 'AO 7702 HM', [50, 512, 14, 104], 'UA'],
   ['by', 'BY', '4444 AT-1', [82, 512, 14, 104], 'BY'],
-  ['kz', 'KZ', '256 FPX 13', [82, 236, 14, 104], 'KZ цифры «256»'],
-  ['kz', 'KZ', '256 FPX 13', [250, 400, 14, 104], 'KZ буквы (у референса мельче)'],
-  ['kzReg', 'KZ', '256 FPX 13', [412, 512, 14, 104], 'KZ регион'],
+  ['kz', 'KZ', '777 XXX 17', [74, 232, 10, 100], 'KZ цифры «777» (фото)', 'kz_xxx'],
+  ['kzLet', 'KZ', '777 XXX 17', [232, 392, 10, 100], 'KZ буквы «XXX» (фото)', 'kz_xxx'],
+  ['kzReg', 'KZ', '777 XXX 17', [404, 514, 10, 100], 'KZ регион «17» (фото)', 'kz_xxx'],
 ];
 
 // Замер референса и модели; fit — штрих модели, при котором замер равен референсу
 export async function measureAll(jobs = JOBS, { fit = true } = {}) {
   const url = (c, d, o) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(plateSVG({ country: c, display: d }, { emboss: false, ...o }));
   const rows = [];
-  for (const [key, c, d, box, label] of jobs) {
-    const r = await load(`/preview/ref/${c.toLowerCase()}_ref.png`), nat = [r.naturalWidth, r.naturalHeight];
+  for (const [key, c, d, box, label, refName] of jobs) {
+    const r = await load(`/preview/ref/${refName ? refName + '_ref' : c.toLowerCase() + '_ref'}.png`), nat = [r.naturalWidth, r.naturalHeight];
     const ref = stroke(await pixels(r.src), box);
     const model = stroke(await pixels(url(c, d), nat), box);
     let best = null;
