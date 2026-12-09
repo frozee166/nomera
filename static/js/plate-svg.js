@@ -63,6 +63,14 @@ const DIGITS = {
     return `${from(b.cx, b.y0 + r1y, rx1, r1y, 0)}${arc(b.cx, b.y0 + r1y, rx1, r1y, 0, 359.9)}Z${from(b.cx, b.y1 - r2y, rx2, r2y, 0)}${arc(b.cx, b.y1 - r2y, rx2, r2y, 0, 359.9)}Z`;
   },
 };
+/* Белорусская «4» (по референсу BY): открытая — диагональ не доходит до стойки,
+   стойка начинается от 0,45 высоты, перекладина на 0,65 высоты до правого края. */
+const BY_FORMS = {
+  '4': (b) => {
+    const top = b.w * .69, yb = b.h * .65, kx = (top - b.x0) / yb;
+    return `${M(top + kx * b.o, -b.o)}L${f(b.x0)} ${f(yb)}H${f(b.w + b.o)}${M(b.x1, b.h * .45)}V${f(b.h + b.o)}`;
+  },
+};
 DIGITS['9'] = (b) => `${DIGITS['6'](b)}" transform="rotate(180 ${f(b.cx)} ${f(b.cy)})`;
 
 const LETTERS = {
@@ -119,9 +127,9 @@ export function glyphWidth(ch, h, k = 1) {
   return (t[key] ?? t._) * h * k;
 }
 let clipSeq = 0;
-export function glyph(ch, x, y, h, s, attrs = '', k = 1) {
+export function glyph(ch, x, y, h, s, attrs = '', k = 1, forms) {
   const key = CYR[ch] || ch;
-  const draw = DIGITS[key] || LETTERS[key];
+  const draw = forms?.[key] || DIGITS[key] || LETTERS[key];
   const w = glyphWidth(ch, h, k);
   if (!draw) return { svg: '', w };
   const b = box(w, h, s), id = `pg${++clipSeq}`;
@@ -147,10 +155,13 @@ const FLAG_RU = (x, y, w, h) => `<g transform="translate(${f(x)} ${f(y)})"><rect
 
 /* Толщина штриха, мм. Замер на стенде: модель уменьшается до разрешения референса,
    затем у обеих берётся медиана толщины по хребту карты расстояний (замер в мм):
-   RU 9,25 (основная строка, оставлена 9,2), RU регион 8,96 → 9,2 как у основной строки,
-   UA 7,75 → 7,6, BY 8,25 → 8,2, KZ цифры 10,25 → 10,1, KZ регион 10,25 → 10,1; GE — среднее UA и BY.
+   UA 7,75 → 7,6, BY 8,25 → 8,2; GE — среднее UA и BY.
+   У РФ обрезка референса 241 px, её замер завышает штрих размытием: регион РФ и KZ берут
+   долю штриха от высоты знака у основной строки РФ (9,2 / 76 ≈ 12,1 %), чтобы вес был одним шрифтом.
    opts.sw в plate*() перекрывает значения — для замеров на стенде. */
-const SW = { ru: 9.2, ruReg: 9.2, rus: 3.8, ua: 7.6, by: 8.2, ge: 7.9, kz: 10.1, kzReg: 10.1 };
+const RU_RATIO = 9.2 / 76;
+const KZ_H = 66;
+const SW = { ru: 9.2, ruReg: f(58.3 * RU_RATIO), rus: 3.8, ua: 7.6, by: 8.2, ge: 7.9, kz: f(KZ_H * RU_RATIO), kzReg: f(KZ_H * RU_RATIO) };
 const sw = (opts) => ({ ...SW, ...(opts.sw || {}) });
 
 /* Наборы цифр: одна и та же форма глифа, меняются только высота, штрих и ширина знака (k). */
@@ -160,10 +171,10 @@ export const GLYPH_SET = {
   get ruMain() { return { h: 76, s: SW.ru, k: () => 1, gap: 8 }; },
   get ruReg2() { return { h: RU_REG.h, s: SW.ruReg, k: (c) => RU_REG.k2 * (c === '7' ? RU_REG.k7 : 1), gap: RU_REG.gap2 }; },
   get ruReg3() { return { h: RU_REG.h, s: SW.ruReg, k: () => RU_REG.k3, gap: RU_REG.gap3 }; },
-  get kzMain() { return { h: 72, s: SW.kz, k: () => KZ_K, gap: 8 }; },
-  get kzReg() { return { h: 72, s: SW.kzReg, k: (c) => (c === '1' ? .72 : KZ_K), gap: 8 }; },
+  get by() { return { h: 64, s: SW.by, k: (c) => ({ '1': 1.08 }[c] ?? .94), gap: 12, forms: BY_FORMS }; },
+  get kzMain() { return { h: KZ_H, s: SW.kz, k: () => 1, gap: 8 }; },
+  get kzReg() { return { h: KZ_H, s: SW.kzReg, k: () => 1, gap: 8 }; },
 };
-const KZ_K = .87;
 
 /* Номер РФ, тип 1: 520×112 мм. display «А150МР 97». */
 export function plateRU(display, opts = {}) {
@@ -213,7 +224,7 @@ const flagAt = (c, x, y, w, h) => `<g transform="translate(${f(x)} ${f(y)})">${F
 
 /* Группы символов («AA», «1234», «BC») в поле [xa, xb], по центру поля.
    gap — промежуток внутри группы, gg — между группами (число или список), kb — ширина глифов. */
-function groups(parts, xa, xb, yb, h, s, gap, gg, kb = .84) {
+function groups(parts, xa, xb, yb, h, s, gap, gg, kb = .84, forms) {
   const kc = (ch) => (typeof kb === 'function' ? kb(ch) : kb);
   const gaps = parts.map((_, i) => (Array.isArray(gg) ? gg[i] ?? 0 : gg));
   const widths = parts.map((t) => [...t].reduce((a, ch) => a + glyphWidth(ch, h, kc(ch)), 0) + gap * ([...t].length - 1));
@@ -223,7 +234,7 @@ function groups(parts, xa, xb, yb, h, s, gap, gg, kb = .84) {
   return parts.map((t, i) => {
     let out = '';
     [...t].forEach((ch, j) => {
-      const g = glyph(ch, x, yb - h, h, s, '', kc(ch) * k);
+      const g = glyph(ch, x, yb - h, h, s, '', kc(ch) * k, forms);
       out += g.svg; x += g.w + (j < [...t].length - 1 ? gap * k : 0);
     });
     x += gaps[i] * k;
@@ -259,14 +270,16 @@ export function plateUA(display, opts = {}) {
 export function plateBY(display, opts = {}) {
   const [main = '', reg = ''] = String(display).split('-');   // «1234 AB-7»
   const [digits = '', letters = ''] = main.split(' ').filter(Boolean);
-  const body = groups([digits, letters, '-', reg], 84, 492, 88.5, 64, sw(opts).by, 12, [31.5, 16, 23], (c) => ({ '1': 1.08, '-': .87, T: .9 }[c] ?? .94));
+  const body = groups([digits, letters, '-', reg], 84, 492, 88.5, 64, sw(opts).by, 12, [31.5, 16, 23], (c) => ({ '1': 1.08, '-': .87, T: .9 }[c] ?? .94), BY_FORMS);
   return svgWrap(display, frame([[3.4, 513.2]]) + whiteBand('BY', [9.4, 22.7, 53.4, 26], [30.8, 94.7, 24, 3.4]) + ink(body, opts.emboss));
 }
 export function plateKZ(display, opts = {}) {
   const t = String(display).split(' ').filter(Boolean);   // «123 ABC 02»: цифры и буквы одной высоты
   const reg = t.pop() || '';
   return svgWrap(display, frame([[3.4, 403], [410.4, 106.2]]) + whiteBand('KZ', [11.4, 21, 56.8, 31], [39.4, 93.3, 28.6, 5.8])
-    + ink(groups(t, 93, 400, 92, 72, sw(opts).kz, 13, 22, KZ_K) + groups([reg], 410, 514, 92, 72, sw(opts).kzReg, 17, 0, GLYPH_SET.kzReg.k), opts.emboss));
+    // Глифы и пропорции РФ (k = 1). Высота 66 мм: при 72 мм «123 ABC» в поле влезает только без промежутка
+    // между группами. Длинное сочетание букв groups() сжимает по ширине, только если не влезает.
+    + ink(groups(t, 76, 402, 89, KZ_H, sw(opts).kz, 6, 24, 1) + groups([reg], 410.4, 516.6, 89, KZ_H, sw(opts).kzReg, 8, 0, 1), opts.emboss));
 }
 export function plateGE(display, opts = {}) {
   const parts = String(display).split('-').filter(Boolean);   // «AB-123-CD»

@@ -41,17 +41,17 @@ const zoom = `<h2>RU: регион крупно (референс · модел�
   <h2>RU: все цифры региона</h2><div class="row car">${['01', '23', '45', '67', '89', '90', '777', '123', '456', '890'].map((r) => `<div class="zr" style="--zw:105px">${plateRU('А000АА ' + r)}</div>`).join('')}</div>`;
 // Цифры 0–9 одной строкой: основная строка и регион — один и тот же рисунок, разный размер
 const strip = (rows) => {
-  const H = 90, out = rows.map(({ h, s, k, gap, label }, i) => {
+  const H = 90, out = rows.map(({ h, s, k, gap, label, forms }, i) => {
     let x = 70, y = 10 + i * H + (76 - h);
-    const g = [...'0123456789'].map((ch) => { const q = glyph(ch, x, y, h, s, '', k(ch)); x += q.w + gap; return q.svg; }).join('');
+    const g = [...'0123456789'].map((ch) => { const q = glyph(ch, x, y, h, s, '', k(ch), forms); x += q.w + gap; return q.svg; }).join('');
     return `<text x="4" y="${10 + i * H + 46}" font-size="13" fill="#666" stroke="none">${label}</text>${g}`;
   }).join('');
   return `<svg viewBox="0 0 620 ${rows.length * H + 10}" style="background:#f4f4ef;width:100%;max-width:620px;border-radius:8px" xmlns="http://www.w3.org/2000/svg"><g stroke="#121212" stroke-linejoin="miter" stroke-miterlimit="2.2">${out}</g></svg>`;
 };
 const digits = `<h2>RU: цифры 0–9 — основная строка и регион</h2>${strip([
   { label: 'основн.', ...GLYPH_SET.ruMain }, { label: 'регион', ...GLYPH_SET.ruReg2 }, { label: 'рег. ×3', ...GLYPH_SET.ruReg3 }])}
-  <h2>KZ: цифры 0–9 — основная строка и регион</h2>${strip([{ label: 'основн.', ...GLYPH_SET.kzMain }, { label: 'регион', ...GLYPH_SET.kzReg }])}
-  <h2>KZ: все цифры региона</h2><div class="row car">${['01', '23', '45', '67', '89', '13', '20'].map((r) => `<div class="w" style="--w:260px">${plateSVG({ country: 'KZ', display: '123 ABC ' + r })}</div>`).join('')}</div>`;
+  <h2>KZ: цифры 0–9 (глифы РФ) и BY</h2>${strip([{ label: 'РФ', ...GLYPH_SET.ruMain }, { label: 'KZ', ...GLYPH_SET.kzMain }, { label: 'BY', ...GLYPH_SET.by }])}
+  <h2>KZ: все цифры региона и все буквы</h2><div class="row car">${[['123 ABC', '01'], ['456 DEF', '23'], ['789 GHI', '45'], ['012 JKL', '67'], ['345 MNO', '89'], ['678 PQR', '13'], ['901 STU', '20'], ['234 VWX', '77'], ['567 YZA', '10']].map(([m, r]) => `<div class="w" style="--w:270px">${plateSVG({ country: 'KZ', display: `${m} ${r}` })}</div>`).join('')}</div>`;
 const glyphs = `<h2>Все глифы</h2>
   <div class="row car">${['DF-GIJ-LN', 'QR-SUV-WYZ', 'AB-012-CD', 'EH-345-KM', 'OP-678-TX', 'RS-901-ZY'].map((d) => `<div class="w">${plateSVG({country:'GE',display:d})}</div>`).join('')}
   ${['А012АВ 345', 'Е678КМ 901', 'С111ТУ 199', 'Х999ХХ 777', 'В234ОР 56', 'М789НС 80'].map((d) => `<div class="w">${plateRU(d)}</div>`).join('')}</div>`;
