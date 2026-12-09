@@ -32,6 +32,7 @@ import rarity as rr
 from auth import get_current_user
 from db import get_plates, get_upgrade_log, get_users, get_transactions, make_transaction_doc
 from plate_rules import free_plate_filter
+from services import history
 from services.score import safe_recalc_score
 
 log = logging.getLogger("nomer-club.upgrader")
@@ -122,7 +123,8 @@ async def _load_bet(uid: int, target: str, pairs: list[tuple[str, str]], session
     docs = await get_plates().find(
         {"owner_id": uid, **free_plate_filter(), "rarity": {"$in": _lower_rarities(target)},
          "$or": [{"country": c, "key": k} for c, k in pairs]},
-        {"display": 1, "rarity": 1}, session=session).to_list(len(pairs))
+        {"display": 1, "rarity": 1, "country": 1, "key": 1, "region": 1},
+        session=session).to_list(len(pairs))
     if len(docs) != len(pairs):
         raise HTTPException(400, ERR_UNAVAILABLE)
     return docs
@@ -315,13 +317,27 @@ async def upgrader_run(body: RunIn, tg: dict = Depends(get_current_user)):
         # 6. Журнал операций и upgrade_log (для разбора жалоб) в той же транзакции
         await get_transactions().insert_one(
             make_transaction_doc(uid, "upgrade", 0, 0, meta), session=session)
-        await get_upgrade_log().insert_one({
+        log_res = await get_upgrade_log().insert_one({
             "user_id": uid, "target": target, "chance": round(chance, 4), "success": success,
             "burned_count": len(docs), "created_at": now,
             # дополнительно для разбора жалоб:
             "points": points, "country": country, "region": region,
             "reward": meta.get("reward"),
         }, session=session)
+
+        # 7. Журнал событий (шаг 13Б): ровно одно «сожжён» и при успехе одно «получен»
+        await history.record(
+            session, history.PLATE_BURNED, [history.plate_obj(d) for d in docs],
+            from_id=uid, to_id=None, source="upgrade",
+            result={"target": target, "chance": round(chance, 4), "success": success,
+                    "reward": ({"type": "plate", "plate": history.plate_obj(plate)}
+                               if success else None)},
+            ref_coll="upgrade_log", ref_id=log_res.inserted_id, created_at=now)
+        if success:
+            await history.record(session, history.PLATE_RECEIVED, [history.plate_obj(plate)],
+                                 from_id=None, to_id=uid, source="upgrade",
+                                 ref_coll="upgrade_log", ref_id=log_res.inserted_id,
+                                 created_at=now)
 
         return {"chance": chance, "points": points, "reward": reward,
                 "burned": [d["display"] for d in docs], "success": success}

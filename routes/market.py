@@ -39,6 +39,7 @@ import market_rules as mr
 import rarity as rr
 from auth import get_current_user
 from plate_rules import BUSY_INSTALLED, busy_reason, free_plate_filter
+from services import history
 from services.score import safe_recalc_score
 from services.realtime import publish_balance, publish_market_sold
 from db import (
@@ -311,7 +312,7 @@ async def buy_listing(buyer_id: int, listing_id: ObjectId) -> dict:
             raise RuntimeError(f"Номер объявления {listing_id} не найден у продавца {seller_id}")
 
         # 5. Журналы: продажа и две записи в transactions (внутри той же транзакции)
-        await get_sales().insert_one({
+        sale = await get_sales().insert_one({
             "listing_id": listing["_id"],
             "plate_id": listing["plate_id"],
             "country": listing["country"],
@@ -331,6 +332,11 @@ async def buy_listing(buyer_id: int, listing_id: ObjectId) -> dict:
             make_transaction_doc(buyer_id, "market_buy", -price, 0, meta),
             make_transaction_doc(seller_id, "market_sale", payout, 0, meta),
         ], session=session)
+        # Журнал событий (шаг 13Б): одно событие на продажу, от продавца к покупателю
+        await history.record(session, history.PLATE_MARKET, [history.plate_obj(listing)],
+                             from_id=seller_id, to_id=buyer_id,
+                             price=history.price(price, fee=fee),
+                             ref_coll="sales", ref_id=sale.inserted_id, created_at=now)
 
         return {"listing": listing, "price": price, "fee": fee, "payout": payout,
                 "seller_id": seller_id, "buyer_laurels": buyer["laurels"],

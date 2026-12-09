@@ -25,6 +25,7 @@ from auth import get_current_user
 from db import get_plates, get_transactions, get_users, make_transaction_doc
 from plate_rules import free_plate_filter
 from routes.profile import level_info
+from services import history
 from services.score import safe_recalc_score
 
 log = logging.getLogger("nomer-club.workshop")
@@ -226,7 +227,8 @@ async def workshop_craft(body: CraftIn, tg: dict = Depends(get_current_user)):
         docs = await plates.find(
             {"owner_id": uid, **free_plate_filter(), "rarity": recipe["from"],
              "$or": [{"country": c, "key": k} for c, k in pairs]},
-            {"display": 1}, session=session).to_list(need)
+            {"display": 1, "country": 1, "key": 1, "rarity": 1, "region": 1},
+            session=session).to_list(need)
         if len(docs) != need:
             raise HTTPException(400, ERR_UNAVAILABLE)
 
@@ -241,10 +243,12 @@ async def workshop_craft(body: CraftIn, tg: dict = Depends(get_current_user)):
 
         # 4. Награда
         reward = None
+        new_plate = None
         meta = {"recipe": body.recipe, "success": success, "burned": need}
         if success and recipe["to"]:
             plate = await iss.issue_plate(country, recipe["to"], uid, source="craft",
                                           region=region, session=session)
+            new_plate = plate
             reward = {"type": "plate", "plate": iss.public_plate(plate),
                       "downgraded": plate["rarity"] != recipe["to"]}
             meta["reward"] = plate["display"]
@@ -260,8 +264,27 @@ async def workshop_craft(body: CraftIn, tg: dict = Depends(get_current_user)):
             meta["reward"] = "vip"
 
         # 5. Журнал операций (в той же транзакции)
-        await get_transactions().insert_one(
+        tx_res = await get_transactions().insert_one(
             make_transaction_doc(uid, "craft", 0, gc.CRAFT_XP, meta), session=session)
+
+        # 6. Журнал событий (шаг 13Б): ровно одно «сожжён» и при выдаче номера одно «получен»
+        if new_plate is not None:
+            reward_ev = {"type": "plate", "plate": history.plate_obj(new_plate)}
+        elif success:
+            reward_ev = {"type": "vip", "days": gc.CRAFT_VIP_DAYS}
+        else:
+            reward_ev = None
+        await history.record(
+            session, history.PLATE_BURNED, [history.plate_obj(d) for d in docs],
+            from_id=uid, to_id=None, source="craft",
+            result={"recipe": body.recipe, "chance": gc.CRAFT_SUCCESS_CHANCE,
+                    "success": success, "reward": reward_ev},
+            ref_coll="transactions", ref_id=tx_res.inserted_id, created_at=now)
+        if new_plate is not None:
+            await history.record(session, history.PLATE_RECEIVED, [history.plate_obj(new_plate)],
+                                 from_id=None, to_id=uid, source="craft",
+                                 ref_coll="transactions", ref_id=tx_res.inserted_id,
+                                 created_at=now)
 
         return {"xp": user["xp"], "id": user["_id"], "reward": reward,
                 "burned": [d["display"] for d in docs]}

@@ -1,0 +1,112 @@
+"""Чтение журнала событий (шаг 13Б): история номера, машины (модели) и игрока.
+
+GET /api/history/plate/{plate_id}   — «RU:A777AA77»; только текущая «жизнь» номера:
+                                      события после последнего «сожжён» этого ключа.
+GET /api/history/car/{car_id}       — все события модели машины по всем игрокам.
+GET /api/history/player/{user_id}   — события, где игрок участник (from или to).
+
+Пагинация курсором: ?limit=1..PAGE_MAX&cursor=<next_cursor прошлой страницы>; новые сверху.
+Ответ: {"items": [...], "next_cursor": str | null}. Игроки — числовой публичный id
+(Telegram ID, как в топе и на рынке), текущие ник и аватарка. Цены и лавры обмена — по
+history_config.PRICE_VISIBILITY, комиссия рынка — только участникам сделки."""
+import time
+from collections import deque
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+import cars_data
+import history_config as hc
+import issuing as iss
+from auth import get_current_user
+from db import get_history_events, get_users
+from routes.profile import level_info
+from services import history
+
+router = APIRouter(prefix="/api", tags=["history"])
+
+ERR_CURSOR = "Некорректный курсор."
+ERR_NO_PLAYER = "Игрок не найден."
+ERR_NO_CAR = "Машина не найдена."
+_SORT = [("created_at", -1), ("_id", -1)]
+
+_hits: dict[int, deque] = {}
+
+
+def _rate_limit(user_id: int) -> None:
+    now = time.monotonic()
+    q = _hits.setdefault(user_id, deque())
+    while q and now - q[0] >= 1.0:
+        q.popleft()
+    if len(q) >= hc.RATE_LIMIT_PER_SECOND:
+        raise HTTPException(429, "Слишком много запросов. Подождите секунду.")
+    q.append(now)
+    if len(_hits) > 5000:
+        for uid in [u for u, d in _hits.items() if not d or now - d[-1] > 1.0]:
+            _hits.pop(uid, None)
+
+
+def _level(xp: int) -> int:
+    return level_info(xp)["level"]
+
+
+async def _page(base: dict, viewer_id: int, limit: int, cursor: str | None) -> dict:
+    """Страница событий по фильтру base (новые сверху) с текущими ником/аватаркой игроков."""
+    conds = [base]
+    if cursor:
+        try:
+            created_at, oid = history.decode_cursor(cursor)
+        except ValueError:
+            raise HTTPException(400, ERR_CURSOR)
+        conds.append(history.older_than(created_at, oid))
+    flt = conds[0] if len(conds) == 1 else {"$and": conds}
+    docs = await get_history_events().find(flt).sort(_SORT).limit(limit + 1).to_list(limit + 1)
+    more = len(docs) > limit
+    docs = docs[:limit]
+
+    ids = {uid for d in docs for uid in (d.get("from_id"), d.get("to_id")) if uid is not None}
+    people = {}
+    if ids:
+        async for u in get_users().find({"telegram_id": {"$in": list(ids)}},
+                                        {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1}):
+            people[u["telegram_id"]] = u
+    return {"items": [history.public_event(d, viewer_id, people, _level) for d in docs],
+            "next_cursor": history.encode_cursor(docs[-1]) if more and docs else None}
+
+
+_LIMIT = Query(hc.PAGE_DEFAULT, ge=1, le=hc.PAGE_MAX)
+
+
+@router.get("/history/plate/{plate_id}")
+async def plate_history(plate_id: str, limit: int = _LIMIT, cursor: str | None = None,
+                        tg: dict = Depends(get_current_user)):
+    _rate_limit(tg["id"])
+    try:
+        country, key = iss.parse_public_plate_id(plate_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    okey = history.plate_key(country, key)
+    base: dict = {"object_keys": okey}
+    # Текущая «жизнь» номера: всё, что было до последнего сожжения этого ключа, не показываем
+    burned = await get_history_events().find_one(
+        {"object_keys": okey, "type": history.PLATE_BURNED}, {"created_at": 1}, sort=_SORT)
+    if burned is not None:
+        base = {"$and": [base, history.newer_than(burned["created_at"], burned["_id"])]}
+    return await _page(base, tg["id"], limit, cursor)
+
+
+@router.get("/history/car/{car_id}")
+async def car_history(car_id: int, limit: int = _LIMIT, cursor: str | None = None,
+                      tg: dict = Depends(get_current_user)):
+    _rate_limit(tg["id"])
+    if cars_data.get_car(car_id) is None:
+        raise HTTPException(404, ERR_NO_CAR)
+    return await _page({"object_keys": history.car_key(car_id)}, tg["id"], limit, cursor)
+
+
+@router.get("/history/player/{user_id}")
+async def player_history(user_id: int, limit: int = _LIMIT, cursor: str | None = None,
+                         tg: dict = Depends(get_current_user)):
+    _rate_limit(tg["id"])
+    if await get_users().find_one({"telegram_id": user_id}, {"_id": 1}) is None:
+        raise HTTPException(404, ERR_NO_PLAYER)
+    return await _page({"actors": user_id}, tg["id"], limit, cursor)

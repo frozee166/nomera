@@ -28,6 +28,7 @@ import cars_data
 import issuing as iss
 from auth import get_current_user
 from db import get_garage, get_plates, get_transactions, get_users, make_transaction_doc
+from services import history
 from services.realtime import publish_balance
 
 log = logging.getLogger("nomer-club.cars")
@@ -177,11 +178,15 @@ async def buy_car(body: CarIn, tg: dict = Depends(get_current_user)):
                                  "price_paid": price, "bought_at": now}, session=session)
 
         # 5. Журнал операций (в той же транзакции)
-        await get_transactions().insert_one(
+        tx_res = await get_transactions().insert_one(
             make_transaction_doc(uid, "car_buy", -price, 0,
                                  {"car_id": car_id, "title": car["title"], "tier": car["tier"],
                                   "price": price}),
             session=session)
+        # 6. Журнал событий (шаг 13Б)
+        await history.record(session, history.CAR_BOUGHT, [history.car_obj(car)],
+                             from_id=None, to_id=uid, price=history.price(price),
+                             ref_coll="transactions", ref_id=tx_res.inserted_id, created_at=now)
         return user["laurels"]
 
     try:
@@ -237,12 +242,17 @@ async def sell_car(body: CarIn, tg: dict = Depends(get_current_user)):
                                session=session)
 
         # 5. Журнал операций
-        await get_transactions().insert_one(
+        tx_res = await get_transactions().insert_one(
             make_transaction_doc(uid, "car_sell", payout, 0,
                                  {"car_id": car_id, "title": car["title"],
                                   "price_paid": doc["price_paid"], "payout": payout,
                                   "rate": cc.CAR_SELL_RATE, "plate_released": released is not None}),
             session=session)
+        # 6. Журнал событий (шаг 13Б)
+        await history.record(session, history.CAR_SOLD, [history.car_obj(car)],
+                             from_id=uid, to_id=None,
+                             price=history.price(payout, paid=doc["price_paid"]),
+                             ref_coll="transactions", ref_id=tx_res.inserted_id)
         return {"payout": payout, "laurels": user["laurels"], "released": released}
 
     out = await iss.run_tx(tx)

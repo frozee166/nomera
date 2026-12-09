@@ -1,5 +1,4 @@
 """API прокруток и склада: GET /api/spin/status, POST /api/spin, GET /api/inventory."""
-import asyncio
 import logging
 import math
 import re
@@ -20,10 +19,11 @@ import rarity as rr
 import region_rules
 from auth import get_current_user
 from db import get_listings, get_plate_reservations, get_plates, get_users, log_transaction
-from issuing import generate_pending_plate, issue_plate, public_plate, run_tx
+from issuing import generate_pending_plate, public_plate, run_tx
 from services.antiskip_rules import (make_pending, parse_plate, pending_for_claim,
                                      pending_status, replacement_error, request_mode)
-from services.score import recalc_score, safe_recalc_score
+from services import history
+from services.score import recalc_score
 from routes import tasks
 from routes.profile import level_info
 
@@ -34,7 +34,8 @@ router = APIRouter(prefix="/api", tags=["spin"])
 FREE_SPINS_MAX = 10              # максимум бесплатного запаса
 FREE_SPIN_REGEN_SECONDS = 6 * 60  # +1 бесплатная прокрутка каждые 6 минут
 SPIN_RATE_LIMIT = 5              # не больше 5 запросов /api/spin в секунду на пользователя
-ALLOWED_COUNTS = (1, 10)
+ERR_CLIENT_OUTDATED = ("Обновите приложение: этот способ прокрутки больше не поддерживается. "
+                       "Ничего не списано.")
 
 
 class SpinIn(BaseModel):
@@ -137,19 +138,6 @@ async def _load_user(telegram_id: int) -> dict:
 
 def _xp_fields(xp: int) -> dict:
     return level_info(xp)
-
-
-async def _refund(user_id, use_free: int, use_laurels: int, count: int, plate_ids: list) -> None:
-    """Компенсация: вернуть списанное, откатить XP и счётчик, удалить уже сохранённые номера."""
-    try:
-        if plate_ids:
-            await get_plates().delete_many({"_id": {"$in": plate_ids}})
-        await get_users().update_one(
-            {"_id": user_id},
-            {"$inc": {"free_spins": use_free, "laurels": use_laurels, "xp": -count, "total_spins": -count}},
-        )
-    except Exception:
-        log.exception("Не удалось выполнить компенсацию для пользователя %s", user_id)
 
 
 def _api_error(code: str, message: str, status: int) -> JSONResponse:
@@ -294,8 +282,11 @@ async def spin_status(tg: dict = Depends(get_current_user)):
 @router.post("/spin")
 async def spin(body: SpinIn, tg: dict = Depends(get_current_user)):
     _rate_limit(tg["id"])
-    manual = request_mode(body.manual_claim) == "manual"
-    if manual and body.count != 1:
+    if request_mode(body.manual_claim) != "manual":
+        # Старая прокрутка с автосохранением (до шага 11В) закрыта в шаге 13Б: она выдавала
+        # номера без транзакции и без журнала событий. Клиент всегда шлёт manual_claim:true.
+        return _api_error("client_outdated", ERR_CLIENT_OUTDATED, 410)
+    if body.count != 1:
         return _api_error("manual_count_must_be_one", "Ручной режим поддерживает только одну прокрутку.", 400)
     if body.country not in rr.COUNTRIES:
         raise HTTPException(400, "Выберите страну из списка: RU, UA, BY, KZ, GE.")
@@ -303,104 +294,7 @@ async def spin(body: SpinIn, tg: dict = Depends(get_current_user)):
         region = region_rules.resolve_region_choice(body.country, body.region)
     except ValueError as e:
         return _api_error("invalid_region", str(e), 400)
-    if manual:
-        return await _spin_manual(body, tg["id"], region)
-    # LEGACY до шага 11В: клиенты без manual_claim сохраняют прежний count и автосохранение.
-    if body.count not in ALLOWED_COUNTS:
-        raise HTTPException(400, "Можно крутить 1 или 10 раз за раз.")
-    count = body.count
-    users = get_users()
-    now = datetime.now(timezone.utc)
-
-    # 1. Атомарное списание: сначала бесплатный запас, потом лавры. Условия в фильтре
-    #    не дают уйти в минус при параллельных запросах.
-    after = None
-    for _ in range(3):
-        doc = await _load_user(tg["id"])
-        free, laurels = doc["free_spins"], doc["laurels"]
-        if free + laurels < count:
-            raise HTTPException(
-                400,
-                f"Не хватает прокруток: нужно {count}, у вас {free} бесплатных и {laurels} лавров. "
-                "Ничего не списано.",
-            )
-        use_free = min(free, count)
-        use_laurels = count - use_free
-        after = await users.find_one_and_update(
-            {"_id": doc["_id"], "free_spins": {"$gte": use_free}, "laurels": {"$gte": use_laurels}},
-            [  # конвейер обновления (MongoDB 4.2+): всё считается на стороне базы
-                {"$set": {"free_spins_updated_at": {
-                    # если запас был полным, отсчёт восстановления начинается с этого момента
-                    "$cond": [{"$gte": ["$free_spins", FREE_SPINS_MAX]}, now, "$free_spins_updated_at"]}}},
-                {"$set": {
-                    "free_spins": {"$subtract": ["$free_spins", use_free]},
-                    "laurels": {"$subtract": ["$laurels", use_laurels]},
-                    "xp": {"$add": ["$xp", count]},
-                    "total_spins": {"$add": [{"$ifNull": ["$total_spins", 0]}, count]},
-                }},
-            ],
-            return_document=ReturnDocument.AFTER,
-        )
-        if after is not None:
-            break
-    if after is None:
-        raise HTTPException(409, "Баланс изменился во время запроса. Попробуйте ещё раз.")
-
-    # 2. Выдача номеров. Редкость выбирается первой, потом под неё генерируется номер.
-    rarities = [rr.pick_rarity() for _ in range(count)]
-    try:
-        results = await asyncio.gather(
-            *(issue_plate(body.country, r, tg["id"], source="spin") for r in rarities),
-            return_exceptions=True)
-    except BaseException:
-        await _refund(after["_id"], use_free, use_laurels, count, [])
-        raise
-    saved = [r for r in results if isinstance(r, dict)]
-    if len(saved) != count:
-        for r in results:
-            if isinstance(r, BaseException):
-                log.error("Ошибка выдачи номера: %r", r)
-        await _refund(after["_id"], use_free, use_laurels, count, [p["_id"] for p in saved])
-        raise HTTPException(500, "Не удалось выдать номера. Списанное возвращено, попробуйте ещё раз.")
-
-    # 2а. Очки коллекции: пересчёт после выдачи (ошибка пересчёта не ломает прокрутку)
-    await safe_recalc_score(tg["id"])
-
-    # 3. Уровень хранится в профиле; $max гарантирует, что он только растёт
-    lvl = _xp_fields(after["xp"])
-    try:
-        await users.update_one({"_id": after["_id"]}, {"$max": {"level": lvl["level"]}})
-    except Exception:
-        log.exception("Не удалось обновить уровень")  # не критично: уровень считается из XP
-
-    if use_laurels:
-        # Платная часть списания попадает в общий журнал только после успешной выдачи номеров.
-        await log_transaction(tg["id"], "spin", -use_laurels, 0, {"count": count})
-
-    # 4. Прогресс ежедневных заданий. Ошибка здесь не должна ломать прокрутку
-    try:
-        await tasks.on_spin(tg["id"], body.country, saved)
-    except Exception:
-        log.exception("Не удалось обновить прогресс ежедневных заданий")
-
-    # 5. Реферальный бонус пригласившему (друг дошёл до 20 прокруток). Ошибка не ломает прокрутку
-    try:
-        await referral.maybe_pay_activity_bonus(after)
-    except Exception:
-        log.exception("Не удалось проверить реферальный бонус")
-
-    return {
-        "results": [
-            {"display": p["display"], "country": p["country"], "rarity": p["rarity"], "region": p["region"]}
-            for p in saved
-        ],
-        "spent": {"free": use_free, "laurels": use_laurels},
-        "free_spins": after["free_spins"],
-        "next_free_in": _next_free_in(after, datetime.now(timezone.utc)),
-        "laurels": after["laurels"],
-        "xp": after["xp"],
-        **lvl,
-    }
+    return await _spin_manual(body, tg["id"], region)
 
 
 @router.post("/spin/claim")
@@ -436,6 +330,10 @@ async def claim_pending_spin(tg: dict = Depends(get_current_user)):
             "listed": False,
         })
         await plates.insert_one(plate, session=session)
+        # Журнал событий (шаг 13Б): «получен» = claim, в той же транзакции
+        await history.record(session, history.PLATE_RECEIVED, [history.plate_obj(plate)],
+                             from_id=None, to_id=uid, source="spin",
+                             ref_coll="plates", ref_id=plate["_id"])
         removed = await reservations.delete_one(
             {"_id": expected_id, "owner_id": uid, "kind": "pending"}, session=session)
         if removed.deleted_count != 1:

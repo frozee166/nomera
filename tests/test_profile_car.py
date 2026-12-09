@@ -11,6 +11,7 @@ from routes import cars as cars_route
 from routes import duels as duels_route
 from routes import profile as profile_route
 from routes import top as top_route
+from services import history
 
 _MISSING = object()
 
@@ -139,6 +140,10 @@ class FakeCollection:
         doc.setdefault("_id", self._next)
         self.docs.append(dict(doc))
 
+        class R:
+            inserted_id = doc["_id"]
+        return R()
+
     async def count_documents(self, flt, limit=0, session=None):
         n = sum(1 for d in self.docs if _match(d, flt))
         return min(n, limit) if limit else n
@@ -176,7 +181,7 @@ def db(monkeypatch):
     tx = FakeCollection()
 
     async def run_tx(cb):
-        return await cb(None)
+        return await cb(object())   # сессия-заглушка: журнал событий требует транзакцию
 
     async def no_publish(*_a, **_k):
         return None
@@ -187,11 +192,14 @@ def db(monkeypatch):
             if hasattr(mod, name):
                 monkeypatch.setattr(mod, name, lambda c=coll: c)
     monkeypatch.setattr(profile_route.iss, "run_tx", run_tx)
+    events = FakeCollection()
+    monkeypatch.setattr(history, "get_history_events", lambda: events)
     monkeypatch.setattr(admin_route, "get_admin_log", lambda: FakeCollection())
     monkeypatch.setattr(cars_route, "publish_balance", no_publish)
     monkeypatch.setattr(cars_route, "_rate_limit", lambda uid: None)
     monkeypatch.setattr(profile_route, "_car_rate_limit", lambda uid: None)
-    return {"users": users, "garage": garage, "plates": plates, "full": full, "other": other}
+    return {"users": users, "garage": garage, "plates": plates, "full": full, "other": other,
+            "events": events}
 
 
 def _set(car_id, view=None, uid=UID):

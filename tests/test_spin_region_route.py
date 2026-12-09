@@ -27,12 +27,26 @@ def _call(**body):
     return asyncio.run(spin_route.spin(spin_route.SpinIn(**body), {"id": 1}))
 
 
-@pytest.mark.parametrize("manual", [True, False])
-def test_invalid_region_is_rejected_before_any_spend(no_db, manual):
+def test_invalid_region_is_rejected_before_any_spend(no_db):
     for country, region in (("RU", "999"), ("KZ", "2"), ("GE", "77")):
-        response = _call(country=country, count=1, manual_claim=manual, region=region)
+        response = _call(country=country, count=1, manual_claim=True, region=region)
         assert response.status_code == 400
         assert json.loads(response.body)["code"] == "invalid_region"
+
+
+@pytest.mark.parametrize("count", [1, 10])
+def test_legacy_spin_without_manual_claim_is_closed(no_db, count):
+    """Шаг 13Б: старая прокрутка без manual_claim закрыта, база не трогается (ничего не списано)."""
+    response = _call(country="RU", count=count)
+    assert response.status_code == 410
+    data = json.loads(response.body)
+    assert data["code"] == "client_outdated"
+    assert "Обновите приложение" in data["error"]
+
+
+def test_stand_closes_legacy_spin_too(stand):
+    status, data = stand("spin", {"country": "RU", "count": 10})
+    assert status == 410 and data["code"] == "client_outdated"
 
 
 @pytest.mark.parametrize("raw, expected", [(None, None), ("случайный", None), ("77", "77")])

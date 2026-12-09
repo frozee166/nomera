@@ -1,6 +1,6 @@
 """Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates, plate_reservations,
 transactions, daily_tasks, pending_refs, listings, sales, favorites, upgrade_log, garage, duels,
-trades, blocks, dm_threads, dm_messages, reports и admin_log.
+trades, blocks, dm_threads, dm_messages, reports, admin_log и history_events.
 get_client() нужен рынку: сделки выполняются в транзакциях (client.start_session)."""
 import logging
 from datetime import datetime, timezone
@@ -133,6 +133,13 @@ async def connect() -> None:
     await _db.reports.create_index([("status", 1), ("created_at", -1)])
     await _db.reports.create_index([("reporter_id", 1), ("created_at", -1)])
     await _db.reports.create_index([("reporter_id", 1), ("day", 1)])
+    # Журнал событий (шаг 13Б): история номера/машины, история игрока, ключ против дублей
+    await _db.history_events.create_index([("object_keys", 1), ("created_at", -1), ("_id", -1)])
+    await _db.history_events.create_index([("actors", 1), ("created_at", -1), ("_id", -1)])
+    # Уникален только там, где поле есть (строка): события без dedup_key не конфликтуют
+    await _db.history_events.create_index(
+        "dedup_key", unique=True, name="dedup_key_unique_str",
+        partialFilterExpression={"dedup_key": {"$type": "string"}})
     log.info("MongoDB подключена, индексы готовы")
 
 
@@ -155,6 +162,13 @@ def get_plate_reservations() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.plate_reservations
+
+
+def get_history_events() -> AsyncIOMotorCollection:
+    """Журнал событий смены владельца номеров и машин (шаг 13Б, services/history.py)."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.history_events
 
 
 def get_transactions() -> AsyncIOMotorCollection:

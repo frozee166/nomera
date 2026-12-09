@@ -43,6 +43,7 @@ from db import get_plates, get_trades, get_transactions, get_users, make_transac
 from plate_rules import busy_reason, free_plate_filter
 from routes.profile import level_info
 from services import blocks
+from services import history
 from services import trade_rules as tr
 from services.score import safe_recalc_score
 from services.realtime import publish_balance, publish_trade_incoming, publish_trade_update
@@ -520,6 +521,17 @@ async def trade_accept(trade_id: str, tg: dict = Depends(get_current_user)):
                 for p, d in ((from_id, wl - gl), (uid, gl - wl)) if d]
         if logs:
             await get_transactions().insert_many(logs, session=session)
+
+        # 6. Журнал событий (шаг 13Б): одно событие на обмен со всеми номерами обеих сторон
+        pk = lambda d: (d["country"], d["key"])  # noqa: E731
+        give_objs = [history.plate_obj(d) for d in sorted(give_docs, key=pk)]
+        want_objs = [history.plate_obj(d) for d in sorted(want_docs, key=pk)]
+        await history.record(
+            session, history.PLATE_TRADE, give_objs + want_objs,
+            from_id=from_id, to_id=uid,
+            trade={"trade_id": tid, "give": give_objs, "want": want_objs,
+                   "give_laurels": gl, "want_laurels": wl},
+            ref_coll="trades", ref_id=tid, created_at=now)
         return {"from_id": from_id, "trade": t}
 
     try:

@@ -1,0 +1,241 @@
+"""Журнал событий (шаг 13Б): одна запись на каждую смену владельца номера или машины.
+
+Событие пишется функцией record() ВНУТРИ той же MongoDB-транзакции, что и смена владельца,
+поэтому при откате события тоже нет. Внутри только вставка в базу: колбэк with_transaction
+может выполниться повторно, документ события каждый раз строится заново.
+
+Документ history_events:
+  type         — один из EVENT_TYPES;
+  objects      — [{kind:"plate", country, key, display, rarity, region}
+                  | {kind:"car", car_id, title, tier}];
+  object_keys  — ["plate:RU:A777AA77", "car:12"] для индекса истории номера/машины;
+  from_id, to_id — Telegram ID участников или None (система, магазин, сожжение);
+  actors       — участники без None, для истории игрока;
+  source       — откуда получен/где сожжён номер: spin, upgrade, craft (иначе None);
+  price        — {amount, currency, ...} или None;
+  trade        — условия обмена {trade_id, give, want, give_laurels, want_laurels} или None;
+  result       — итог апгрейдера/мастерской для «сожжён» или None;
+  ref          — {coll, id}: исходная запись (sales, trades, transactions, upgrade_log, plates);
+  dedup_key    — «тип:коллекция:id» только у типов из DEDUP_TYPES (их восстанавливает добор
+                 прошлого): живая запись и добор не дублируются. У остальных поля НЕТ;
+                 уникальный индекс частичный (только строки), поэтому они не конфликтуют;
+  backfilled   — событие восстановлено скриптом добора;
+  created_at.
+
+Админские выдачи/изъятия машин, установка номера на машину, pending и LEGACY-крутка
+в журнал не пишутся (см. AGENTS.md)."""
+from datetime import datetime, timedelta, timezone
+
+import history_config as hc
+from db import get_history_events
+
+PLATE_RECEIVED = "plate_received"   # получен: крутка (claim), апгрейдер, мастерская
+PLATE_MARKET = "plate_market"       # продан на рынке: from — продавец, to — покупатель
+PLATE_TRADE = "plate_trade"         # обмен принят: from — отправитель, to — принявший
+PLATE_BURNED = "plate_burned"       # сожжён в апгрейдере или мастерской
+CAR_BOUGHT = "car_bought"           # машина куплена в магазине
+CAR_SOLD = "car_sold"               # машина продана магазину
+
+EVENT_TYPES = (PLATE_RECEIVED, PLATE_MARKET, PLATE_TRADE, PLATE_BURNED, CAR_BOUGHT, CAR_SOLD)
+# Типы, которые восстанавливает добор прошлого (scripts/history_backfill.py): только у них dedup_key
+DEDUP_TYPES = (PLATE_MARKET, PLATE_TRADE, CAR_BOUGHT, CAR_SOLD)
+
+
+# ---------- Объекты ----------
+def plate_obj(doc: dict) -> dict:
+    """Номер в событии: страна, ключ и описание на момент события."""
+    return {"kind": "plate", "country": doc["country"], "key": doc["key"],
+            "display": doc["display"], "rarity": doc["rarity"], "region": doc.get("region")}
+
+
+def car_obj(car: dict) -> dict:
+    """Модель машины из каталога в событии."""
+    return {"kind": "car", "car_id": car["car_id"], "title": car.get("title"),
+            "tier": car.get("tier")}
+
+
+def plate_key(country: str, key: str) -> str:
+    return f"plate:{country}:{key}"
+
+
+def car_key(car_id: int) -> str:
+    return f"car:{car_id}"
+
+
+def object_key(obj: dict) -> str:
+    if obj["kind"] == "plate":
+        return plate_key(obj["country"], obj["key"])
+    if obj["kind"] == "car":
+        return car_key(obj["car_id"])
+    raise ValueError(f"Неизвестный объект события: {obj['kind']!r}")
+
+
+def make_dedup_key(etype: str, ref_coll: str, ref_id) -> str:
+    return f"{etype}:{ref_coll}:{ref_id}"
+
+
+def price(amount: int, **extra) -> dict:
+    """Цена события в лаврах; extra — например fee (комиссия рынка) или paid."""
+    return {"amount": int(amount), "currency": hc.CURRENCY, **extra}
+
+
+# ---------- Запись ----------
+def build_event(etype: str, objects: list[dict], *, from_id: int | None, to_id: int | None,
+                ref_coll: str, ref_id, source: str | None = None, price: dict | None = None,
+                trade: dict | None = None, result: dict | None = None,
+                created_at: datetime | None = None, backfilled: bool = False) -> dict:
+    """Новый документ события (без _id). Используется record() и скриптом добора."""
+    if etype not in EVENT_TYPES:
+        raise ValueError(f"Неизвестный тип события: {etype!r}")
+    if not objects:
+        raise ValueError("Событие без объектов")
+    doc = {
+        "type": etype,
+        "objects": [dict(o) for o in objects],
+        "object_keys": [object_key(o) for o in objects],
+        "from_id": from_id,
+        "to_id": to_id,
+        "actors": sorted({a for a in (from_id, to_id) if a is not None}),
+        "source": source,
+        "price": dict(price) if price else None,
+        "trade": dict(trade) if trade else None,
+        "result": dict(result) if result else None,
+        "ref": {"coll": ref_coll, "id": ref_id},
+        "backfilled": backfilled,
+        "created_at": created_at or datetime.now(timezone.utc),
+    }
+    if etype in DEDUP_TYPES:
+        doc["dedup_key"] = make_dedup_key(etype, ref_coll, ref_id)
+    return doc
+
+
+async def record(session, etype: str, objects: list[dict], **fields) -> dict:
+    """Пишет одно событие в транзакции session. Без session не работает: событие обязано
+    фиксироваться атомарно со сменой владельца."""
+    if session is None:
+        raise ValueError("Событие истории пишется только внутри транзакции")
+    doc = build_event(etype, objects, **fields)
+    await get_history_events().insert_one(doc, session=session)
+    return doc
+
+
+# ---------- Чтение: публичный вид события (без базы) ----------
+def public_object(obj: dict) -> dict:
+    """Объект события для клиента: номер в формате issuing.public_plate, машина — модель."""
+    if obj["kind"] == "plate":
+        return {"kind": "plate", "id": f"{obj['country']}:{obj['key']}", "display": obj["display"],
+                "country": obj["country"], "rarity": obj["rarity"], "region": obj.get("region")}
+    return {"kind": "car", "car_id": obj["car_id"], "title": obj.get("title"), "tier": obj.get("tier")}
+
+
+def prices_visible(event: dict, viewer_id: int | None, mode: str | None = None) -> bool:
+    """Видна ли зрителю цена/условия события по режиму hc.PRICE_VISIBILITY."""
+    mode = hc.PRICE_VISIBILITY if mode is None else mode
+    if mode == hc.PRICE_VISIBLE_ALL:
+        return True
+    if mode == hc.PRICE_VISIBLE_PARTICIPANTS:
+        return viewer_id is not None and viewer_id in (event.get("actors") or [])
+    return False
+
+
+def public_price(event: dict, viewer_id: int | None, mode: str | None = None) -> dict | None:
+    """Цена для клиента. Комиссия рынка — только участникам сделки (и только если цена видна)."""
+    p = event.get("price")
+    if not p or not prices_visible(event, viewer_id, mode):
+        return None
+    out = {k: v for k, v in p.items() if k != "fee"}
+    if "fee" in p and viewer_id in (event.get("actors") or []):
+        out["fee"] = p["fee"]
+    return out
+
+
+def public_trade(event: dict, viewer_id: int | None, mode: str | None = None) -> dict | None:
+    """Условия обмена: номера видны всем, лавры — как цена."""
+    t = event.get("trade")
+    if not t:
+        return None
+    show = prices_visible(event, viewer_id, mode)
+    return {"give": [public_object(o) for o in t.get("give", [])],
+            "want": [public_object(o) for o in t.get("want", [])],
+            "give_laurels": t.get("give_laurels") if show else None,
+            "want_laurels": t.get("want_laurels") if show else None}
+
+
+def public_result(event: dict) -> dict | None:
+    """Итог апгрейдера/мастерской для «сожжён»: шанс, успех и награда (номер, VIP или ничего)."""
+    r = event.get("result")
+    if not r:
+        return None
+    out = {k: r[k] for k in ("target", "recipe", "chance", "success") if k in r}
+    reward = r.get("reward")
+    if reward and reward.get("type") == "plate":
+        reward = {"type": "plate", "plate": public_object(reward["plate"])}
+    out["reward"] = reward
+    return out
+
+
+def player_card(uid: int | None, people: dict, viewer_id: int | None, level_of) -> dict | None:
+    """Игрок в событии: числовой публичный id (Telegram ID), текущие ник и аватарка, уровень."""
+    if uid is None:
+        return None
+    p = people.get(uid)
+    return {"id": uid, "nickname": p.get("nickname") if p else None,
+            "avatar": p.get("avatar") if p else None,
+            "level": level_of(p.get("xp", 0)) if p else None,
+            "is_me": uid == viewer_id}
+
+
+def public_event(event: dict, viewer_id: int | None, people: dict, level_of,
+                 mode: str | None = None) -> dict:
+    """Событие для клиента без внутренних полей (_id, ref, dedup_key, actors, object_keys)."""
+    created = event["created_at"]
+    return {
+        "type": event["type"],
+        "source": event.get("source"),
+        "objects": [public_object(o) for o in event["objects"]],
+        "from": player_card(event.get("from_id"), people, viewer_id, level_of),
+        "to": player_card(event.get("to_id"), people, viewer_id, level_of),
+        "price": public_price(event, viewer_id, mode),
+        "trade": public_trade(event, viewer_id, mode),
+        "result": public_result(event),
+        "created_at": created.isoformat() if created else None,
+    }
+
+
+# ---------- Курсор пагинации: (created_at, _id) по убыванию ----------
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_MICRO = timedelta(microseconds=1)
+
+
+def encode_cursor(event: dict) -> str:
+    """Непрозрачный курсор «микросекунды_objectid» последнего события страницы (точно, без float)."""
+    created = event["created_at"]
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    return f"{(created - _EPOCH) // _MICRO}_{event['_id']}"
+
+
+def decode_cursor(raw: str):
+    """«мкс_objectid» -> (datetime, ObjectId). Неверный курсор -> ValueError."""
+    from bson import ObjectId
+    if not isinstance(raw, str) or "_" not in raw:
+        raise ValueError("Некорректный курсор.")
+    us, _, oid = raw.partition("_")
+    if not us.isdigit() or not ObjectId.is_valid(oid):
+        raise ValueError("Некорректный курсор.")
+    try:
+        return _EPOCH + int(us) * _MICRO, ObjectId(oid)
+    except OverflowError:
+        raise ValueError("Некорректный курсор.") from None
+
+
+def older_than(created_at, oid) -> dict:
+    """Фильтр «строго раньше (created_at, _id)» для сортировки по убыванию."""
+    return {"$or": [{"created_at": {"$lt": created_at}},
+                    {"created_at": created_at, "_id": {"$lt": oid}}]}
+
+
+def newer_than(created_at, oid) -> dict:
+    """Фильтр «строго позже (created_at, _id)»: текущая «жизнь» номера после «сожжён»."""
+    return {"$or": [{"created_at": {"$gt": created_at}},
+                    {"created_at": created_at, "_id": {"$gt": oid}}]}

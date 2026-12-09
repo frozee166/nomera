@@ -123,5 +123,5 @@ def pending_for_claim(pending: dict | None, expected_id: str) -> dict | None:
 
 
 def request_mode(manual_claim: bool) -> str:
-    """До 11В отсутствие флага оставляет старую прокрутку в режиме legacy."""
+    """Без флага manual_claim запрос считается legacy; с шага 13Б POST /api/spin его отклоняет (410)."""
     return "manual" if manual_claim is True else "legacy"

@@ -76,30 +76,6 @@ def plates(n: int = 60) -> list[dict]:
     return rows
 
 
-def spin_plates(n: int, country: str) -> list[dict]:
-    rows = []
-    for i in range(n):
-        digits = f"{(i * 137 + 1) % 10000:04d}"
-        region = None
-        if country == "RU":
-            region = "77"
-            display = f"А{digits[-3:]}ВС {region}"
-        elif country == "BY":
-            region = str(i % 7 + 1)
-            display = f"{digits} AB-{region}"
-        elif country == "KZ":
-            region = f"{i % 20 + 1:02d}"
-            display = f"{digits[-3:]} ABC {region}"
-        elif country == "UA":
-            region = ("AA", "KA", "AX")[i % 3]
-            display = f"{region} {digits} BB"
-        else:  # GE
-            display = f"AB-{digits[-3:]}-CD"
-        rows.append({"id": f"{country}:{digits}-{i}", "display": display, "country": country,
-                     "key": f"{digits}-{i}", "rarity": RARITIES[i % len(RARITIES)], "region": region})
-    return rows
-
-
 def public_plate(plate: dict | None) -> dict | None:
     if not plate:
         return None
@@ -714,15 +690,17 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 return self._json({"error": "Запись антискипа не найдена.", "code": "antiskip_not_found"}, 404)
             return self._json({"items": result, "max": 3})
         if path == "spin":
-            manual_claim = body.get("manual_claim") is True
+            if body.get("manual_claim") is not True:
+                # Как в боевом API с шага 13Б: старая прокрутка без manual_claim закрыта
+                return self._json({"error": "Обновите приложение: этот способ прокрутки больше "
+                                            "не поддерживается. Ничего не списано.",
+                                   "code": "client_outdated"}, 410)
+            manual_claim = True
             try:
                 raw_count = int(body.get("count", 1))
             except (TypeError, ValueError):
-                if manual_claim:
-                    return self._json({"error": "Ручной режим поддерживает только одну прокрутку.",
-                                       "code": "manual_count_must_be_one"}, 400)
-                raise
-            n = max(1, min(10, raw_count))
+                return self._json({"error": "Ручной режим поддерживает только одну прокрутку.",
+                                   "code": "manual_count_must_be_one"}, 400)
             country = body.get("country", "RU")
             region_choice = None
             if country in rr.COUNTRIES:
@@ -773,10 +751,6 @@ class PreviewHandler(BaseHTTPRequestHandler):
                                    "free_spins": own["free_spins"], "next_free_in": 820,
                                    "laurels": own["laurels"], "xp": own["xp"], "level": own["level"],
                                    "xp_into_level": own["xp_into_level"], "xp_for_next": own["xp_for_next"]})
-            if country not in {"RU", "UA", "BY", "KZ", "GE"}: country = "RU"
-            return self._json({"results": spin_plates(n, country), "free_spins": max(0, 6 - n), "free_spins_max": 10,
-                               "next_free_in": 820, "regen_seconds": 3600, "laurels": own["laurels"],
-                               "level": own["level"], "xp": own["xp"]})
         if path == "spin/claim":
             with SCENARIO_STATE_LOCK:
                 pending = preview_state["pending"]
