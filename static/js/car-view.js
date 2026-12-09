@@ -14,16 +14,17 @@ export const TIER_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 const IMG_BASE = '/static/cars/';
 /* Номер на машине (все места: профиль, топ, гараж, магазин, дуэли). Знак всегда рисуется полным (md, с тиснением)
    и масштабируется вниз; вариант выбирается по ширине номера на экране и меняется при смене размера:
-   от FULL_PX — обычный знак; от FLAG_ONLY_PX до FULL_PX — компактный (блок страны крупнее ГОСТ, «RUS» и флаг видны);
-   меньше FLAG_ONLY_PX — компактный без «RUS», флаг виден всегда. Упрощённого знака без флага больше нет (шаг 13А). */
-const FULL_PX = 140, FLAG_ONLY_PX = 28;
+   от FULL_PX — обычный знак; от COMPACT_MIN_PX до FULL_PX — компактный (блок страны крупнее ГОСТ, «RUS» и флаг видны);
+   меньше COMPACT_MIN_PX (топ, дуэли) — снова обычный знак по ГОСТ, уменьшенный целиком, как на фото: мелкие детали
+   сливаются сглаживанием. У машины с видами вариант общий для всех видов (по виду спереди), чтобы при смене вида
+   знак не менял облик. Упрощённого знака без флага больше нет (шаг 13А). */
+const FULL_PX = 140, COMPACT_MIN_PX = 50;
 const FILL_W = .9, FILL_H = .92;   // доля контейнера, которую занимает машина при opts.fit = 'content'
-const sizeKey = (screenW) => (screenW >= FULL_PX ? 'md' : screenW >= FLAG_ONLY_PX ? 'mdc' : 'mdf');
-function plateVariant(inner, plate, screenW) {
-  const want = sizeKey(screenW);
+const sizeKey = (screenW) => (screenW >= FULL_PX || screenW < COMPACT_MIN_PX ? 'md' : 'mdc');
+function plateVariant(inner, plate, want) {
   if (inner.dataset.size === want) return;
   inner.dataset.size = want;
-  inner.innerHTML = renderPlate(plate, 'md', { compact: want === 'mdc' ? true : want === 'mdf' ? 'flag' : false });
+  inner.innerHTML = renderPlate(plate, 'md', { compact: want === 'mdc' });
 }
 
 /* ---------- Окна (свои, независимые от market.js) ---------- */
@@ -76,7 +77,7 @@ export function renderCar(car, plate, opts = {}) {
     const nw = inner.offsetWidth, nh = inner.offsetHeight;
     if (!nw || !nh) return;
     const tw = geo.plate_w * W, s = tw / nw;
-    if (inner.dataset.size !== sizeKey(tw)) { plateVariant(inner, curPlate, tw); return layout(); }
+    if (inner.dataset.size !== sizeKey(tw)) { plateVariant(inner, curPlate, sizeKey(tw)); return layout(); }
     pl.style.width = tw + 'px';
     pl.style.height = nh * s + 'px';
     inner.style.transform = `scale(${s})`;
@@ -152,9 +153,8 @@ function renderViews(car, plate, opts) {
   let want = views[opts.view] ? opts.view : 'front';
   let shown = want;
 
-  function layoutScene(name) {
-    const W = el.clientWidth, H = el.clientHeight, { node } = scenes.get(name);
-    if (!W || !H) return;
+  // масштаб и сдвиг сцены вида в контейнере W×H
+  function sceneFit(name, W, H) {
     const view = views[name], [w, h] = view.size;
     let s = Math.min(W / w, H / h), tx = (W - w * s) / 2, ty = (H - h * s) / 2;
     if (byContent && view.content) {
@@ -163,6 +163,20 @@ function renderViews(car, plate, opts) {
       tx = W / 2 - (x0 + x1) / 2 * w * s;
       ty = H / 2 - (y0 + y1) / 2 * h * s;
     }
+    return { s, tx, ty };
+  }
+  // ширина номера на экране в виде name: доля верхней стороны места, которую занимает номер
+  function plateScreenW(name, W, H, nw, nh) {
+    const view = views[name], [w, h] = view.size, { s } = sceneFit(name, W, H);
+    const quad = view.quad.map(([x, y]) => [x * w, y * h]);
+    const fit = plateFit(nw, nh, quad, { foreshortened: name === 'angle' });
+    return Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]) * s * (nw / fit.w);
+  }
+
+  function layoutScene(name) {
+    const W = el.clientWidth, H = el.clientHeight, { node } = scenes.get(name);
+    if (!W || !H) return;
+    const view = views[name], [w, h] = view.size, { s, tx, ty } = sceneFit(name, W, H);
     node.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
     const box = node.querySelector('.cv-q'), inner = box?.firstElementChild;
     if (!inner) return;
@@ -170,9 +184,9 @@ function renderViews(car, plate, opts) {
     if (!nw || !nh) return;
     const quad = view.quad.map(([x, y]) => [x * w, y * h]);
     const fit = plateFit(nw, nh, quad, { foreshortened: name === 'angle' });
-    // ширина номера на экране: доля верхней стороны места, которую занимает номер
-    const screenW = Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]) * s * (nw / fit.w);
-    if (inner.dataset.size !== sizeKey(screenW)) { plateVariant(inner, current, screenW); return layoutScene(name); }
+    // вариант знака — по ширине номера вида спереди (общий для всех видов)
+    const key = sizeKey(plateScreenW('front', W, H, nw, nh));
+    if (inner.dataset.size !== key) { plateVariant(inner, current, key); return layoutScene(name); }
     box.style.width = fit.w + 'px';
     box.style.height = fit.h + 'px';
     box.style.transform = fit.transform;
