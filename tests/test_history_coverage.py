@@ -21,6 +21,7 @@ KNOWN_ISSUE_PLATE = {
 KNOWN_PLATE_WRITES = {
     "issuing.py": 2,           # insert_one в issue_plate (с session и без); событие пишет вызывающий
     "routes/spin.py": 1,       # claim: insert_one (событие «получен»)
+    "routes/inventory.py": 1,  # удаление номера со склада (событие plate_deleted, шаг 16)
     "routes/market.py": 1,     # buy_listing: смена owner_id (событие plate_market)
     "routes/trades.py": 1,     # trade_accept: смена owner_id (событие plate_trade)
     "routes/upgrader.py": 1,   # сжигание ставки (событие plate_burned)

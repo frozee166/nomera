@@ -42,23 +42,33 @@ def _names(items: list[str]) -> str:
     return text
 
 
+def is_gift(give: list, want: list, give_laurels: int, want_laurels: int) -> bool:
+    """Подарок = номер(а) отдают, взамен ни номеров, ни лавров; лавры тоже не добавляют."""
+    return bool(give) and not want and not give_laurels and not want_laurels
+
+
 async def notify_trade_offer(bot: Bot, to_id: int, from_nick: str, give: list[str], want: list[str],
                              give_laurels: int, want_laurels: int) -> None:
     """Сообщение получателю о новом предложении обмена, с кнопкой открытия Mini App.
+    Подарок (шаг 16: номер отдают, взамен ничего) — отдельным текстом «дарит вам номер».
     Best effort: ошибка отправки (игрок не запускал бота или заблокировал его) только пишется в лог
     и никогда не ломает создание предложения."""
     try:
-        gives = _names(give) + (f" + {give_laurels} лавров" if give_laurels else "")
-        wants = _names(want) + (f" + {want_laurels} лавров" if want_laurels else "")
+        gift = is_gift(give, want, give_laurels, want_laurels)
         keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="🔄 Открыть предложение",
+            InlineKeyboardButton(text="🎁 Открыть подарок" if gift else "🔄 Открыть предложение",
                                  web_app=WebAppInfo(url=config.WEBAPP_URL))]])
-        await bot.send_message(
-            to_id,
-            f"🔄 <b>{html.escape(from_nick)}</b> предлагает вам обмен номерами.\n\n"
-            f"Вы получите: {gives}\nВы отдадите: {wants}\n\n"
-            f"Предложение действует {tc.TRADE_TTL_HOURS} ч.",
-            reply_markup=keyboard)
+        if gift:
+            word = "номер" if len(give) == 1 else "номера"
+            text = (f"🎁 <b>{html.escape(from_nick)}</b> дарит вам {word} {_names(give)}.\n\n"
+                    f"Примите подарок в течение {tc.TRADE_TTL_HOURS} ч.")
+        else:
+            gives = _names(give) + (f" + {give_laurels} лавров" if give_laurels else "")
+            wants = _names(want) + (f" + {want_laurels} лавров" if want_laurels else "")
+            text = (f"🔄 <b>{html.escape(from_nick)}</b> предлагает вам обмен номерами.\n\n"
+                    f"Вы получите: {gives}\nВы отдадите: {wants}\n\n"
+                    f"Предложение действует {tc.TRADE_TTL_HOURS} ч.")
+        await bot.send_message(to_id, text, reply_markup=keyboard)
     except Exception as exc:
         log.warning("Не удалось уведомить игрока %s об обмене: %s", to_id, exc)
 

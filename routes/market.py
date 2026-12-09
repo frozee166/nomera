@@ -306,7 +306,8 @@ async def buy_listing(buyer_id: int, listing_id: ObjectId) -> dict:
         # 4. Передаём номер: владелец меняется, блокировка снимается
         moved = await plates.update_one(
             {"_id": listing["plate_id"], "owner_id": seller_id, "listed": True},
-            {"$set": {"owner_id": buyer_id, "listed": False, "source": "market"}},
+            {"$set": {"owner_id": buyer_id, "listed": False, "source": "market"},
+             "$unset": {"pinned_at": ""}},   # закрепление на складе (шаг 16) не переходит
             session=session)
         if moved.matched_count != 1:
             raise RuntimeError(f"Номер объявления {listing_id} не найден у продавца {seller_id}")

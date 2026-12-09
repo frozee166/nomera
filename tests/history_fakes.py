@@ -103,14 +103,18 @@ class _Res:
 
 
 class Cursor:
-    def __init__(self, docs):
+    """Проекция применяется при выдаче: сортировать можно по полям, которых нет в проекции."""
+    def __init__(self, docs, projection=None):
         self.docs = docs
+        self.projection = projection
 
     def sort(self, spec, direction=None):
         if isinstance(spec, str):
             spec = [(spec, direction or 1)]
         for key, d in reversed(spec):
-            self.docs.sort(key=lambda x: (_get(x, key) is _MISSING, _get(x, key)), reverse=d < 0)
+            # как в MongoDB: нет поля или null — меньше любого значения
+            self.docs.sort(key=lambda x: (0, 0) if _get(x, key) in (_MISSING, None)
+                           else (1, _get(x, key)), reverse=d < 0)
         return self
 
     def skip(self, n):
@@ -123,10 +127,11 @@ class Cursor:
         return self
 
     async def to_list(self, n=None):
-        return self.docs[:n] if n else list(self.docs)
+        docs = self.docs[:n] if n else self.docs
+        return [project(d, self.projection) for d in docs]
 
     def __aiter__(self):
-        self._it = iter(self.docs)
+        self._it = iter([project(d, self.projection) for d in self.docs])
         return self
 
     async def __anext__(self):
@@ -164,7 +169,7 @@ class Coll:
         return project(self._first(flt, sort), projection)
 
     def find(self, flt=None, projection=None, session=None):
-        return Cursor([project(d, projection) for d in self.docs if match(d, flt or {})])
+        return Cursor([d for d in self.docs if match(d, flt or {})], projection)
 
     async def insert_one(self, doc, session=None):
         if "_id" not in doc:
@@ -218,6 +223,23 @@ class Coll:
             self.docs.remove(d)
         return _Res(deleted_count=len(gone))
 
+    def aggregate(self, pipeline, session=None):
+        """Только $match и $group по одному полю с {"$sum": 1} (счётчики склада)."""
+        docs = list(self.docs)
+        for stage in pipeline:
+            if "$match" in stage:
+                docs = [d for d in docs if match(d, stage["$match"])]
+            elif "$group" in stage:
+                field = stage["$group"]["_id"].lstrip("$")
+                out_key = next(k for k in stage["$group"] if k != "_id")
+                groups: dict = {}
+                for d in docs:
+                    groups[d.get(field)] = groups.get(d.get(field), 0) + 1
+                docs = [{"_id": k, out_key: n} for k, n in groups.items()]
+            else:
+                raise NotImplementedError(stage)
+        return Cursor(docs)
+
     async def count_documents(self, flt, limit=0, session=None):
         n = sum(1 for d in self.docs if match(d, flt))
         return min(n, limit) if limit else n
@@ -228,7 +250,7 @@ COLLECTIONS = {
     "get_listings": "listings", "get_sales": "sales", "get_transactions": "transactions",
     "get_trades": "trades", "get_garage": "garage", "get_upgrade_log": "upgrade_log",
     "get_history_events": "history_events", "get_admin_log": "admin_log",
-    "get_daily_tasks": "daily_tasks",
+    "get_daily_tasks": "daily_tasks", "get_blocks": "blocks",
 }
 
 

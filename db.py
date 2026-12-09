@@ -46,6 +46,10 @@ async def connect() -> None:
     # Основная сортировка склада: самые редкие первыми, затем новые
     await _db.plates.create_index(
         [("owner_id", 1), ("rarity_rank", -1), ("created_at", -1), ("_id", -1)])
+    # Склад с закреплёнными номерами (шаг 16): закреплённые первыми (pinned_at, новые выше),
+    # остальные в прежнем порядке. У незакреплённых поля нет: при сортировке по убыванию они ниже
+    await _db.plates.create_index(
+        [("owner_id", 1), ("pinned_at", -1), ("rarity_rank", -1), ("created_at", -1), ("_id", -1)])
 
     # Журнал операций: история пользователя, новые записи первыми
     await _db.transactions.create_index([("user_id", 1), ("created_at", -1)])

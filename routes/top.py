@@ -24,6 +24,7 @@ import cars_data
 from auth import get_current_user
 from db import get_garage, get_plates, get_users
 from routes.profile import public_profile_car, is_vip_active, level_info
+from services import blocks
 from services.score import recalc_score
 from services import top_car
 
@@ -38,6 +39,7 @@ KIND_DUELS = "duels"
 DUELS_FILTER = {"duel_winrate": {"$exists": True}}
 DUELS_SORT = [("duel_wins", -1), ("duel_winrate", -1), ("created_at", 1), ("_id", 1)]
 ERR_KIND = "Неизвестный рейтинг. Доступны: score, laurels, spins, duels."
+ERR_PLAYER_NOT_FOUND = "Игрок не найден."
 
 _USER_FIELDS = {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1, "vip_until": 1,
                 "is_vip": 1, "score": 1, "laurels": 1, "total_spins": 1, "plates_count": 1,
@@ -289,6 +291,35 @@ async def top_search(q: str, kind: str = "score", tg: dict = Depends(get_current
     cards = [_card(d, p, field) for d, p in zip(docs, places)]
     await _attach_cars(cards)
     return {"items": [_out(card, tg["id"]) for card in cards]}
+
+
+@router.get("/top/player/{user_id}")
+async def top_player(user_id: int, kind: str = "score", tg: dict = Depends(get_current_user)):
+    """Карточка одного игрока по публичному id (шаг 16: ник в истории номера) — те же поля,
+    что у карточки в /api/top/search; место — в выбранном рейтинге (в дуэлях может быть null).
+    Карточка открывается всегда, даже при блокировке; добавлены два флага:
+    blocked_by_them — игрок заблокировал меня, blocked_by_me — я заблокировал игрока."""
+    _rate_limit(tg["id"])
+    field = KIND_FIELDS.get(kind)
+    if field is None:
+        raise HTTPException(400, ERR_KIND)
+    doc = await get_users().find_one({"telegram_id": user_id}, _USER_FIELDS)
+    if doc is None:
+        raise HTTPException(404, ERR_PLAYER_NOT_FOUND)
+    place = await (_place_duels(doc) if kind == KIND_DUELS else _place(field, doc))
+    card = _card(doc, place, field)
+    await _attach_cars([card])
+    out = _out(card, tg["id"])
+    by_them = by_me = False
+    if user_id != tg["id"]:
+        coll = blocks.get_blocks()
+        by_them = await coll.find_one({"blocker_id": user_id, "blocked_id": tg["id"]},
+                                      {"_id": 1}) is not None
+        by_me = await coll.find_one({"blocker_id": tg["id"], "blocked_id": user_id},
+                                    {"_id": 1}) is not None
+    out["blocked_by_them"] = by_them
+    out["blocked_by_me"] = by_me
+    return out
 
 
 # ---------- Номер для показа в топе: устарело (шаг 13А) ----------

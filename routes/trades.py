@@ -510,7 +510,9 @@ async def trade_accept(trade_id: str, tg: dict = Depends(get_current_user)):
                 continue
             r = await plates.update_many(
                 {"_id": {"$in": [d["_id"] for d in docs]}, "owner_id": old, **free_plate_filter()},
-                {"$set": {"owner_id": new, "source": tc.PLATE_SOURCE}}, session=session)
+                {"$set": {"owner_id": new, "source": tc.PLATE_SOURCE},
+                 "$unset": {"pinned_at": ""}},   # закрепление на складе (шаг 16) не переходит
+                session=session)
             if r.modified_count != len(docs):
                 raise _TradeFail("failed", "Номера изменились во время обмена.")
 

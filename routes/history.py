@@ -1,7 +1,8 @@
 """Чтение журнала событий (шаг 13Б): история номера, машины (модели) и игрока.
 
 GET /api/history/plate/{plate_id}   — «RU:A777AA77»; только текущая «жизнь» номера:
-                                      события после последнего «сожжён» этого ключа.
+                                      события после последнего «сожжён» или «удалён»
+                                      (шаг 16) этого ключа.
 GET /api/history/car/{car_id}       — все события модели машины по всем игрокам.
 GET /api/history/player/{user_id}   — события, где игрок участник (from или to).
 
@@ -86,9 +87,10 @@ async def plate_history(plate_id: str, limit: int = _LIMIT, cursor: str | None =
         raise HTTPException(400, str(e))
     okey = history.plate_key(country, key)
     base: dict = {"object_keys": okey}
-    # Текущая «жизнь» номера: всё, что было до последнего сожжения этого ключа, не показываем
+    # Текущая «жизнь» номера: всё, что было до последнего сожжения или удаления ключа, не показываем
     burned = await get_history_events().find_one(
-        {"object_keys": okey, "type": history.PLATE_BURNED}, {"created_at": 1}, sort=_SORT)
+        {"object_keys": okey, "type": {"$in": list(history.PLATE_END_TYPES)}},
+        {"created_at": 1}, sort=_SORT)
     if burned is not None:
         base = {"$and": [base, history.newer_than(burned["created_at"], burned["_id"])]}
     return await _page(base, tg["id"], limit, cursor)

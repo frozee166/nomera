@@ -33,10 +33,14 @@ PLATE_RECEIVED = "plate_received"   # получен: крутка (claim), ап
 PLATE_MARKET = "plate_market"       # продан на рынке: from — продавец, to — покупатель
 PLATE_TRADE = "plate_trade"         # обмен принят: from — отправитель, to — принявший
 PLATE_BURNED = "plate_burned"       # сожжён в апгрейдере или мастерской
+PLATE_DELETED = "plate_deleted"     # удалён владельцем со склада (шаг 16), лавров взамен нет
 CAR_BOUGHT = "car_bought"           # машина куплена в магазине
 CAR_SOLD = "car_sold"               # машина продана магазину
 
-EVENT_TYPES = (PLATE_RECEIVED, PLATE_MARKET, PLATE_TRADE, PLATE_BURNED, CAR_BOUGHT, CAR_SOLD)
+EVENT_TYPES = (PLATE_RECEIVED, PLATE_MARKET, PLATE_TRADE, PLATE_BURNED, PLATE_DELETED,
+               CAR_BOUGHT, CAR_SOLD)
+# После этих событий у номера начинается новая «жизнь»: история номера показывается с них
+PLATE_END_TYPES = (PLATE_BURNED, PLATE_DELETED)
 # Типы, которые восстанавливает добор прошлого (scripts/history_backfill.py): только у них dedup_key
 DEDUP_TYPES = (PLATE_MARKET, PLATE_TRADE, CAR_BOUGHT, CAR_SOLD)
 
