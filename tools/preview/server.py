@@ -461,6 +461,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self._file(PREVIEW / "tg-stub.js")
         elif path in {f"/preview/ref/{c}_ref.png" for c in ("ru", "ua", "by", "kz")}:
             self._file(PREVIEW / "ref" / path.rsplit("/", 1)[1])   # обрезки референсов, только для сравнения на стенде
+        elif path == "/preview/stroke.js":
+            self._file(PREVIEW / "stroke.js")   # замер толщины штриха номера (?scenario=plates&only=STROKE)
         elif path == "/preview/cars_quads.js":
             self._file(PREVIEW / "cars_quads.js")
         elif path == "/preview/cars_quads.json":

@@ -38,8 +38,9 @@ const DIGITS = {
     return `${from(b.cx, cy, rx, ry, 192)}${arc(b.cx, cy, rx, ry, 192, 380)}L${f(b.x0)} ${f(b.y1)}H${f(b.w + b.o)}`;
   },
   '3': (b) => {
-    const r1y = (b.h * .47 - b.y0) / 2, r2y = (b.y1 - b.h * .47) / 2, rx1 = (b.x1 - b.x0) / 2 * .92, rx2 = (b.x1 - b.x0) / 2;
-    const c1 = b.y0 + r1y, c2 = b.y1 - r2y, cx1 = b.cx - (b.x1 - b.x0) / 2 * .06;
+    // Чаши одной ширины на общей оси: верхняя ниже нижней только по высоте
+    const r1y = (b.h * .47 - b.y0) / 2, r2y = (b.y1 - b.h * .47) / 2, rx1 = (b.x1 - b.x0) / 2, rx2 = rx1;
+    const c1 = b.y0 + r1y, c2 = b.y1 - r2y, cx1 = b.cx;
     return `${from(cx1, c1, rx1, r1y, 200)}${arc(cx1, c1, rx1, r1y, 200, 450)}H${f(b.cx)}${arc(b.cx, c2, rx2, r2y, 270, 520)}`;
   },
   '4': (b) => {
@@ -144,11 +145,31 @@ function run(text, cx, yb, h, s, gap, k = 1) {
 
 const FLAG_RU = (x, y, w, h) => `<g transform="translate(${f(x)} ${f(y)})"><rect width="${f(w)}" height="${f(h / 3)}" fill="#fff"/><rect y="${f(h / 3)}" width="${f(w)}" height="${f(h / 3)}" fill="#1c57a5"/><rect y="${f(h * 2 / 3)}" width="${f(w)}" height="${f(h / 3)}" fill="#d52b1e"/><rect width="${f(w)}" height="${f(h)}" fill="none" stroke="#111" stroke-width=".8"/></g>`;
 
+/* Толщина штриха, мм. Замер на стенде: модель уменьшается до разрешения референса,
+   затем у обеих берётся медиана толщины по хребту карты расстояний (замер в мм):
+   RU 9,25 (основная строка, оставлена 9,2), RU регион 8,96 → 9,2 как у основной строки,
+   UA 7,75 → 7,6, BY 8,25 → 8,2, KZ цифры 10,25 → 10,1, KZ регион 10,25 → 10,1; GE — среднее UA и BY.
+   opts.sw в plate*() перекрывает значения — для замеров на стенде. */
+const SW = { ru: 9.2, ruReg: 9.2, rus: 3.8, ua: 7.6, by: 8.2, ge: 7.9, kz: 10.1, kzReg: 10.1 };
+const sw = (opts) => ({ ...SW, ...(opts.sw || {}) });
+
+/* Наборы цифр: одна и та же форма глифа, меняются только высота, штрих и ширина знака (k). */
+// k7 — «7» уже остальных только в двузначном регионе (по референсу); трёхзначный сужен целиком до .95
+const RU_REG = { h: 58.3, k2: 1, k3: .95, k7: .9, gap2: 7.5, gap3: 3.5, cx2: 455.3, cx3: 457.2 };
+export const GLYPH_SET = {
+  get ruMain() { return { h: 76, s: SW.ru, k: () => 1, gap: 8 }; },
+  get ruReg2() { return { h: RU_REG.h, s: SW.ruReg, k: (c) => RU_REG.k2 * (c === '7' ? RU_REG.k7 : 1), gap: RU_REG.gap2 }; },
+  get ruReg3() { return { h: RU_REG.h, s: SW.ruReg, k: () => RU_REG.k3, gap: RU_REG.gap3 }; },
+  get kzMain() { return { h: 72, s: SW.kz, k: () => KZ_K, gap: 8 }; },
+  get kzReg() { return { h: 72, s: SW.kzReg, k: (c) => (c === '1' ? .72 : KZ_K), gap: 8 }; },
+};
+const KZ_K = .87;
+
 /* Номер РФ, тип 1: 520×112 мм. display «А150МР 97». */
 export function plateRU(display, opts = {}) {
   const [main = '', region = ''] = String(display).split(' ');
   const ch = [...main];
-  const S = opts.stroke ?? 9.2;
+  const W = sw(opts), S = W.ru;
   // Центры знакомест по референсу: буква, три цифры, две буквы
   const cells = [
     { ch: ch[0], cx: 55, hh: 58 }, { ch: ch[1], cx: 113, hh: 76 }, { ch: ch[2], cx: 170.5, hh: 76 },
@@ -156,10 +177,13 @@ export function plateRU(display, opts = {}) {
   ].filter((c) => c.ch);
   const ink = opts.ink ?? '#121212';
   const body = placed(cells, 93, 76, S);
-  // Регион по замеру референса: «9» 34,5 мм, «7» 30,2 мм, высота 58,3 мм, промежуток 8,6 мм
-  const narrow = region.length > 2;   // у «7» в регионе узкая форма
-  const reg = run(region, 455.3, 71.7, 58.3, 7.8, narrow ? 4 : 8.6, (c) => (c === '7' ? (narrow ? .7 : .87) : (narrow ? .8 : .974)));
-  const rus = run('RUS', 433.6, 98.2, 18, 4.3, 3, 1.3);
+  // Регион: те же глифы, что в основной строке, высота 58,3 мм по референсу.
+  // Три цифры полной ширины в поле не помещаются — знаки сужены на 5 % (k3), форма та же.
+  const three = region.length > 2, R = RU_REG;
+  const reg = three ? run(region, R.cx3, 71.7, R.h, W.ruReg, R.gap3, R.k3)
+    : run(region, R.cx2, 71.7, R.h, W.ruReg, R.gap2, (c) => R.k2 * (c === '7' ? R.k7 : 1));
+  // «RUS» и флаг на одной вертикальной середине (y 89,5); высота 20 мм и ширина 56 мм по референсу
+  const rus = run('RUS', 433.6, 99.5, 20, W.rus, 3, 1.15);
   const chars = `<g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${body}${reg}${rus}</g>`;
   const emboss = opts.emboss === false ? '' :
     `<g stroke="#fff" stroke-linejoin="miter" stroke-miterlimit="2.2" opacity=".85" transform="translate(-.5 -.7)">${body}${reg}</g>`
@@ -169,7 +193,7 @@ export function plateRU(display, opts = {}) {
     <rect x=".4" y=".4" width="519.2" height="111.2" rx="9" fill="#141414" stroke="#6f6f6a" stroke-width=".8"/>
     <rect x="3.4" y="3.4" width="390.2" height="105.2" rx="7" fill="url(#plg)"/>
     <rect x="397.8" y="3.4" width="118.8" height="105.2" rx="7" fill="url(#plg)"/>
-    ${emboss}${chars}${FLAG_RU(474.7, 84.8, 34.5, 15.8)}
+    ${emboss}${chars}${FLAG_RU(474.7, 81.6, 34.5, 15.8)}
   </svg>`;
 }
 
@@ -230,23 +254,23 @@ function whiteBand(c, [fx, fy, fw, fh], [cx, yb, th, ts]) {
 /* Размеры знаков ниже — по замерам референсов в мм знака 520×112 (шаг 12Б.1). */
 export function plateUA(display, opts = {}) {
   const parts = String(display).split(' ').filter(Boolean);   // «AA 1234 BC»
-  return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('UA') + ink(groups(parts, 56, 507, 90, 64, 9.4, 11, 39, (c) => (/\d/.test(c) ? .82 : .76)), opts.emboss));
+  return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('UA') + ink(groups(parts, 56, 507, 90, 64, sw(opts).ua, 11, 39, (c) => (/\d/.test(c) ? .82 : .76)), opts.emboss));
 }
 export function plateBY(display, opts = {}) {
   const [main = '', reg = ''] = String(display).split('-');   // «1234 AB-7»
   const [digits = '', letters = ''] = main.split(' ').filter(Boolean);
-  const body = groups([digits, letters, '-', reg], 84, 492, 88.5, 64, 9.6, 12, [31.5, 16, 23], (c) => ({ '1': 1.08, '-': .87, T: .9 }[c] ?? .94));
+  const body = groups([digits, letters, '-', reg], 84, 492, 88.5, 64, sw(opts).by, 12, [31.5, 16, 23], (c) => ({ '1': 1.08, '-': .87, T: .9 }[c] ?? .94));
   return svgWrap(display, frame([[3.4, 513.2]]) + whiteBand('BY', [9.4, 22.7, 53.4, 26], [30.8, 94.7, 24, 3.4]) + ink(body, opts.emboss));
 }
 export function plateKZ(display, opts = {}) {
   const t = String(display).split(' ').filter(Boolean);   // «123 ABC 02»: цифры и буквы одной высоты
   const reg = t.pop() || '';
   return svgWrap(display, frame([[3.4, 403], [410.4, 106.2]]) + whiteBand('KZ', [11.4, 21, 56.8, 31], [39.4, 93.3, 28.6, 5.8])
-    + ink(groups(t, 93, 400, 92, 72, 11, 13, 22, .87) + groups([reg], 410, 514, 92, 72, 11, 17, 0, (c) => (c === '1' ? .72 : .87)), opts.emboss));
+    + ink(groups(t, 93, 400, 92, 72, sw(opts).kz, 13, 22, KZ_K) + groups([reg], 410, 514, 92, 72, sw(opts).kzReg, 17, 0, GLYPH_SET.kzReg.k), opts.emboss));
 }
 export function plateGE(display, opts = {}) {
   const parts = String(display).split('-').filter(Boolean);   // «AB-123-CD»
-  const body = groups(parts.flatMap((p, i) => (i ? ['-', p] : [p])), 56, 510, 90, 64, 9.4, 10, 12, .86);
+  const body = groups(parts.flatMap((p, i) => (i ? ['-', p] : [p])), 56, 510, 90, 64, sw(opts).ge, 10, 12, .86);
   return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('GE') + ink(body, opts.emboss));
 }
 const svgWrap = (label, inner) => `<svg class="pls" viewBox="0 0 520 112" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
