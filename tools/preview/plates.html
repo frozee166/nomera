@@ -3,83 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Номера: сравнение шрифтов</title>
-<!-- Только стенд (фаза 1 шага 12Б.1): кандидаты грузятся из Google Fonts для сравнения.
-     В приложение выбранный шрифт попадёт self-hosted woff2 из static/fonts, без CDN. -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Roboto+Condensed:wght@700;800&family=PT+Sans+Narrow:wght@700&family=Fira+Sans+Condensed:wght@700;800&family=Roboto+Mono:wght@700&family=Manrope:wght@700&display=swap" rel="stylesheet">
+<title>Номера: модель и референс</title>
 <style>
-  body{margin:0;padding:14px;background:#151612;color:#e9e4d6;font:600 13px Manrope,system-ui,sans-serif}
-  h1{font-size:17px;margin:0 0 4px} h2{font-size:14px;margin:22px 0 8px;color:#e8c07a}
+  body{margin:0;padding:14px;background:#151612;color:#e9e4d6;font:600 13px system-ui,sans-serif}
+  h1{font-size:17px;margin:0 0 4px} h2{font-size:14px;margin:20px 0 8px;color:#e8c07a}
   p.n{margin:0 0 10px;color:#a9a493;font-size:12px;line-height:1.45}
-  .grid{display:grid;gap:10px}
-  .font{padding:10px;border:1px solid #3a3626;border-radius:12px;background:#1d1e19}
-  .font>b{display:block;margin-bottom:8px;font-size:12px;color:#c9c3b0}
-  .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:6px 0}
-  .line{color:#a9a493} .line b{color:#e8c07a;font-weight:700}
-
-  /* Макет номера в миллиметрах: --mm = пикселей на миллиметр. Не финальный рендер, только пропорции и шрифт. */
-  .p{--mm:.65px;position:relative;display:inline-flex;align-items:stretch;box-sizing:border-box;
-     width:calc(520*var(--mm));height:calc(112*var(--mm));padding:calc(2.5*var(--mm));border-radius:calc(5*var(--mm));
-     background:linear-gradient(#fdfdfb,#e9e9e3);color:#141414;font-family:var(--f);font-weight:var(--w,700);line-height:1;
-     box-shadow:0 2px 8px #0009,inset 0 0 0 calc(1*var(--mm)) #9a9a94;white-space:nowrap;overflow:hidden}
-  .p::before{content:"";position:absolute;inset:calc(3*var(--mm));border:calc(2.2*var(--mm)) solid #151515;border-radius:calc(3*var(--mm));pointer-events:none}
-  .p .m{flex:1;display:flex;align-items:center;justify-content:center;gap:calc(4*var(--mm))}
-  .p .m span{display:block;text-shadow:0 calc(.8*var(--mm)) 0 #fff,0 calc(-.6*var(--mm)) 0 #0003}
-  .p .L{font-size:calc(var(--lh)*var(--mm)*var(--k))}
-  .p .D{font-size:calc(var(--dh)*var(--mm)*var(--k))}
-  .p .r{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;width:calc(112*var(--mm));border-left:calc(2.2*var(--mm)) solid #151515}
-  .p .r .D{font-size:calc(var(--rh)*var(--mm)*var(--k))}
-  .p .r i{display:flex;align-items:center;gap:calc(3*var(--mm));margin-top:calc(4*var(--mm));font:700 calc(14*var(--mm)) Arial,sans-serif;font-style:normal}
-  .p .fl{width:calc(24*var(--mm));height:calc(15*var(--mm));box-shadow:0 0 0 .5px #0006}
-  .p .s{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(5*var(--mm));width:calc(46*var(--mm));margin:calc(5*var(--mm)) 0 calc(5*var(--mm)) calc(5*var(--mm));border-radius:calc(2*var(--mm));background:#0a3d9c;color:#fff}
-  .p .s em{font:700 calc(17*var(--mm)) Arial,sans-serif;font-style:normal}
-  .p.KZ .s{background:#00afca;color:#10343a}
-  .p.KZ .r{width:calc(80*var(--mm))}
-  .p.small{--mm:.15px}
-  .p.small::before{border-width:1px;inset:1px}
-  .p.small .r i,.p.small .s em{display:none}
-  .p.small .m span{text-shadow:none}
-  .p.mid{--mm:.36px}
+  .cmp{display:grid;gap:8px;justify-items:start}
+  .cmp>div{display:grid;gap:3px} .cmp small{color:#a9a493}
+  .w{width:var(--w,520px);max-width:100%} .w img,.w svg{display:block;width:100%;height:auto}
+  .ov{position:relative} .ov img{position:absolute;inset:0;opacity:.5;height:100%}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .car{background:#000;padding:16px;border-radius:12px}
 </style>
 </head>
 <body>
-<h1>Номера: сравнение шрифтов</h1>
-<p class="n">Макет на реальных пропорциях 520×112 мм. Сверху крупно (~340 px), ниже средний (~190 px, как на машине) и мелкий (~80 px, строки топа и дуэлей), затем строка «Номер: …». Высоты символов: РФ буквы 58 мм, цифры 76 мм, регион 58 мм; у остальных стран все символы одной высоты (см. таблицу в отчёте; числа приблизительные). Шрифты загружаются из Google Fonts только на этой странице стенда.</p>
-<div class="grid" id="out"></div>
-<script>
-const FONTS = [
-  { name: 'Сейчас: Roboto Mono 700 (ноль с чертой)', f: "'Roboto Mono'", w: 700, k: 1.0 },
-  { name: 'Вариант 1: Oswald 600, OFL', f: 'Oswald', w: 600, k: 1.05 },
-  { name: 'Вариант 2: Roboto Condensed 800, OFL', f: "'Roboto Condensed'", w: 800, k: 1.36 },
-  { name: 'Вариант 3: PT Sans Narrow 700, OFL', f: "'PT Sans Narrow'", w: 700, k: 1.38 },
-  { name: 'Вариант 4: Fira Sans Condensed 800, OFL', f: "'Fira Sans Condensed'", w: 800, k: 1.34 },
-];
-const FLAG = {
-  RU: '<rect width="30" height="7" fill="#fff"/><rect y="7" width="30" height="6.5" fill="#1c57a5"/><rect y="13.5" width="30" height="6.5" fill="#d52b1e"/>',
-  UA: '<rect width="30" height="10" fill="#0057b8"/><rect y="10" width="30" height="10" fill="#ffd700"/>',
-  BY: '<rect width="30" height="13.4" fill="#c8313e"/><rect y="13.4" width="30" height="6.6" fill="#4aa657"/>',
-  KZ: '<rect width="30" height="20" fill="#00afca"/><circle cx="15" cy="10" r="4" fill="#fec50c"/>',
-  GE: '<rect width="30" height="20" fill="#fff"/><path d="M15 0v20M0 10h30" stroke="#e8112d" stroke-width="4"/>',
-};
-const fl = (c) => `<svg class="fl" viewBox="0 0 30 20">${FLAG[c]}</svg>`;
-const L = (t) => `<span class="L">${t}</span>`, D = (t) => `<span class="D">${t}</span>`;
-// Высоты символов в мм (--lh буквы, --dh цифры, --rh регион)
-const PLATES = [
-  { c: 'RU', lh: 58, dh: 76, rh: 58, html: () => `<span class="m">${L('В')}${D('007')}${L('ОР')}</span><span class="r">${D('190')}<i>RUS ${fl('RU')}</i></span>`, text: 'В007ОР 190' },
-  { c: 'UA', lh: 70, dh: 70, html: () => `<span class="s">${fl('UA')}<em>UA</em></span><span class="m">${L('AA')}${D('0070')}${L('BC')}</span>`, text: 'AA 0070 BC' },
-  { c: 'BY', lh: 70, dh: 70, html: () => `<span class="s">${fl('BY')}<em>BY</em></span><span class="m">${D('1020')}${L('AB')}${D('-7')}</span>`, text: '1020 AB-7' },
-  { c: 'KZ', lh: 70, dh: 70, rh: 70, html: () => `<span class="s">${fl('KZ')}<em>KZ</em></span><span class="m">${D('100')}${L('ABC')}</span><span class="r">${D('02')}</span>`, text: '100 ABC 02' },
-  { c: 'GE', lh: 70, dh: 70, html: () => `<span class="s">${fl('GE')}<em>GE</em></span><span class="m">${L('AB')}${D('-100-')}${L('CD')}</span>`, text: 'AB-100-CD' },
-];
-const plate = (p, f, cls = '') => `<span class="p ${p.c} ${cls}" style="--f:${f.f};--w:${f.w};--k:${f.k};--lh:${p.lh};--dh:${p.dh};--rh:${p.rh || p.dh}">${p.html()}</span>`;
-document.getElementById('out').innerHTML = FONTS.map((f) => `<div class="font"><b>${f.name}</b>
-  <div class="row">${plate(PLATES[0], f)}</div>
-  <div class="row">${PLATES.map((p) => plate(p, f, 'mid')).join('')}</div>
-  <div class="row">${PLATES.map((p) => plate(p, f, 'small')).join('')}</div>
-  <div class="row line">Номер: <b style="font-family:${f.f};font-weight:${f.w}">В007ОР 190</b> · <b style="font-family:${f.f};font-weight:${f.w}">AA 0070 BC</b> · <b style="font-family:${f.f};font-weight:${f.w}">100 ABC 02</b></div>
-</div>`).join('');
+<h1>Номер РФ: модель и референс</h1>
+<p class="n">Сверху обрезка референса (только для сравнения на стенде, в приложение не попадает), под ней модель той же ширины и наложение 50/50.</p>
+<div id="out"></div>
+<script type="module">
+import { plateRU, plateSVG } from '/static/js/plate-svg.js';
+const ref = '/preview/ref/ru_ref.png';
+const one = (d) => `<div class="w">${plateRU(d)}</div>`;
+document.getElementById('out').innerHTML = `
+  <div class="cmp">
+    <div><small>Референс</small><div class="w"><img src="${ref}" alt=""></div></div>
+    <div><small>Модель</small>${one('А150МР 97')}</div>
+    <div><small>Наложение</small><div class="w ov">${plateRU('А150МР 97')}<img src="${ref}" alt=""></div></div>
+  </div>
+  <h2>Размеры</h2>
+  <div class="row car"><div class="w" style="--w:240px"><img src="${ref}" alt=""></div><div class="w" style="--w:240px">${plateRU('А150МР 97')}</div></div>
+  <div class="row car">${['В007ОР 190', 'Х888ХХ 77', 'К234ЕН 05', 'М690ТУ 152', 'С345ОР 99'].map((d) => `<div class="w" style="--w:170px">${plateRU(d)}</div>`).join('')}</div>
+  <div class="row car">${['А001АА 77', 'У123КХ 761'].map((d) => `<div class="w" style="--w:72px">${plateRU(d, { emboss: false })}</div>`).join('')}</div>
+  <h2>Другие страны (референсов нет, по реальной раскладке)</h2>
+  <div class="row car">${[['UA','AA 0070 BC'],['UA','KA 1234 HX'],['BY','1020 AB-7'],['BY','7777 MK-3'],['KZ','100 ABC 02'],['KZ','777 QWZ 17'],['GE','AB-100-CD'],['GE','JS-555-RW']].map(([c,d]) => `<div class="w" style="--w:270px">${plateSVG({country:c,display:d})}</div>`).join('')}</div>
+  <div class="row car">${[['UA','AA 0070 BC'],['BY','1020 AB-7'],['KZ','100 ABC 02'],['GE','AB-100-CD']].map(([c,d]) => `<div class="w" style="--w:80px">${plateSVG({country:c,display:d},{emboss:false})}</div>`).join('')}</div>
+  <h2>Все глифы</h2>
+  <div class="row car"><div class="w" style="--w:520px">${plateSVG({country:'GE',display:'DF-GIJ-LN'})}</div><div class="w" style="--w:520px">${plateSVG({country:'GE',display:'QR-SUV-WYZ'})}</div></div>
+  <div class="row car"><div class="w" style="--w:520px">${plateRU('А012АВ 345')}</div><div class="w" style="--w:520px">${plateRU('Е678КМ 901')}</div>
+  <div class="w" style="--w:520px">${plateRU('Н000ОР 77')}</div><div class="w" style="--w:520px">${plateRU('С111ТУ 199')}</div><div class="w" style="--w:520px">${plateRU('Х999ХХ 777')}</div></div>`;
 </script>
 </body>
 </html>
