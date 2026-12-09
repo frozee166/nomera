@@ -2,6 +2,8 @@
    renderCar(car, plate, opts) -> DOM-элемент. У элемента есть метод setPlate(plate, flash) для смены номера на лету.
    Если у машины есть views (шаг 12Б), номер встаёт по четырёхугольнику вида (opts.view: front | rear | angle),
    а renderCarViewer добавляет переключатель видов. Без views работает прежний путь по car.plate.
+   opts.fit = 'content' (крупные места, топ): машина масштабируется по рамке view.content (непрозрачная часть
+   картинки) так, чтобы занять около 90% ширины контейнера; без него сцена вписывается целиком.
    Картинки машин: WebP с прозрачным фоном, обычный <img> с ленивой загрузкой и скелетоном (класс .rdy ставится по загрузке). */
 import { api, esc } from './api.js';
 import { renderPlate } from './plate.js';
@@ -11,11 +13,12 @@ export const cid = (c) => c.car_id ?? c.id;
 export const TIER_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 const IMG_BASE = '/static/cars/';
 /* На машине номер мелкий (строки топа, дуэли): при ширине на экране меньше SMALL_PX он рисуется
-   упрощённым (как размер sm: без тиснения, у РФ без «RUS» и флага). Переключается при смене размера. */
+   упрощённым (размер sm и mini: без тиснения, у РФ без «RUS» и флага). Переключается при смене размера. */
 const SMALL_PX = 140;
+const FILL_W = .9, FILL_H = .92;   // доля контейнера, которую занимает машина при opts.fit = 'content'
 function plateVariant(inner, plate, screenW) {
   const want = screenW < SMALL_PX ? 'sm' : 'md';
-  if (inner.dataset.size !== want) { inner.dataset.size = want; inner.innerHTML = renderPlate(plate, want); }
+  if (inner.dataset.size !== want) { inner.dataset.size = want; inner.innerHTML = renderPlate(plate, want, { mini: want === 'sm' }); }
 }
 
 /* ---------- Окна (свои, независимые от market.js) ---------- */
@@ -120,6 +123,12 @@ function unwatch(node) {
 
 const idle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 300));
 
+// Пропорции контейнера для машины по рамке content: рамка занимает FILL_W × FILL_H контейнера
+function contentAspect(view) {
+  const [x0, y0, x1, y1] = view.content, [w, h] = view.size;
+  return `${((x1 - x0) * w / FILL_W).toFixed(1)} / ${((y1 - y0) * h / FILL_H).toFixed(1)}`;
+}
+
 /* Каждый вид — «сцена» натурального размера картинки (view.size): в ней картинка и номер,
    натянутый на view.quad. Сцена целиком масштабируется под контейнер; контейнер держит
    пропорции front, поэтому при переключении ничего не прыгает. */
@@ -128,7 +137,10 @@ function renderViews(car, plate, opts) {
   const names = Object.keys(VIEW_LABELS).filter((n) => views[n]);
   const el = document.createElement('div');
   el.className = 'cv cv2' + (opts.cls ? ' ' + opts.cls : '');
-  el.style.aspectRatio = `${views.front.size[0]} / ${views.front.size[1]}`;
+  const byContent = opts.fit === 'content' && views.front.content;
+  // Контейнер держит пропорции front (по рамке машины, если byContent), поэтому при переключении видов ничего не прыгает
+  el.style.aspectRatio = byContent ? contentAspect(views.front) : `${views.front.size[0]} / ${views.front.size[1]}`;
+  if (byContent) el.classList.add('cv-fit');
 
   const scenes = new Map();   // имя вида -> { node, ready }
   let current = plate || null;
@@ -138,8 +150,15 @@ function renderViews(car, plate, opts) {
   function layoutScene(name) {
     const W = el.clientWidth, H = el.clientHeight, { node } = scenes.get(name);
     if (!W || !H) return;
-    const view = views[name], [w, h] = view.size, s = Math.min(W / w, H / h);
-    node.style.transform = `translate(${(W - w * s) / 2}px, ${(H - h * s) / 2}px) scale(${s})`;
+    const view = views[name], [w, h] = view.size;
+    let s = Math.min(W / w, H / h), tx = (W - w * s) / 2, ty = (H - h * s) / 2;
+    if (byContent && view.content) {
+      const [x0, y0, x1, y1] = view.content;
+      s = Math.min(FILL_W * W / ((x1 - x0) * w), FILL_H * H / ((y1 - y0) * h));
+      tx = W / 2 - (x0 + x1) / 2 * w * s;
+      ty = H / 2 - (y0 + y1) / 2 * h * s;
+    }
+    node.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
     const box = node.querySelector('.cv-q'), inner = box?.firstElementChild;
     if (!inner) return;
     const nw = inner.offsetWidth, nh = inner.offsetHeight;
@@ -232,7 +251,7 @@ function renderViews(car, plate, opts) {
 export function renderCarViewer(car, plate, opts = {}) {
   const box = document.createElement('div');
   box.className = 'cvw';
-  const carEl = renderCar(car, plate, opts);
+  const carEl = renderCar(car, plate, { fit: 'content', ...opts });
   box.append(carEl);
   box.setPlate = (p, flash) => carEl.setPlate(p, flash);
   box.view = () => carEl.view?.() ?? 'front';

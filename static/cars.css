@@ -47,7 +47,6 @@
 .prof-car-title{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;min-width:0}
 .prof-car-title b{flex:none;color:var(--gold)}
 .prof-car-title small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-dim);font-weight:700}
-.prof-car .cvw{max-width:340px}
 
 /* ---------- Характеристики ---------- */
 .sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}

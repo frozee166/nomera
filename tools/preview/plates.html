@@ -102,9 +102,17 @@ async function quadCheck() {
   document.getElementById('quad').innerHTML = r.ok ? `<b style="color:#7fd17f">OK</b>: наибольшее расхождение углов ${r.worst.toExponential(2)} px`
     : `<b style="color:#f07a6a">ОШИБКИ</b><br>${r.errors.join('<br>')}`;
 }
+// Прокрутка: знаки всех стран (наборы из bounds.js) с лентой, остановленной на долях пути t
+function rollBlock() {
+  const phases = [0, .45, .8, .93, 1];
+  const css = `<style>.rollw .pgs{transition:none!important}${phases.map((t, i) => `.rollw.t${i} .pgs{transform:translateY(calc(var(--roll) * ${t}))}`).join('')}</style>`;
+  const plates = Object.entries(SETS).flatMap(([country, list]) => list.slice(0, 4).map((display) => ({ country, display })));
+  return css + phases.map((t, i) => `<h2>Лента остановлена на ${Math.round(t * 100)} % пути</h2><div class="row car rollw t${i}">${plates.map((p) =>
+    `<div class="w" style="--w:200px">${plateSVG(p, { rolling: true, emboss: false })}</div>`).join('')}</div>`).join('');
+}
 const quadBlock = `<h2>Проверка quad.js (tools/check_quad.mjs)</h2><div id="quad">считаю…</div>`;
 const only = new URLSearchParams(location.search).get('only');
-if (only) document.getElementById('out').innerHTML = ({ RUREG: () => zoom, DIGITS: () => digits, GLYPHS: () => glyphs, STROKE: () => strokeBlock, BOUNDS: boundsBlock, SIZES: () => sizesBlock, QUAD: () => quadBlock }[only] ?? (() => block(only)))();
+if (only) document.getElementById('out').innerHTML = ({ RUREG: () => zoom, DIGITS: () => digits, GLYPHS: () => glyphs, STROKE: () => strokeBlock, BOUNDS: boundsBlock, SIZES: () => sizesBlock, QUAD: () => quadBlock, ROLL: rollBlock }[only] ?? (() => block(only)))();
 else document.getElementById('out').innerHTML = block('RU') + zoom + digits + block('UA') + block('BY') + block('KZ') + block('KZG') + glyphs + boundsBlock() + `
   <h2>Размеры</h2>
   <div class="row car">${[['RU','В007ОР 190'],['UA','KA 1234 HX'],['BY','7777 MK-3'],['KZ','100 ABC 02'],['GE','AB-100-CD']].map(([c,d]) => `<div class="w" style="--w:180px">${plateSVG({country:c,display:d})}</div>`).join('')}</div>

@@ -161,3 +161,46 @@ def test_manual_quad_is_never_overwritten(tmp_path):
     views = json.loads(path.read_text(encoding="utf-8"))["cars"][0]["views"]
     assert views["front"]["quad"] == views["rear"]["quad"] == manual
     assert views["front"]["manual"] is True and views["rear"]["manual"] is True
+
+
+BODY = [60 / SIZE[0], 90 / SIZE[1], 340 / SIZE[0], 250 / SIZE[1]]   # серый «кузов» из _picture
+
+
+def test_content_box_is_the_opaque_part_of_the_picture():
+    box = bv.content_box(_picture(RECT))
+
+    assert box == pytest.approx(BODY, abs=1.5 / SIZE[0])
+    assert bv.content_box(np.zeros((10, 10, 4), dtype=np.uint8)) is None
+
+
+def test_run_writes_content_into_every_view(tmp_path):
+    path, _ = _project(tmp_path)
+
+    bv.run(tmp_path)
+
+    views = json.loads(path.read_text(encoding="utf-8"))["cars"][0]["views"]
+    for view in views.values():
+        assert cars_data.content_error(view["content"]) is None
+        assert view["content"] == pytest.approx(BODY, abs=1.5 / SIZE[0])
+
+
+def test_content_only_changes_nothing_but_content(tmp_path):
+    path, cars = _project(tmp_path)
+    bv.run(tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    manual = [[0.1, 0.1], [0.3, 0.1], [0.3, 0.2], [0.1, 0.2]]
+    data["cars"][0]["views"]["rear"].update(quad=manual, manual=True)
+    for view in data["cars"][0]["views"].values():
+        del view["content"]
+    path.write_bytes(json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8"))
+    images = {p.name: p.read_bytes() for p in cars.iterdir()}
+
+    rows = bv.run(tmp_path, content_only=True)
+
+    assert set(_statuses(rows).values()) == {"CONTENT"}
+    after = json.loads(path.read_text(encoding="utf-8"))
+    for name, view in after["cars"][0]["views"].items():
+        content = view.pop("content")
+        assert content == pytest.approx(BODY, abs=1.5 / SIZE[0])
+        assert view == data["cars"][0]["views"][name]
+    assert {p.name: p.read_bytes() for p in cars.iterdir()} == images

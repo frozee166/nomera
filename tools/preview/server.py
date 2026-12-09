@@ -234,11 +234,11 @@ def players(n: int) -> list[dict]:
     plate_pool = plates(max(n, 80))
     for i in range(n):
         model = CATALOG[i % len(CATALOG)] if i % 4 != 2 else None
-        plate = plate_pool[i] if model and i % 3 != 0 else None
+        plate = plate_pool[i] if i % 5 != 3 else None   # без номера: каждый пятый (машина «без номера»)
         result.append({"id": PLAYER_ID if i == 0 else PLAYER_ID + i + 1,
                        "place": i + 1, "nickname": NAMES[i % len(NAMES)] if i < 6 else f"Driver_{i:03d}",
                        "avatar": ["car", "gentleman", "helmet", "crown"][i % 4], "level": 3 + i % 35,
-                       "is_vip": False, "is_me": i == 0, "value": 40000 - i * 113,
+                       "is_vip": i % 3 == 1, "is_me": i == 0, "value": 40000 - i * 113,
                        "score": 40000 - i * 113, "plates_count": max(1, 60 - i % 45),
                        "total_spins": 2000 - i * 7, "duel_wins": max(0, 40 - i), "duel_losses": i % 17,
                        "duel_winrate": round(max(0, 0.8 - i * .003) * 100, 1), "featured": public_featured(plate),

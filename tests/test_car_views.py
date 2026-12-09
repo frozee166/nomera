@@ -92,6 +92,40 @@ def test_bad_views_stop_startup(images, views, message):
         cars_data.validate_catalog([_car(views)], images)
 
 
+def test_content_is_published_when_present(images):
+    content = [0.1, 0.2, 0.9, 0.8]
+    views = {"front": _view(content=content), "rear": _view("demo_rear.webp")}
+    car = cars_data.validate_catalog([_car(views)], images)[1]
+
+    public = cars_data.public_car(car)["views"]
+
+    assert public["front"]["content"] == content
+    assert "content" not in public["rear"]
+
+
+@pytest.mark.parametrize("content", [
+    [0.1, 0.2, 0.9],                 # три числа
+    [0.5, 0.2, 0.4, 0.8],            # x0 > x1
+    [0.1, 0.8, 0.9, 0.8],            # нулевая высота
+    [-0.1, 0.2, 0.9, 0.8],           # вне картинки
+    [0.1, 0.2, 1.1, 0.8],
+    [0.1, 0.2, "0.9", 0.8],          # не число
+    [0.1, 0.2, True, 0.8],
+    {"x0": 0.1},
+])
+def test_bad_content_stops_startup(images, content):
+    with pytest.raises(cars_data.CatalogError, match="views.front.content"):
+        cars_data.validate_catalog([_car({"front": _view(content=content)})], images)
+
+
+def test_real_catalog_has_content_in_every_view():
+    raw = json.loads(cars_data.CATALOG_PATH.read_text(encoding="utf-8"))
+
+    views = [v for car in raw["cars"] for v in (car.get("views") or {}).values()]
+
+    assert views and all(cars_data.content_error(v.get("content")) is None for v in views)
+
+
 def test_webp_size_reads_every_real_car_image():
     files = sorted(cars_data.IMAGES_DIR.glob("*.webp"))
 

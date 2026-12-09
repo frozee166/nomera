@@ -219,8 +219,17 @@ function mountCarViews(root) {
     const player = S.items[index];
     const car = player?.car;
     if (!car) return;
-    slot.append(renderCar(car, player.car_plate || null, { cls: slot.dataset.carClass }));
+    slot.append(renderCar(car, player.car_plate || null, { cls: slot.dataset.carClass, fit: 'content' }));
   });
+}
+
+/* Крупный номер под машиной (шаг 12Б.1, фаза 3): установленный на машину, иначе выбранный для топа.
+   Ширину задаёт обёртка .tp-bigpl (номер растягивается на неё), на самой машине номер остаётся мелким. */
+const shownPlate = (it) => it.car_plate || it.featured || null;
+function bigPlate(it) {
+  const p = shownPlate(it);
+  return p ? `<span class="tp-bigpl">${renderPlate(p, 'sm')}</span>`
+    : `<span class="pd-nopl">${it.car ? 'Номер не установлен' : 'Номер не выбран'}</span>`;
 }
 
 function podium(items) {
@@ -229,8 +238,9 @@ function podium(items) {
     if (!it) return '<div class="pd pd-empty"></div>';
     return `<button class="pd pd-${n}" data-i="${n - 1}" ${it.is_me ? 'data-me="1"' : ''}>
       <span class="pd-ava">${avatarSvg(it.avatar)}<i class="pd-medal">${n}</i></span>
+      ${it.car ? `<div class="pd-car">${carVisual(it.car, 'tp-podium-car')}</div>` : ''}
+      ${bigPlate(it)}
       <span class="pd-nick"><span class="tp-nm">${esc(it.nickname)}</span>${vip(it)}</span>
-      <div class="pd-car">${it.car ? `${carVisual(it.car, 'tp-podium-car')}${it.car_plate ? '' : '<span class="pd-nopl">Номер не установлен</span>'}<small>${esc(it.car.title)}</small>` : it.featured ? renderPlate(it.featured, 'sm') : '<span class="pd-nopl">Номер не выбран</span>'}</div>
       <span class="pd-val">${val(it.value, S.kind, it)}</span>
       <span class="pd-base">${n}</span></button>`;
   };
@@ -239,15 +249,22 @@ function podium(items) {
 
 function rowHtml(it, i) {
   const n = it.plates_count || 0, s = it.total_spins || 0;
+  // Карточка: сверху аватар, ник, VIP, счётчики и результат; снизу машина слева и крупный номер справа
+  const car = it.car || shownPlate(it)
+    ? `<span class="tp-row-car">${it.car ? carVisual(it.car, 'tp-row-car-img') : '<span></span>'}
+        <span class="tp-row-pl">${bigPlate(it)}${it.car ? `<small>${esc(it.car.title)}</small>` : ''}</span></span>` : '';
   return `<button class="tp-row ${it.is_me ? 'me' : ''}" data-i="${i}" ${it.is_me ? 'data-me="1"' : ''}>
     <span class="tp-pos">${it.place}</span>
-    <span class="tp-ava">${avatarSvg(it.avatar)}</span>
-    <span class="tp-main">
-      <span class="tp-nick"><span class="tp-nm">${esc(it.nickname)}</span>${vip(it)}${it.is_me ? '<em class="mine">Вы</em>' : ''}</span>
-      <small class="tp-sub">${fmt(n)} ${plural(n, ['номер', 'номера', 'номеров'])} · ${fmt(s)} ${plural(s, ['прокрутка', 'прокрутки', 'прокруток'])}</small>
-      ${it.car ? `<div class="tp-row-car">${carVisual(it.car, 'tp-row-car-img')}<span>${it.car_plate ? '' : '<i class="tp-car-no-plate">Номер не установлен</i>'}<small>${esc(it.car.title)}</small></span></div>` : ''}
-    </span>
-    <span class="tp-val">${val(it.value, S.kind, it)}</span></button>`;
+    <span class="tp-row-in">
+      <span class="tp-row-head">
+        <span class="tp-ava">${avatarSvg(it.avatar)}</span>
+        <span class="tp-main">
+          <span class="tp-nick"><span class="tp-nm">${esc(it.nickname)}</span>${vip(it)}${it.is_me ? '<em class="mine">Вы</em>' : ''}</span>
+          <small class="tp-sub">${fmt(n)} ${plural(n, ['номер', 'номера', 'номеров'])} · ${fmt(s)} ${plural(s, ['прокрутка', 'прокрутки', 'прокруток'])}</small>
+        </span>
+        <span class="tp-val">${val(it.value, S.kind, it)}</span>
+      </span>${car}
+    </span></button>`;
 }
 
 // Список с 4-го места; порциями по PAGE (подгрузка при прокрутке)

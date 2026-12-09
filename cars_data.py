@@ -82,6 +82,17 @@ def quad_error(quad) -> str | None:
     return None
 
 
+def content_error(box) -> str | None:
+    """content: рамка машины на картинке [x0, y0, x1, y1] в долях, необязательное поле вида."""
+    if not (isinstance(box, list) and len(box) == 4
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box)):
+        return "должен быть [x0, y0, x1, y1] в долях картинки"
+    x0, y0, x1, y1 = box
+    if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+        return "рамка должна лежать в пределах картинки, x0 < x1 и y0 < y1"
+    return None
+
+
 def _validate_views(views, name: str, images_dir: Path | None, errors: list[str]) -> None:
     if not isinstance(views, dict):
         errors.append(f"{name}: views должен быть объектом")
@@ -119,6 +130,8 @@ def _validate_views(views, name: str, images_dir: Path | None, errors: list[str]
         problem = quad_error(view.get("quad"))
         if problem:
             errors.append(f"{label}: {problem}")
+        if "content" in view and content_error(view["content"]):
+            errors.append(f"{label}.content: {content_error(view['content'])}")
 
 
 def validate_catalog(raw, images_dir: Path | None = None) -> dict[int, dict]:
@@ -244,13 +257,21 @@ def get_car(car_id: int) -> dict | None:
 
 
 def public_views(car: dict) -> dict | None:
-    """Виды машины для клиента в порядке переключателя (служебное manual не отдаётся)."""
+    """Виды машины для клиента в порядке переключателя (служебное manual не отдаётся;
+    content — только если есть в каталоге)."""
     views = car.get("views")
     if not views:
         return None
-    return {name: {"image_url": IMAGE_URL_PREFIX + views[name]["image"],
-                   "size": views[name]["size"], "quad": views[name]["quad"]}
-            for name in VIEW_NAMES if name in views}
+    out = {}
+    for name in VIEW_NAMES:
+        if name not in views:
+            continue
+        view = views[name]
+        item = {"image_url": IMAGE_URL_PREFIX + view["image"], "size": view["size"], "quad": view["quad"]}
+        if "content" in view:
+            item["content"] = view["content"]
+        out[name] = item
+    return out
 
 
 def public_car(car: dict, owned: bool | None = None) -> dict:

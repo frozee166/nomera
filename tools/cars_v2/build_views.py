@@ -15,6 +15,9 @@ static/cars/. Если оригинала в cars_src/ ещё нет, а в stat
 геометрии `plate`, только если views.front ещё нет.
 
 В data/cars_catalog.json меняется только ключ `views`. Вид с "manual": true сохраняет свой quad.
+В каждый вид пишется `content`: рамка непрозрачной части машины [x0, y0, x1, y1] в долях картинки
+(альфа ≥ CONTENT_ALPHA). По ней крупные места масштабируют машину.
+    python tools/cars_v2/build_views.py --content-only   # только content по готовым картинкам static/cars
 Код выхода 1, если есть хотя бы один FAIL.
 """
 from __future__ import annotations
@@ -44,6 +47,7 @@ RING_PX = (4, 8)             # откуда берётся цвет закрас
 # Пропорции самого «высокого» номера (RU с двузначным регионом): при такой высоте quad
 # номера всех стран занимают на front ту же ширину plate_w, что и раньше.
 FRONT_PLATE_ASPECT = 3.85
+CONTENT_ALPHA = 128          # пиксель с такой альфой и выше считается машиной
 
 
 def magenta_mask(rgba: np.ndarray) -> np.ndarray:
@@ -263,6 +267,17 @@ def normalize(quad, width: int, height: int) -> list[list[float]]:
             for x, y in quad]
 
 
+def content_box(rgba: np.ndarray) -> list[float] | None:
+    """Рамка непрозрачной части [x0, y0, x1, y1] в долях картинки; None, если картинка пустая."""
+    solid = rgba[..., 3] >= CONTENT_ALPHA
+    cols, rows = np.flatnonzero(solid.any(axis=0)), np.flatnonzero(solid.any(axis=1))
+    if not cols.size:
+        return None
+    height, width = solid.shape
+    return [round(cols[0] / width, 4), round(rows[0] / height, 4),
+            round((cols[-1] + 1) / width, 4), round((rows[-1] + 1) / height, 4)]
+
+
 def front_quad(plate: dict, width: int, height: int) -> list[list[float]]:
     """Прямоугольник на front из старой геометрии: центр cx, cy и ширина plate_w."""
     w = plate["plate_w"] * width
@@ -282,6 +297,26 @@ def _transparent_share(rgba: np.ndarray) -> float:
     return float((rgba[..., 3] < 128).mean())
 
 
+def _set_content(view: dict, rgba: np.ndarray) -> None:
+    box = content_box(rgba)
+    if box:
+        view["content"] = box
+
+
+def _content_only(car: dict, stem: str, images: Path) -> list[dict]:
+    """Только content по готовым картинкам static/cars: quad и картинки не меняются."""
+    rows = []
+    for name, view in (car.get("views") or {}).items():
+        path = images / view["image"]
+        if not path.is_file():
+            rows.append(_row(stem, name, "FAIL", notes=["нет файла " + view["image"]]))
+            continue
+        rgba = load_rgba(path)
+        _set_content(view, rgba)
+        rows.append(_row(stem, name, "CONTENT", quad=view.get("quad"), transparent=_transparent_share(rgba)))
+    return rows
+
+
 def _build_front(car: dict, stem: str, images: Path, old: dict | None):
     path = images / car["image"]
     if not path.is_file():
@@ -298,6 +333,7 @@ def _build_front(car: dict, stem: str, images: Path, old: dict | None):
         status = "APPROX"
     if old and old.get("manual"):
         view["manual"] = True
+    _set_content(view, rgba)
     return view, _row(stem, "front", status, quad=view["quad"], transparent=share)
 
 
@@ -332,6 +368,7 @@ def _build_side(stem: str, view_name: str, root: Path, old: dict | None, dry_run
     view = {"image": filename, "size": [width, height], "quad": quad}
     if manual:
         view["manual"] = True
+    _set_content(view, rgba)   # закраска номера альфу не уменьшает: рамка та же, что у готовой картинки
     if not dry_run:
         target.parent.mkdir(parents=True, exist_ok=True)
         save_webp(clean(rgba, found["region"]), target)
@@ -344,7 +381,8 @@ def _dump(data, newline: str, tail: str) -> str:
     return json.dumps(data, ensure_ascii=False, indent=1).replace("\n", newline) + tail
 
 
-def run(root: Path = ROOT, dry_run: bool = False, only: str | None = None) -> list[dict]:
+def run(root: Path = ROOT, dry_run: bool = False, only: str | None = None,
+        content_only: bool = False) -> list[dict]:
     """Обрабатывает каталог проекта в root и возвращает строки отчёта."""
     catalog_path = root / "data" / "cars_catalog.json"
     text = catalog_path.read_bytes().decode("utf-8")
@@ -364,6 +402,9 @@ def run(root: Path = ROOT, dry_run: bool = False, only: str | None = None) -> li
     rows = []
     for car in cars:
         stem = Path(car["image"]).stem
+        if content_only:
+            rows.extend(_content_only(car, stem, root / "static" / "cars"))
+            continue
         old = car.get("views") or {}
         views = {}
         front, row = _build_front(car, stem, root / "static" / "cars", old.get("front"))
@@ -407,11 +448,13 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Виды машин: номер на rear/angle и views в каталоге.")
     parser.add_argument("--dry-run", action="store_true", help="только посчитать, файлы не писать")
     parser.add_argument("--car", help="одна машина: имя файла front без расширения или slug")
+    parser.add_argument("--content-only", action="store_true",
+                        help="только рамка content по готовым картинкам static/cars, quad и картинки не трогать")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
-    rows = run(dry_run=args.dry_run, only=args.car)
+    rows = run(dry_run=args.dry_run, only=args.car, content_only=args.content_only)
     print(format_table(rows))
     counts: dict[str, int] = {}
     for r in rows:

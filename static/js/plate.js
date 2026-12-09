@@ -36,11 +36,13 @@ export const badge = (r, cls = '') => `<span class="badge r-${esc(r)} ${esc(cls)
 /* renderPlate(plate, size): plate = {display, country}, size = 'sm' | 'md' | 'lg'.
    Возвращает HTML-строку: SVG-модель знака из plate-svg.js (520×112 мм) в обёртке .pl.
    Ширина обёртки в em (11,6em при высоте 2,5em), поэтому размер задаётся font-size, как раньше.
-   sm — мелкие места (списки, топ, дуэли, около 20–30 px по высоте): без тиснения, у РФ без «RUS» и флага.
+   sm — списки (склад, рынок, обмены, выбор номера): без тиснения.
+   «RUS» и флаг РФ прячет CSS (container query в style.css), когда знак не шире 100 px (около 21,5 px по высоте):
+   строки топа, «Номер:» в гараже, мелкие обмены. options.mini убирает их совсем (номер на машине).
    options.rolling — символы крутятся лентой (экран «Крутить»), см. класс .rolling в style.css. */
 export function renderPlate(p, size = 'md', options = {}) {
   const c = String(p.country || 'RU'), d = String(p.display || ''), rolling = options.rolling === true, small = size === 'sm';
-  const svg = plateSVG({ country: c, display: d }, { decor: true, rolling, emboss: !small, mini: small });
+  const svg = plateSVG({ country: c, display: d }, { decor: true, rolling, emboss: !small, mini: options.mini === true });
   return `<span class="pl ${size} pl-${esc(c)}${rolling ? ' roll-ready' : ''}" role="img" aria-label="${esc(d)}">${svg}</span>`;
 }
 

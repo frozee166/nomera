@@ -12,6 +12,7 @@ const gradient = (id) => `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" 
    ROLL действует только пока строится основная строка и регион; «RUS» и код страны не крутятся. */
 const ROLL_LETTERS = { RU: 'АВЕКМНОРСТУХ', UA: 'ABCEHIKMOPTX', BY: 'ABEIKMHOPCTX' };
 let ROLL = null;
+const ROLL_PAD = .12;   // запас окна маски сверху и снизу, доля высоты знака
 function rollable(opts, country, fn) {
   if (!opts.rolling) return fn();
   ROLL = { letters: ROLL_LETTERS[country] || 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', seq: 0 };
@@ -151,18 +152,23 @@ export function glyph(ch, x, y, h, s, attrs = '', k = 1, forms) {
   if (!draw) return { svg: '', w };
   const b = box(w, h, s);
   const one = (d) => `<path d="${d(b)}" fill="none" stroke-width="${f(s)}" ${attrs}/>`;
-  let inner = one(draw);
+  const cell = (d, dy = 0) => `<svg y="${f(dy)}" width="${f(w)}" height="${f(h)}" overflow="hidden">${one(d)}</svg>`;
   if (ROLL && /[\p{L}\d]/u.test(ch)) {
-    // Случайные знаки рисуются в окне настоящего (ширина та же); шаг ленты больше высоты, чтобы концы штрихов не залезали в соседнее окно
-    const pool = /\d/.test(ch) ? '0123456789' : ROLL.letters, n = 6 + Math.floor(Math.random() * 3), pitch = h * 1.4;
+    /* Лента: каждый знак обрезан своим окном w×h, как в покое (концы штрихов ровные, ничего не торчит).
+       Окно маски выше знака на ROLL_PAD·h сверху и снизу: знак целиком помещается в маску и въезжает в неё
+       целым, обрезается только при выходе за запас. Шаг ленты h·(1 + 2·ROLL_PAD): в покое соседние знаки
+       ленты лежат за пределами маски. Случайные знаки рисуются в ширине настоящего. */
+    const m = h * ROLL_PAD, pitch = h + 2 * m;
+    const pool = /\d/.test(ch) ? '0123456789' : ROLL.letters, n = 6 + Math.floor(Math.random() * 3);
     const strip = Array.from({ length: n - 1 }, () => pool[Math.floor(Math.random() * pool.length)]);
     const delay = Math.min(ROLL.seq++ * 18, 240);
-    inner = `<g class="pgs" style="--spin-delay:${delay}ms;--roll:${f(-(n - 1) * pitch)}px">`
-      + strip.map((c, i) => { const k = CYR[c] || c, d = forms?.[k] || DIGITS[k] || LETTERS[k];
-        return d ? `<g transform="translate(0 ${f(i * pitch)})">${one(d)}</g>` : ''; }).join('')
-      + `<g transform="translate(0 ${f((n - 1) * pitch)})">${inner}</g></g>`;
+    const cells = strip.map((c, i) => { const k = CYR[c] || c, d = forms?.[k] || DIGITS[k] || LETTERS[k]; return d ? cell(d, m + i * pitch) : ''; }).join('')
+      + cell(draw, m + (n - 1) * pitch);
+    const svg = `<svg class="pg pg-roll" data-ch="${escAttr(ch)}" x="${f(x)}" y="${f(y - m)}" width="${f(w)}" height="${f(h + 2 * m)}" overflow="hidden">`
+      + `<g class="pgs" style="--spin-delay:${delay}ms;--roll:${f(-(n - 1) * pitch)}px">${cells}</g></svg>`;
+    return { svg, w };
   }
-  const svg = `<svg class="pg" data-ch="${escAttr(ch)}" x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" overflow="hidden">${inner}</svg>`;
+  const svg = `<svg class="pg" data-ch="${escAttr(ch)}" x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" overflow="hidden">${one(draw)}</svg>`;
   return { svg, w };
 }
 
@@ -188,9 +194,10 @@ const FLAG_RU = (x, y, w, h) => `<g transform="translate(${f(x)} ${f(y)})"><rect
    долю штриха от высоты знака у основной строки РФ (9,2 / 76 ≈ 12,1 %), чтобы вес был одним шрифтом.
    opts.sw в plate*() перекрывает значения — для замеров на стенде. */
 const RU_RATIO = 9.2 / 76;
-// KZ — замер по фото настоящих номеров (строки «777XXX 17» и «777GGG 17», выпрямлены до 520×112):
-// цифры 11,2 мм, буквы 7,8 мм, цифры региона 10,8 мм.
-const SW = { ru: 9.2, ruReg: f(58.3 * RU_RATIO), rus: 3.8, ua: 7.6, by: 8.2, ge: 7.9, kz: 11.2, kzLet: 7.8, kzReg: 10.8 };
+// KZ: замер по фото настоящих номеров (строки «777XXX 17» и «777GGG 17») дал цифры 11,2 мм, буквы 7,8 мм,
+// регион 10,8 мм. На экране это слишком жирно (решение заказчика): цифры и регион 9,8 / 9,6 мм —
+// между замером и РФ (9,2), буквы 7,3 мм; цифры по-прежнему жирнее букв, как на фото.
+const SW = { ru: 9.2, ruReg: f(58.3 * RU_RATIO), rus: 3.8, ua: 7.6, by: 8.2, ge: 7.9, kz: 9.8, kzLet: 7.3, kzReg: 9.6 };
 const sw = (opts) => ({ ...SW, ...(opts.sw || {}) });
 
 /* Наборы цифр: одна и та же форма глифа, меняются только высота, штрих и ширина знака (k). */
@@ -225,13 +232,15 @@ export function plateRU(display, opts = {}) {
   // Регион: те же глифы, что в основной строке, высота 58,3 мм по референсу.
   // Три цифры полной ширины в поле не помещаются — знаки сужены на 5 % (k3), форма та же.
   // «RUS» и флаг на одной вертикальной середине (y 89,5); высота 20 мм и ширина 56 мм по референсу.
-  // В мелком варианте (opts.mini) их нет: при высоте знака около 20 px они не читаются.
-  const rus = opts.mini ? '' : run('RUS', 433.6, 99.5, 20, W.rus, 3, 1.15);
-  const chars = `<g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${body}${reg}${rus}</g>`;
+  // Группа .pl-rus: в приложении её прячет CSS, когда знак около 20 px по высоте и мельче (там не читается);
+  // opts.mini убирает её совсем (номер на машине в строках топа и дуэлях).
+  const rus = run('RUS', 433.6, 99.5, 20, W.rus, 3, 1.15);
+  const chars = `<g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${body}${reg}</g>`;
+  const rusFlag = opts.mini ? '' : `<g class="pl-rus"><g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${rus}</g>${FLAG_RU(474.7, 81.6, 34.5, 15.8)}</g>`;
   const emboss = opts.emboss === false ? '' :
     `<g stroke="#fff" stroke-linejoin="miter" stroke-miterlimit="2.2" opacity=".85" transform="translate(-.5 -.7)">${body}${reg}</g>`
     + `<g stroke="#000" stroke-linejoin="miter" stroke-miterlimit="2.2" opacity=".28" transform="translate(.7 1)">${body}${reg}</g>`;
-  return svgWrap(display, `${frame([[3.4, 390.2], [397.8, 118.8]])}${emboss}${chars}${opts.mini ? '' : FLAG_RU(474.7, 81.6, 34.5, 15.8)}`, opts);
+  return svgWrap(display, `${frame([[3.4, 390.2], [397.8, 118.8]])}${emboss}${chars}${rusFlag}`, opts);
 }
 
 /* ---------- UA, BY, KZ, GE: 520×112 мм, символы одной высоты, полоса страны слева ---------- */
