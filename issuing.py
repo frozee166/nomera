@@ -16,6 +16,7 @@ from pymongo.write_concern import WriteConcern
 
 import game_config as gc
 import rarity as rr
+import region_rules
 from db import get_client, get_plate_reservations, get_plates, get_users
 
 _rng = random.SystemRandom()
@@ -60,9 +61,8 @@ def public_plate(doc: dict) -> dict:
 
 # ---------- Генерация с заданным регионом ----------
 def region_supports(country: str, rarity: str, region: str) -> bool:
-    """Можно ли получить номер этой редкости с этим регионом (по шаблонам rarity.py)."""
-    cls = rr._region_class(country, region)
-    return any(t[2] == cls for t in rr._templates(country, rarity))
+    """Можно ли получить номер этой редкости с этим регионом (правило в region_rules)."""
+    return region_rules.region_supports(country, rarity, region)
 
 
 def generate_plate(country: str, rarity: str, region: str | None = None) -> dict:

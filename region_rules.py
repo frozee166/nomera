@@ -11,6 +11,19 @@ import rarity as rr
 import regions_data
 
 
+def region_supports(country: str, rarity: str, region: str) -> bool:
+    """Можно ли получить номер этой редкости с этим регионом (по шаблонам rarity.py)."""
+    cls = rr._region_class(country, region)
+    return any(t[2] == cls for t in rr._templates(country, rarity))
+
+
+def supports_all_rarities(country: str, region: str) -> bool:
+    """Регион применяется при любой выпавшей редкости. Столичные и «красивые» коды обычной редкости
+    не даются (вариант A), поэтому для них False. Из таких кодов клиент берёт кнопку «Случайный»:
+    выбранный ею регион должен попасть в номер при любом исходе прокрутки."""
+    return all(region_supports(country, r, region) for r in rr.RARITY_RANK)
+
+
 def _build() -> dict:
     out = {}
     for country, items in regions_data.REGIONS.items():
@@ -22,7 +35,8 @@ def _build() -> dict:
             code = item["code"]
             if code in known and code not in seen:
                 seen.add(code)
-                rows.append({"code": code, "name": item["name"]})
+                rows.append({"code": code, "name": item["name"],
+                             "all_rarities": supports_all_rarities(country, code)})
         out[country] = rows
     return out
 
@@ -32,7 +46,7 @@ _CODES = {c: frozenset(x["code"] for x in rows) for c, rows in _SELECTABLE.items
 
 
 def selectable_regions(country: str) -> list[dict]:
-    """Список {code, name} для выбора в UI. Для стран без регионов (GE) — пустой."""
+    """Список {code, name, all_rarities} для выбора в UI. Для стран без регионов (GE) — пустой."""
     return [dict(x) for x in _SELECTABLE.get(country, ())]
 
 

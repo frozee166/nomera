@@ -3,7 +3,7 @@
         POST /api/garage/plate/remove, POST /api/cars/sell. */
 import { $, api, esc, toast, haptic } from './api.js';
 import { applySpin } from './profile.js';
-import { RARITY_ORDER } from './plate.js';
+import { RARITY_ORDER, renderPlate } from './plate.js';
 import { emitChanged } from './market.js';
 import { openPlatePicker } from './plate-picker.js';
 import { renderCar, renderCarViewer, openModal, closeAllModals, specsHtml, catalogStats, carBurst, keyStatsHtml, cid, TIER_ROMAN } from './car-view.js';
@@ -57,7 +57,8 @@ async function reload(my = G.req) {
 const skeleton = () => Array.from({ length: 2 }, () =>
   '<div class="g-card sk t-1"><i style="width:100%;aspect-ratio:1"></i><i style="height:18px;width:60%;margin-top:10px"></i><i style="height:13px;width:80%;margin-top:8px"></i></div>').join('');
 
-const plateLine = (p) => (p ? `Номер: <b>${esc(p.display)}</b>` : 'Номер не установлен');
+// Номер текстом не пишется (у моноширинного шрифта ноль перечёркнут): мелкий знак той же SVG-модели
+const plateLine = (p) => (p ? `<span>Номер:</span>${renderPlate(p, 'sm')}` : 'Номер не установлен');
 
 function card(item) {
   const c = item.car, b = document.createElement('button');

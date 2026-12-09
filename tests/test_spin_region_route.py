@@ -72,7 +72,8 @@ def stand():
 def test_stand_regions_and_invalid_region_does_not_spend(stand):
     status, data = stand("spin/regions")
     assert status == 200 and data["countries"]["GE"] == []
-    assert {"code": "01", "name": "Республика Адыгея"} in data["countries"]["RU"]
+    assert {"code": "01", "name": "Республика Адыгея", "all_rarities": True} in data["countries"]["RU"]
+    assert {"code": "77", "name": "Москва", "all_rarities": False} in data["countries"]["RU"]
 
     before = stand("spin/status")[1]
     status, error = stand("spin", {"country": "RU", "count": 1, "manual_claim": True, "region": "999"})
@@ -88,3 +89,21 @@ def test_stand_preview_plate_region_rule():
             assert plate["region"] == item["code"]
     assert preview._preview_plate("RU", 0, "common", "77")["region"] != "77"
     assert preview._preview_plate("RU", 0, "common", "52")["region"] == "52"
+
+
+def test_stand_random_region_sticks_for_two_spins(stand):
+    """«Случайный»: клиент выбирает регион с all_rarities и шлёт его; оба прокрута дают этот регион."""
+    regions = stand("spin/regions")[1]["countries"]["RU"]
+    code = next(x["code"] for x in regions if x["all_rarities"])
+    got = []
+    for _ in range(2):
+        status, data = stand("spin", {"country": "RU", "count": 1, "manual_claim": True, "region": code})
+        assert status == 200 and data["region_applied"] is True
+        got.append(data["pending"]["plate"]["display"].rsplit(" ", 1)[1])
+    assert got == [code, code]
+
+
+def test_stand_any_region_varies():
+    """Без выбора («Любой регион») стенд тоже даёт разные регионы, как боевой генератор."""
+    seen = {preview._preview_plate("RU", i, "common")["region"] for i in range(10)}
+    assert len(seen) > 1

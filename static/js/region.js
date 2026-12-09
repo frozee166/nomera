@@ -1,4 +1,7 @@
-/* Строка выбора региона на экране «Крутить». Список берётся из GET /api/spin/regions, сервер проверяет код повторно. */
+/* Строка выбора региона на экране «Крутить». Список берётся из GET /api/spin/regions, сервер проверяет код повторно.
+   Пустое поле — «Любой регион»: сервер берёт случайный регион при каждой прокрутке.
+   Кнопка «Случайный» выбирает один регион наугад и закрепляет его, как выбор из списка. Наугад берутся
+   только коды с all_rarities (подходят любой редкости), иначе обычный номер получил бы другой регион. */
 import { $, api, esc, haptic } from './api.js';
 
 const KEY = 'nomera-region';   // «RU:77»
@@ -9,6 +12,15 @@ let request = null;
 let country = null;
 let code = null;
 let disabled = false;
+let rolled = null;      // код, выбранный кнопкой «Случайный» (для подписи)
+
+// Регион наугад: только подходящие любой редкости, не тот, что выбран сейчас
+export function randomRegion(items, current, rnd = Math.random) {
+  const safe = items.filter((item) => item.all_rarities !== false);
+  const pool = (safe.length ? safe : items).filter((item) => item.code !== current);
+  return pool.length ? pool[Math.floor(rnd() * pool.length)].code : current || null;
+}
+const pickRandom = () => randomRegion(list(), code);
 
 function readSaved() {
   try {
@@ -58,9 +70,10 @@ function renderName() {
   const el = $('#rg-name'), input = $('#rg-input');
   if (!el || !input) return;
   const item = find(code);
-  el.textContent = item ? item.name : input.value ? 'Такого кода нет, регион будет случайным' : 'Случайный регион';
+  el.textContent = item ? (rolled === item.code ? `Случайно выбран: ${item.name}` : item.name)
+    : input.value ? 'Такого кода нет, регион будет любым' : 'Любой регион';
   el.classList.toggle('on', Boolean(item));
-  $('#rg-random').classList.toggle('on', !item);
+  $('#rg-random').classList.toggle('on', Boolean(item) && rolled === item.code);
 }
 
 function render() {
@@ -115,8 +128,9 @@ function commit() {
   renderName();
 }
 
-function choose(value) {
+function choose(value, random = false) {
   code = value;
+  rolled = random ? value : null;
   save();
   const input = $('#rg-input');
   input.value = code || '';
@@ -132,6 +146,7 @@ export function bindRegion() {
   input.addEventListener('input', () => {
     input.value = normalize(input.value);
     code = find(input.value) ? input.value : null;
+    rolled = null;
     save();
     openPanel();
     renderList(input.value);
@@ -150,7 +165,14 @@ export function bindRegion() {
     haptic.sel();
     choose(item.dataset.region);
   });
-  $('#rg-random').addEventListener('click', () => choose(null));
+  $('#rg-random').addEventListener('click', () => {
+    const code = pickRandom();
+    if (!code) return;
+    haptic.sel();
+    choose(code, true);
+    const name = $('#rg-name');   // короткая вспышка: выбор изменился, даже если строка была открыта
+    name?.classList.remove('rolled'); void name?.offsetWidth; name?.classList.add('rolled');
+  });
   document.addEventListener('click', (event) => { if (!root.contains(event.target)) closePanel(); });
 }
 

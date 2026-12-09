@@ -19,7 +19,7 @@ export const SETS = {
 };
 
 function fields(doc) {
-  const out = [...doc.querySelectorAll('rect')].filter((r) => r.getAttribute('fill') === 'url(#plg)')
+  const out = [...doc.querySelectorAll('rect')].filter((r) => /^url\(#plg\d*\)$/.test(r.getAttribute('fill') || ''))
     .map((r) => ({ x: +r.getAttribute('x'), y: +r.getAttribute('y'), w: +r.getAttribute('width'), h: +r.getAttribute('height'), name: 'поле' }));
   if (doc.querySelector('path[fill="#0f4aa8"]')) out.push({ x: 3.4, y: 3.4, w: 42.1, h: 105.2, name: 'полоса' });
   return out;

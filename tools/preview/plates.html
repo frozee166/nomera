@@ -83,14 +83,36 @@ const boundsBlock = () => {
   ${rows.map((r) => `<tr><td>${r.country}</td><td align="center">${r.glyphs}</td><td align="center">${r.plate.toFixed(1)}</td><td align="center">${r.field.toFixed(1)}</td><td style="padding:0 10px">${r.worst}</td><td style="color:${r.ok ? '#7fd17f' : '#f07a6a'}">${r.ok ? 'OK' : 'FAIL: ' + r.bad.slice(0, 4).join(', ')}</td></tr>
   <tr><td></td><td colspan="5" style="color:#a9a493;padding-bottom:6px">${r.chars}</td></tr>`).join('')}</table>`;
 };
+// Знак в приложении: renderPlate (plate.js) крупно, средне, мелко (sm) и около 20 px по высоте
+async function appSizes() {
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/static/style.css'; document.head.append(css);
+  const { renderPlate } = await import('/static/js/plate.js');
+  const S = [['RU', 'А150МР 97'], ['RU', 'В007ОР 190'], ['UA', 'AO 7702 HM'], ['BY', '4444 AT-1'], ['KZ', '777 XXX 17'], ['GE', 'AB-100-CD']];
+  const row = (label, size, fs) => `<h2>${label}</h2><div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px;background:#1b1a16;border-radius:8px">${S.map(([country, display]) =>
+    `<span style="${fs ? `font-size:${fs}px` : ''}">${renderPlate({ country, display }, size)}</span>`).join('')}</div>`;
+  document.getElementById('sizes').innerHTML = row('lg (экран «Крутить», окно номера)', 'lg') + row('md (машина, обмен)', 'md')
+    + row('sm, 11 px (склад, рынок, выбор номеров)', 'sm') + row('sm, 8 px ≈ 20 px по высоте (топ, «Номер:» в гараже)', 'sm', 8);
+  document.querySelectorAll('#sizes .pl.sm').forEach((el) => { if (el.parentElement.style.fontSize) el.style.fontSize = 'inherit'; });
+}
+const sizesBlock = `<div id="sizes" class="app-sizes">считаю…</div>`;
+async function quadCheck() {
+  const quad = await import('/static/js/quad.js');
+  const { check } = await import('/preview/check_quad.mjs');
+  const r = check(quad);
+  document.getElementById('quad').innerHTML = r.ok ? `<b style="color:#7fd17f">OK</b>: наибольшее расхождение углов ${r.worst.toExponential(2)} px`
+    : `<b style="color:#f07a6a">ОШИБКИ</b><br>${r.errors.join('<br>')}`;
+}
+const quadBlock = `<h2>Проверка quad.js (tools/check_quad.mjs)</h2><div id="quad">считаю…</div>`;
 const only = new URLSearchParams(location.search).get('only');
-if (only) document.getElementById('out').innerHTML = ({ RUREG: () => zoom, DIGITS: () => digits, GLYPHS: () => glyphs, STROKE: () => strokeBlock, BOUNDS: boundsBlock }[only] ?? (() => block(only)))();
+if (only) document.getElementById('out').innerHTML = ({ RUREG: () => zoom, DIGITS: () => digits, GLYPHS: () => glyphs, STROKE: () => strokeBlock, BOUNDS: boundsBlock, SIZES: () => sizesBlock, QUAD: () => quadBlock }[only] ?? (() => block(only)))();
 else document.getElementById('out').innerHTML = block('RU') + zoom + digits + block('UA') + block('BY') + block('KZ') + block('KZG') + glyphs + boundsBlock() + `
   <h2>Размеры</h2>
   <div class="row car">${[['RU','В007ОР 190'],['UA','KA 1234 HX'],['BY','7777 MK-3'],['KZ','100 ABC 02'],['GE','AB-100-CD']].map(([c,d]) => `<div class="w" style="--w:180px">${plateSVG({country:c,display:d})}</div>`).join('')}</div>
   <div class="row car">${[['RU','А001АА 77'],['UA','AA 0070 BC'],['BY','1020 AB-7'],['KZ','100 ABC 02'],['GE','AB-100-CD']].map(([c,d]) => `<div class="w" style="--w:80px">${plateSVG({country:c,display:d},{emboss:false})}</div>`).join('')}</div>
 `;
 if (only === 'STROKE') strokeTable();
+if (only === 'SIZES') appSizes();
+if (only === 'QUAD') quadCheck();
 </script>
 </body>
 </html>

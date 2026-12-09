@@ -105,7 +105,9 @@
 .g-stats{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0 4px;font-size:13px;font-weight:700;color:var(--text-dim)}
 .g-stats b{color:var(--text)}
 .g-plate{padding:0 4px;font-size:13.5px;font-weight:700;color:var(--text-dim)}
-.g-plate b{font-family:'Roboto Mono',ui-monospace,monospace;color:var(--gold)}
+.g-plate:not(.none){display:flex;align-items:center;gap:6px;min-width:0}
+.g-plate .pl{font-size:8.5px;min-width:0}
+.cw-meta .g-plate:not(.none){justify-content:flex-end}
 .g-plate.none{font-weight:600}
 .cw-meta .g-plate{padding:0;text-align:right}
 .g-note{margin:14px 4px 0;font-size:12px;line-height:1.4;color:var(--text-dim)}

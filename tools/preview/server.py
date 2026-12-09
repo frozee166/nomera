@@ -32,7 +32,7 @@ CATALOG = json.loads((ROOT / "data" / "cars_catalog.json").read_text(encoding="u
 PLAYER_ID = 1_000_000_001  # synthetic preview identity
 NAMES = ["Demo_Racer", "GoldDriver", "PlateHunter", "NightRoad", "AutoFan", "RoadStar"]
 RARITIES = ["common", "rare", "epic", "legendary", "mythic"]
-COUNTRIES = ["RU", "KZ", "BY", "UA", "US", "DE"]
+COUNTRIES = ["RU", "KZ", "BY", "UA", "GE"]   # как в боевом API (rarity.COUNTRIES)
 RARITY_NAMES = dict(zip(RARITIES, ["Обычный", "Редкий", "Эпический", "Легендарный", "Мифический"]))
 RARITY_WEIGHTS = [78.5, 16, 4.2, 1.1, 0.2]
 SCENARIOS = {"full", "empty", "long", "error"}
@@ -49,15 +49,29 @@ mimetypes.add_type("image/svg+xml", ".svg")
 mimetypes.add_type("application/json", ".json")
 
 
+def _sample_display(country: str, i: int) -> tuple[str, str | None]:
+    """Номер стенда в настоящем формате страны (как отдаёт боевой API) и его регион."""
+    d3, d4 = f"{i % 999:03d}", f"{(i * 37) % 10000:04d}"
+    if country == "RU":
+        return f"А{d3}ВС 77", "77"
+    if country == "KZ":
+        return f"{d3} ABC 02", "02"
+    if country == "BY":
+        return f"{d4} AB-7", "7"
+    if country == "UA":
+        return f"AA {d4} BC", "AA"
+    return f"AB-{d3}-CD", None
+
+
 def plates(n: int = 60) -> list[dict]:
     rows = []
     for i in range(n):
         country = COUNTRIES[i % len(COUNTRIES)]
         rarity = RARITIES[(i // 3) % len(RARITIES)]
         digits = f"{i % 999:03d}"
-        display = f"А{digits}ВС 77" if country == "RU" else f"{digits}-AB" if country == "BY" else f"AA-{digits}-B"
+        display, region = _sample_display(country, i)
         rows.append({"id": f"{country}:{digits}-{i}", "display": display, "country": country,
-                     "key": f"{digits}-{i}", "rarity": rarity, "region": "77" if country == "RU" else None,
+                     "key": f"{digits}-{i}", "rarity": rarity, "region": region,
                      "created_at": "2026-12-01T10:00:00+00:00", "listed": False})
     return rows
 
@@ -191,10 +205,10 @@ def market_plates(n: int, offset: int) -> list[dict]:
         country = COUNTRIES[index % len(COUNTRIES)]
         rarity = RARITIES[(index // 3) % len(RARITIES)]
         digits = f"{index % 999:03d}"
-        display = f"А{digits}ВС 77" if country == "RU" else f"{digits}-AB" if country == "BY" else f"AA-{digits}-B"
+        display, region = _sample_display(country, index)
         key = f"{digits}-{index}"
         rows.append({"id": f"{country}:{key}", "display": display, "country": country,
-                     "key": key, "rarity": rarity, "region": "77" if country == "RU" else None,
+                     "key": key, "rarity": rarity, "region": region,
                      "created_at": "2026-12-01T10:00:00+00:00", "listed": False})
     return rows
 
@@ -286,6 +300,14 @@ def _preview_plate(country: str, index: int, rarity: str | None = None,
     elif region_choice is not None:
         plain = next(code for code in rr.COUNTRIES[country]["regions"] if code not in special)
         display, region = display.replace(region, plain), plain
+    elif country != "GE":
+        # «Любой регион»: как в боевом генераторе, регион меняется от прокрутки к прокрутке
+        plain = [x["code"] for x in region_rules.selectable_regions(country) if x["all_rarities"]]
+        other = plain[(index * 7) % len(plain)]
+        swapped = {"RU": f"{display.rsplit(' ', 1)[0]} {other}", "UA": f"{other} {display.split(' ', 1)[-1]}",
+                   "BY": f"{display.rsplit('-', 1)[0]}-{other}", "KZ": f"{display.rsplit(' ', 1)[0]} {other}"}[country]
+        if _preview_parse_plate(country, swapped)["rarity"] == rarity:
+            display, region = swapped, other
     parsed = _preview_parse_plate(country, display)
     key, rarity = parsed["key"], parsed["rarity"]
     return {"id": f"{country}:{key}", "display": display, "country": country, "key": key,
@@ -461,6 +483,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self._file(PREVIEW / "tg-stub.js")
         elif path in {f"/preview/ref/{c}_ref.png" for c in ("ru", "ua", "by", "kz", "kz_xxx", "kz_ggg")}:
             self._file(PREVIEW / "ref" / path.rsplit("/", 1)[1])   # обрезки референсов, только для сравнения на стенде
+        elif path == "/preview/check_quad.mjs":
+            self._file(ROOT / "tools" / "check_quad.mjs")   # проверка quad.js без Node (?only=QUAD)
         elif path == "/preview/bounds.js":
             self._file(PREVIEW / "bounds.js")   # проверка границ глифов (?scenario=plates&only=BOUNDS)
         elif path == "/preview/stroke.js":
@@ -548,7 +572,9 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self._json({"error": "Не найдено (стенд)"}, 404)
             return
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        if path.suffix.lower() in {".js", ".css", ".svg", ".json"}:
+        if path.suffix.lower() in {".js", ".mjs"}:
+            content_type = "text/javascript"   # реестр Windows может отдавать другой тип, модуль не загрузится
+        if path.suffix.lower() in {".js", ".mjs", ".css", ".svg", ".json"}:
             content_type += "; charset=utf-8"
         self._send(200, path.read_bytes(), content_type)
 
@@ -1000,7 +1026,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 {"id": "mythic_vip", "from": "mythic", "from_name": "Мифический", "to": None, "to_name": None, "reward_type": "vip", "vip_days": 7, "need": 20, "chance": 0.65},
             ]
             countries = [{"code": code, "name": name, "regions": ["77", "99"] if code == "RU" else []}
-                         for code, name in zip(COUNTRIES, ["Россия", "Казахстан", "Беларусь", "Украина", "США", "Германия"])]
+                         for code, name in zip(COUNTRIES, ["Россия", "Казахстан", "Беларусь", "Украина", "Грузия"])]
             available = {rarity: (0 if empty else (24 if rarity == "common" else 21 if rarity == "rare" else 4)) for rarity in RARITIES}
             return self._json({"recipes": recipes, "available": available, "countries": countries,
                                "success_chance": 0.65, "xp_per_craft": 25, "vip_until": None})
@@ -1016,7 +1042,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
             targets = [{"id": rarity, "name": RARITY_NAMES[rarity], "points": points[rarity],
                         "allowed_rarities": RARITIES[:index]} for index, rarity in enumerate(RARITIES[1:], 1)]
             countries = [{"code": code, "name": name, "regions": ["77", "99"] if code == "RU" else []}
-                         for code, name in zip(COUNTRIES, ["Россия", "Казахстан", "Беларусь", "Украина", "США", "Германия"])]
+                         for code, name in zip(COUNTRIES, ["Россия", "Казахстан", "Беларусь", "Украина", "Грузия"])]
             return self._json({"points": points, "targets": targets,
                                "formula": {"chance": "clamp(points / (target * divisor), min, max)", "divisor": 3, "min": 0.01, "max": 0.75},
                                "min_plates": 1, "max_plates": 20, "runs_per_hour": 5, "countries": countries})

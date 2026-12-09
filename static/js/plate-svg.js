@@ -2,6 +2,21 @@
    постоянной толщины (по мотивам ГОСТ Р 50577), шрифты не нужны. Ноль без черты. */
 
 const f = (n) => Math.round(n * 100) / 100;
+const escAttr = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// Свой id градиента у каждого знака: ссылка на чужой (например, в скрытом окне) в Chrome пропадает
+let gidSeq = 0;
+const gradient = (id) => `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e9e9e4"/></linearGradient></defs>`;
+
+/* Прокрутка символов (экран «Крутить»): в окне глифа лента из случайных знаков, последний —
+   настоящий символ от сервера. Лента сдвигается CSS-переходом, когда у .pl появляется класс rolling.
+   ROLL действует только пока строится основная строка и регион; «RUS» и код страны не крутятся. */
+const ROLL_LETTERS = { RU: 'АВЕКМНОРСТУХ', UA: 'ABCEHIKMOPTX', BY: 'ABEIKMHOPCTX' };
+let ROLL = null;
+function rollable(opts, country, fn) {
+  if (!opts.rolling) return fn();
+  ROLL = { letters: ROLL_LETTERS[country] || 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', seq: 0 };
+  try { return fn(); } finally { ROLL = null; }
+}
 
 /* ---------- Глифы ----------
    Каждый глиф: ширина w для высоты h и штриха s, путь по осевой линии.
@@ -135,8 +150,19 @@ export function glyph(ch, x, y, h, s, attrs = '', k = 1, forms) {
   const w = glyphWidth(ch, h, k);
   if (!draw) return { svg: '', w };
   const b = box(w, h, s);
-  const svg = `<svg class="pg" data-ch="${ch}" x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" overflow="hidden">`
-    + `<path d="${draw(b)}" fill="none" stroke-width="${f(s)}" ${attrs}/></svg>`;
+  const one = (d) => `<path d="${d(b)}" fill="none" stroke-width="${f(s)}" ${attrs}/>`;
+  let inner = one(draw);
+  if (ROLL && /[\p{L}\d]/u.test(ch)) {
+    // Случайные знаки рисуются в окне настоящего (ширина та же); шаг ленты больше высоты, чтобы концы штрихов не залезали в соседнее окно
+    const pool = /\d/.test(ch) ? '0123456789' : ROLL.letters, n = 6 + Math.floor(Math.random() * 3), pitch = h * 1.4;
+    const strip = Array.from({ length: n - 1 }, () => pool[Math.floor(Math.random() * pool.length)]);
+    const delay = Math.min(ROLL.seq++ * 18, 240);
+    inner = `<g class="pgs" style="--spin-delay:${delay}ms;--roll:${f(-(n - 1) * pitch)}px">`
+      + strip.map((c, i) => { const k = CYR[c] || c, d = forms?.[k] || DIGITS[k] || LETTERS[k];
+        return d ? `<g transform="translate(0 ${f(i * pitch)})">${one(d)}</g>` : ''; }).join('')
+      + `<g transform="translate(0 ${f((n - 1) * pitch)})">${inner}</g></g>`;
+  }
+  const svg = `<svg class="pg" data-ch="${escAttr(ch)}" x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" overflow="hidden">${inner}</svg>`;
   return { svg, w };
 }
 
@@ -192,25 +218,20 @@ export function plateRU(display, opts = {}) {
     { ch: ch[3], cx: 225.5, hh: 76 }, { ch: ch[4], cx: 288, hh: 58 }, { ch: ch[5], cx: 346, hh: 58 },
   ].filter((c) => c.ch);
   const ink = opts.ink ?? '#121212';
-  const body = placed(cells, 93, 76, S);
+  const three = region.length > 2, R = RU_REG;
+  const [body, reg] = rollable(opts, 'RU', () => [placed(cells, 93, 76, S), three
+    ? run(region, R.cx3, 71.7, R.h, W.ruReg, R.gap3, R.k3)
+    : run(region, R.cx2, 71.7, R.h, W.ruReg, R.gap2, (c) => R.k2 * (c === '7' ? R.k7 : 1))]);
   // Регион: те же глифы, что в основной строке, высота 58,3 мм по референсу.
   // Три цифры полной ширины в поле не помещаются — знаки сужены на 5 % (k3), форма та же.
-  const three = region.length > 2, R = RU_REG;
-  const reg = three ? run(region, R.cx3, 71.7, R.h, W.ruReg, R.gap3, R.k3)
-    : run(region, R.cx2, 71.7, R.h, W.ruReg, R.gap2, (c) => R.k2 * (c === '7' ? R.k7 : 1));
-  // «RUS» и флаг на одной вертикальной середине (y 89,5); высота 20 мм и ширина 56 мм по референсу
-  const rus = run('RUS', 433.6, 99.5, 20, W.rus, 3, 1.15);
+  // «RUS» и флаг на одной вертикальной середине (y 89,5); высота 20 мм и ширина 56 мм по референсу.
+  // В мелком варианте (opts.mini) их нет: при высоте знака около 20 px они не читаются.
+  const rus = opts.mini ? '' : run('RUS', 433.6, 99.5, 20, W.rus, 3, 1.15);
   const chars = `<g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${body}${reg}${rus}</g>`;
   const emboss = opts.emboss === false ? '' :
     `<g stroke="#fff" stroke-linejoin="miter" stroke-miterlimit="2.2" opacity=".85" transform="translate(-.5 -.7)">${body}${reg}</g>`
     + `<g stroke="#000" stroke-linejoin="miter" stroke-miterlimit="2.2" opacity=".28" transform="translate(.7 1)">${body}${reg}</g>`;
-  return `<svg class="pls" viewBox="0 0 520 112" role="img" aria-label="${display}" xmlns="http://www.w3.org/2000/svg">
-    <defs><linearGradient id="plg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e9e9e4"/></linearGradient></defs>
-    <rect x=".4" y=".4" width="519.2" height="111.2" rx="9" fill="#141414" stroke="#6f6f6a" stroke-width=".8"/>
-    <rect x="3.4" y="3.4" width="390.2" height="105.2" rx="7" fill="url(#plg)"/>
-    <rect x="397.8" y="3.4" width="118.8" height="105.2" rx="7" fill="url(#plg)"/>
-    ${emboss}${chars}${FLAG_RU(474.7, 81.6, 34.5, 15.8)}
-  </svg>`;
+  return svgWrap(display, `${frame([[3.4, 390.2], [397.8, 118.8]])}${emboss}${chars}${opts.mini ? '' : FLAG_RU(474.7, 81.6, 34.5, 15.8)}`, opts);
 }
 
 /* ---------- UA, BY, KZ, GE: 520×112 мм, символы одной высоты, полоса страны слева ---------- */
@@ -250,9 +271,9 @@ function groups(parts, xa, xb, yb, h, s, gap, gg, kb = .84, forms) {
 }
 
 function frame(fields) {
-  return `<defs><linearGradient id="plg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e9e9e4"/></linearGradient></defs>
-    <rect x=".4" y=".4" width="519.2" height="111.2" rx="9" fill="#141414" stroke="#6f6f6a" stroke-width=".8"/>
-    ${fields.map(([x, w]) => `<rect x="${x}" y="3.4" width="${w}" height="105.2" rx="7" fill="url(#plg)"/>`).join('')}`;
+  const id = `plg${++gidSeq}`;
+  return `${gradient(id)}<rect x=".4" y=".4" width="519.2" height="111.2" rx="9" fill="#141414" stroke="#6f6f6a" stroke-width=".8"/>
+    ${fields.map(([x, w]) => `<rect x="${x}" y="3.4" width="${w}" height="105.2" rx="7" fill="url(#${id})"/>`).join('')}`;
 }
 function ink(body, emboss) {
   const g = (attrs) => `<g stroke-linejoin="miter" stroke-miterlimit="2.2" ${attrs}>${body}</g>`;
@@ -272,13 +293,14 @@ function whiteBand(c, [fx, fy, fw, fh], [cx, yb, th, ts]) {
 /* Размеры знаков ниже — по замерам референсов в мм знака 520×112 (шаг 12Б.1). */
 export function plateUA(display, opts = {}) {
   const parts = String(display).split(' ').filter(Boolean);   // «AA 1234 BC»
-  return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('UA') + ink(groups(parts, 56, 507, 90, 64, sw(opts).ua, 11, 39, (c) => (/\d/.test(c) ? .82 : .76)), opts.emboss));
+  const body = rollable(opts, 'UA', () => groups(parts, 56, 507, 90, 64, sw(opts).ua, 11, 39, (c) => (/\d/.test(c) ? .82 : .76)));
+  return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('UA') + ink(body, opts.emboss), opts);
 }
 export function plateBY(display, opts = {}) {
   const [main = '', reg = ''] = String(display).split('-');   // «1234 AB-7»
   const [digits = '', letters = ''] = main.split(' ').filter(Boolean);
-  const body = groups([digits, letters, '-', reg], 84, 492, 88.5, 64, sw(opts).by, 12, [31.5, 16, 23], (c) => ({ '1': 1.08, '-': .87, T: .9 }[c] ?? .94), BY_FORMS);
-  return svgWrap(display, frame([[3.4, 513.2]]) + whiteBand('BY', [9.4, 22.7, 53.4, 26], [30.8, 94.7, 24, 3.4]) + ink(body, opts.emboss));
+  const body = rollable(opts, 'BY', () => groups([digits, letters, '-', reg], 84, 492, 88.5, 64, sw(opts).by, 12, [31.5, 16, 23], (c) => ({ '1': 1.08, '-': .87, T: .9 }[c] ?? .94), BY_FORMS));
+  return svgWrap(display, frame([[3.4, 513.2]]) + whiteBand('BY', [9.4, 22.7, 53.4, 26], [30.8, 94.7, 24, 3.4]) + ink(body, opts.emboss), opts);
 }
 /* KZ по фото настоящих номеров (мм знака 520×112): цифры 81,5 мм (верх 14,5, база 96), буквы 62,5 мм
    на той же базе — отношение высот 1,3; ширина знаков 0,87 от РФ; промежутки 9,2 мм и между группами
@@ -300,17 +322,19 @@ export function plateKZ(display, opts = {}) {
   const t = String(display).split(' ').filter(Boolean);   // «123 ABC 02»
   const reg = t.pop() || '';
   const W = sw(opts), dig = (c) => /\d/.test(c);
-  const main = groups(t, 78.8, 384.5, KZ.base, (c) => (dig(c) ? KZ.dh : KZ.lh), (c) => (dig(c) ? W.kz : W.kzLet),
-    KZ.gap, KZ.gg, kzK, KZ_FORMS);
-  const region = groups([reg], 404, 516, KZ.rbase, KZ.rh, W.kzReg, KZ.rgap, 0, (c) => (c === '1' ? KZ.k1 : KZ.rk), KZ_FORMS);
-  return svgWrap(display, frame([[3.4, 392.5], [400.1, 116.5]]) + kzCode() + ink(main + region, opts.emboss));
+  const body = rollable(opts, 'KZ', () => groups(t, 78.8, 384.5, KZ.base, (c) => (dig(c) ? KZ.dh : KZ.lh), (c) => (dig(c) ? W.kz : W.kzLet),
+    KZ.gap, KZ.gg, kzK, KZ_FORMS)
+    + groups([reg], 404, 516, KZ.rbase, KZ.rh, W.kzReg, KZ.rgap, 0, (c) => (c === '1' ? KZ.k1 : KZ.rk), KZ_FORMS));
+  return svgWrap(display, frame([[3.4, 392.5], [400.1, 116.5]]) + kzCode() + ink(body, opts.emboss), opts);
 }
 export function plateGE(display, opts = {}) {
   const parts = String(display).split('-').filter(Boolean);   // «AB-123-CD»
-  const body = groups(parts.flatMap((p, i) => (i ? ['-', p] : [p])), 56, 510, 90, 64, sw(opts).ge, 10, 12, .86);
-  return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('GE') + ink(body, opts.emboss));
+  const body = rollable(opts, 'GE', () => groups(parts.flatMap((p, i) => (i ? ['-', p] : [p])), 56, 510, 90, 64, sw(opts).ge, 10, 12, .86));
+  return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('GE') + ink(body, opts.emboss), opts);
 }
-const svgWrap = (label, inner) => `<svg class="pls" viewBox="0 0 520 112" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
+// opts.decor: подпись даёт обёртка (renderPlate), сам SVG скрыт от экранного диктора
+const svgWrap = (label, inner, opts = {}) => `<svg class="pls" viewBox="0 0 520 112" ${opts.decor ? 'aria-hidden="true" focusable="false"'
+  : `role="img" aria-label="${escAttr(label)}"`} xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
 
 export function plateSVG(p, opts = {}) {
   const d = String(p.display || '');

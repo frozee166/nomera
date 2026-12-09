@@ -1,5 +1,6 @@
-/* Справочники (страны, редкости) и отрисовка номерных знаков на CSS/SVG */
+/* Справочники (страны, редкости) и отрисовка номерных знаков (SVG-модель plate-svg.js) */
 import { esc } from './api.js';
+import { plateSVG } from './plate-svg.js';
 import { snowCapSVG } from './festive.js';
 
 export const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary', 'mythic'];
@@ -32,43 +33,15 @@ const FLAGS = {
 export const flag = (c) => `<svg class="fl" viewBox="0 0 30 20" aria-hidden="true">${FLAGS[c] || ''}</svg>`;
 export const badge = (r, cls = '') => `<span class="badge r-${esc(r)} ${esc(cls)}">${RARITY[r]?.name || esc(r)}</span>`;
 
-const LATIN_ROLL_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-const ROLL_LETTERS = {
-  RU: 'АВЕКМНОРСТУХ', UA: 'ABCEHIKMOPTX', BY: 'ABEIKMHOPCTX',
-  KZ: LATIN_ROLL_LETTERS, GE: LATIN_ROLL_LETTERS,
-  AM: LATIN_ROLL_LETTERS, US: LATIN_ROLL_LETTERS, DE: LATIN_ROLL_LETTERS,
-  FR: LATIN_ROLL_LETTERS, GB: LATIN_ROLL_LETTERS, IT: LATIN_ROLL_LETTERS,
-  ES: LATIN_ROLL_LETTERS, PL: LATIN_ROLL_LETTERS, AE: LATIN_ROLL_LETTERS,
-};
-const rollText = (value, country, seq) => Array.from(String(value ?? '')).map((ch) => {
-  if (!/[\p{L}\d]/u.test(ch)) return esc(ch);
-  const pool = /^\d$/.test(ch) ? '0123456789' : (ROLL_LETTERS[country] || 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
-  const count = 6 + Math.floor(Math.random() * 3);
-  const strip = Array.from({ length: count - 1 }, () => pool[Math.floor(Math.random() * pool.length)]);
-  strip.push(ch);   // Последняя ячейка ленты — подтверждённый сервером символ.
-  const delay = Math.min(seq.value * 18, 240); seq.value++;
-  return `<span class="plate-symbol-slot" style="--spin-delay:${delay}ms;--spin-steps:${count - 1}"><span class="plate-symbol-strip">${strip.map((x) => `<i>${esc(x)}</i>`).join('')}</span></span>`;
-}).join('');
-
-/* renderPlate(plate, size): plate = {display, country, region}, size = 'sm' | 'md' | 'lg'.
-   Возвращает HTML-строку. Все размеры внутри знака в em, поэтому он масштабируется от размера шрифта. */
+/* renderPlate(plate, size): plate = {display, country}, size = 'sm' | 'md' | 'lg'.
+   Возвращает HTML-строку: SVG-модель знака из plate-svg.js (520×112 мм) в обёртке .pl.
+   Ширина обёртки в em (11,6em при высоте 2,5em), поэтому размер задаётся font-size, как раньше.
+   sm — мелкие места (списки, топ, дуэли, около 20–30 px по высоте): без тиснения, у РФ без «RUS» и флага.
+   options.rolling — символы крутятся лентой (экран «Крутить»), см. класс .rolling в style.css. */
 export function renderPlate(p, size = 'md', options = {}) {
-  const c = p.country, d = String(p.display || ''), rolling = options.rolling === true, seq = { value: 0 };
-  const text = (value) => rolling ? rollText(value, c, seq) : esc(value);
-  let main = d;                                              // «основной» текст без блока региона
-  let region = p.region == null ? '' : String(p.region);
-  if (c === 'RU') { [main] = d.split(' '); if (!region) region = d.split(' ')[1] || ''; } // «А777АА 77»
-  else if (c === 'BY') { main = d.split('-')[0]; if (!region) region = d.split('-')[1] || ''; } // «1234 AB-7»
-  else if (c === 'KZ') { main = d.slice(0, d.lastIndexOf(' ')); if (!region) region = d.slice(d.lastIndexOf(' ') + 1); } // «123 ABC 02»
-  const padX = Math.max(.15, .5 - .015 * Math.max(0, Array.from(main).length - 1));
-  const tx = `<span class="tx" style="--plate-pad-x:${padX}em">${text(main)}</span>`;
-  const side = `<span class="side">${flag(c)}<em>${esc(c)}</em></span>`;  // национальная полоса слева
-  let inner;
-  if (c === 'RU') inner = `${tx}<span class="reg"><b>${text(region)}</b><i>RUS ${flag('RU')}</i></span>`;
-  else if (c === 'BY') inner = `${tx}<span class="reg"><b>${text(region)}</b><i>${flag('BY')}</i></span>`;
-  else if (c === 'KZ') inner = `${side}${tx}<span class="reg"><b>${text(region)}</b></span>`;
-  else inner = `${side}${tx}`;                               // UA, GE и остальные форматы без отдельного региона
-  return `<span class="pl ${size} pl-${esc(c)}${rolling ? ' roll-ready' : ''}" role="img" aria-label="${esc(d)}">${inner}</span>`;
+  const c = String(p.country || 'RU'), d = String(p.display || ''), rolling = options.rolling === true, small = size === 'sm';
+  const svg = plateSVG({ country: c, display: d }, { decor: true, rolling, emboss: !small, mini: small });
+  return `<span class="pl ${size} pl-${esc(c)}${rolling ? ' roll-ready' : ''}" role="img" aria-label="${esc(d)}">${svg}</span>`;
 }
 
 export const renderLargePlate = (p, options = {}) => `<span class="plate-snow">${snowCapSVG()}${renderPlate(p, 'lg', options)}</span>`;
@@ -79,43 +52,7 @@ export function updatePlateSnow(root = document) {
     wrap.classList.toggle('is-large', Boolean(plate && plate.getBoundingClientRect().width >= 200));
   });
 }
-
-const observedPlates = new Set();
-const frameResizeObserver = typeof ResizeObserver !== 'undefined'
-  ? new ResizeObserver((entries) => entries.forEach(({ target }) => updatePlateFrame(target)))
-  : null;
-function updatePlateFrame(plate) {
-  const width = plate.getBoundingClientRect().width;
-  if (width) plate.classList.toggle('no-rim', width < 90);
-}
-function watchPlateTree(node, observe = true) {
-  if (!(node instanceof Element)) return;
-  const plates = [...(node.matches('.pl') ? [node] : []), ...node.querySelectorAll('.pl')];
-  for (const plate of plates) {
-    if (observe && !observedPlates.has(plate)) {
-      observedPlates.add(plate);
-      frameResizeObserver?.observe(plate);
-      updatePlateFrame(plate);
-    } else if (!observe && observedPlates.has(plate)) {
-      frameResizeObserver?.unobserve(plate);
-      observedPlates.delete(plate);
-    }
-  }
-}
-if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
-  document.querySelectorAll('.pl').forEach((plate) => watchPlateTree(plate));
-  const plateObserver = new MutationObserver((records) => {
-    records.forEach((record) => {
-      record.removedNodes.forEach((node) => watchPlateTree(node, false));
-      record.addedNodes.forEach((node) => watchPlateTree(node));
-    });
-  });
-  plateObserver.observe(document.documentElement, { childList: true, subtree: true });
-}
-addEventListener('resize', () => {
-  observedPlates.forEach(updatePlateFrame);
-  updatePlateSnow();
-});
+addEventListener('resize', () => updatePlateSnow());
 
 /* Случайные «декоративные» номера для ленты анимации (настоящий результат приходит только от API) */
 const L = {

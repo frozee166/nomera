@@ -5,11 +5,18 @@
    Картинки машин: WebP с прозрачным фоном, обычный <img> с ленивой загрузкой и скелетоном (класс .rdy ставится по загрузке). */
 import { api, esc } from './api.js';
 import { renderPlate } from './plate.js';
-import { quadMatrix3d, fitRect } from './quad.js';
+import { plateFit } from './quad.js';
 
 export const cid = (c) => c.car_id ?? c.id;
 export const TIER_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 const IMG_BASE = '/static/cars/';
+/* На машине номер мелкий (строки топа, дуэли): при ширине на экране меньше SMALL_PX он рисуется
+   упрощённым (как размер sm: без тиснения, у РФ без «RUS» и флага). Переключается при смене размера. */
+const SMALL_PX = 140;
+function plateVariant(inner, plate, screenW) {
+  const want = screenW < SMALL_PX ? 'sm' : 'md';
+  if (inner.dataset.size !== want) { inner.dataset.size = want; inner.innerHTML = renderPlate(plate, want); }
+}
 
 /* ---------- Окна (свои, независимые от market.js) ---------- */
 const modals = new Set();
@@ -54,13 +61,14 @@ export function renderCar(car, plate, opts = {}) {
 
   /* Номер: позиция в долях картинки, масштаб от натуральной ширины знака к целевой */
   const geo = car.plate;
+  let curPlate = null;
   const layout = () => {
     const inner = pl.firstElementChild, W = el.clientWidth;
     if (!inner || !geo || !W) return;
     const nw = inner.offsetWidth, nh = inner.offsetHeight;
     if (!nw || !nh) return;
     const tw = geo.plate_w * W, s = tw / nw;
-    inner.querySelector('.pl')?.classList.toggle('no-rim', tw < 90);
+    if (inner.dataset.size !== (tw < SMALL_PX ? 'sm' : 'md')) { plateVariant(inner, curPlate, tw); return layout(); }
     pl.style.width = tw + 'px';
     pl.style.height = nh * s + 'px';
     inner.style.transform = `scale(${s})`;
@@ -70,7 +78,8 @@ export function renderCar(car, plate, opts = {}) {
   el.setPlate = (p, flash = false) => {
     ro?.disconnect();
     if (!p || !geo) { pl.hidden = true; pl.innerHTML = ''; ro?.observe(el); return; }
-    pl.innerHTML = `<div class="cv-plate-in">${renderPlate(p, 'md')}</div>`;
+    curPlate = p;
+    pl.innerHTML = `<div class="cv-plate-in" data-size="md">${renderPlate(p, 'md')}</div>`;
     pl.style.left = geo.cx * 100 + '%';
     pl.style.top = geo.cy * 100 + '%';
     pl.hidden = false;
@@ -136,13 +145,15 @@ function renderViews(car, plate, opts) {
     const nw = inner.offsetWidth, nh = inner.offsetHeight;
     if (!nw || !nh) return;
     const quad = view.quad.map(([x, y]) => [x * w, y * h]);
-    const rect = fitRect(nw, nh, quad);
-    box.style.width = rect.w + 'px';
-    box.style.height = rect.h + 'px';
-    box.style.transform = quadMatrix3d(rect.w, rect.h, quad);
-    inner.style.left = (rect.w - nw) / 2 + 'px';
-    inner.style.top = (rect.h - nh) / 2 + 'px';
-    inner.querySelector('.pl')?.classList.toggle('no-rim', (quad[1][0] - quad[0][0]) * s < 90);
+    const fit = plateFit(nw, nh, quad, { foreshortened: name === 'angle' });
+    // ширина номера на экране: доля верхней стороны места, которую занимает номер
+    const screenW = Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]) * s * (nw / fit.w);
+    if (inner.dataset.size !== (screenW < SMALL_PX ? 'sm' : 'md')) { plateVariant(inner, current, screenW); return layoutScene(name); }
+    box.style.width = fit.w + 'px';
+    box.style.height = fit.h + 'px';
+    box.style.transform = fit.transform;
+    inner.style.left = fit.left + 'px';
+    inner.style.top = fit.top + 'px';
   }
   const layout = () => scenes.forEach((_, name) => layoutScene(name));
 
@@ -151,7 +162,7 @@ function renderViews(car, plate, opts) {
     const old = node.querySelector('.cv-q');
     if (old) { unwatch(old.firstElementChild); old.remove(); }
     if (!current) return;
-    node.insertAdjacentHTML('beforeend', `<div class="cv-q"><div class="cv-plate-in">${renderPlate(current, 'md')}</div></div>`);
+    node.insertAdjacentHTML('beforeend', `<div class="cv-q"><div class="cv-plate-in" data-size="md">${renderPlate(current, 'md')}</div></div>`);
     watch(node.querySelector('.cv-plate-in'), layout);   // шрифт номера может догрузиться позже
     layoutScene(name);
   }

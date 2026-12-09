@@ -306,7 +306,7 @@ function playSymbols(plate) {
   if (!canAnimate) return Promise.resolve();
 
   const plateNode = track.querySelector('.pl');
-  const slots = [...track.querySelectorAll('.plate-symbol-slot')];
+  const slots = [...track.querySelectorAll('.pgs')];
   const longestDelay = slots.reduce((n, slot) => Math.max(n, Number.parseFloat(getComputedStyle(slot).getPropertyValue('--spin-delay')) || 0), 0);
   const duration = 1220;
   plateNode?.getBoundingClientRect();  // фиксируем исходное положение перед CSS transition

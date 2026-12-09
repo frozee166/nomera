@@ -111,3 +111,29 @@ def test_downgrade_drops_incompatible_region(fake_db, monkeypatch):
     assert p["rarity"] == "common" and p["region_applied"] is False
     assert rr.classify("RU", p["display"]) == "common"
     assert orig is issuing.generate_plate
+
+
+def test_all_rarities_flag_matches_generator():
+    for country in rr.COUNTRIES:
+        for x in rg.selectable_regions(country):
+            want = all(issuing.region_supports(country, r, x["code"]) for r in rr.RARITY_RANK)
+            assert x["all_rarities"] is want
+    flags = {x["code"]: x["all_rarities"] for x in rg.selectable_regions("RU")}
+    assert flags["77"] is False and flags["78"] is False and flags["52"] is True
+    assert any(flags.values())
+    assert {x["code"]: x["all_rarities"] for x in rg.selectable_regions("BY")}["7"] is False
+
+
+def test_random_button_region_applies_on_every_spin(fake_db):
+    """Баг «Случайный»: после нажатия кнопки регион должен закрепиться. Клиент берёт код с all_rarities
+    и отправляет его в каждом прокруте; два прокрута подряд при любой редкости дают этот регион."""
+    import random
+    rnd = random.Random(7)
+    for country in ("RU", "UA", "BY", "KZ"):
+        pool = [x["code"] for x in rg.selectable_regions(country) if x["all_rarities"]]
+        for _ in range(15):
+            code = rnd.choice(pool)
+            for rarity in (rnd.choice(list(rr.RARITY_RANK)), rnd.choice(list(rr.RARITY_RANK))):
+                p = _pending(country, rarity, code)
+                assert p["region_applied"] is True and p["region"] == code
+                assert rr.classify(country, p["display"]) == p["rarity"] == rarity

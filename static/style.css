@@ -157,33 +157,19 @@ input:focus{border-color:var(--gold)}
 /* Флаги (SVG) */
 .fl{width:1.5em;height:1em;flex:none;border-radius:.12em;stroke:none;vertical-align:middle;box-shadow:0 0 0 1px #0003}
 
-/* ---------- Номерные знаки ---------- */
-.pl{position:relative;isolation:isolate;display:inline-flex;align-items:stretch;box-sizing:border-box;height:2.5em;max-width:100%;padding:.1em;border:0;
-  background:linear-gradient(#fff,#ecece6);color:#101010;border-radius:.08em;overflow:hidden;white-space:nowrap;line-height:1;
-  font-family:'Roboto Mono','Oswald',ui-monospace,monospace;font-weight:800;box-shadow:0 .15em .5em rgba(0,0,0,.55);user-select:none}
-.pl::before{content:"";position:absolute;inset:max(1px,.04em);z-index:3;border:max(1px,.08em) solid #101010;border-radius:.04em;pointer-events:none}
-.pl>.tx,.pl>.side,.pl>.reg{position:relative;z-index:1}
-.pl.no-rim::before{inset:0;border-radius:.08em}
-.pl.sm{font-size:11px}
+/* ---------- Номерные знаки ----------
+   Знак — SVG-модель из static/js/plate-svg.js (520×112 мм). Обёртка .pl задаёт размер через font-size:
+   ширина 11,6em, высота 2,5em; при нехватке места знак сжимается целиком, без искажения пропорций. */
+.pl{display:inline-block;box-sizing:border-box;width:11.6em;max-width:100%;vertical-align:middle;line-height:0;
+  border-radius:.2em;box-shadow:0 .15em .5em rgba(0,0,0,.55);user-select:none}
+.pl>.pls{display:block;width:100%;height:auto}
+/* Общее правило svg{stroke:currentColor;stroke-linecap:round} ломает знак: у корня штриха нет,
+   вложенные окна глифов (svg.pg) берут цвет и концы штрихов от своей группы */
+.pl .pls{fill:none;stroke:none;stroke-linecap:butt;stroke-linejoin:miter}
+.pl .pls svg{fill:none;stroke:inherit;stroke-width:inherit;stroke-linecap:inherit;stroke-linejoin:inherit}
+.pl.sm{font-size:11px;box-shadow:0 .1em .3em rgba(0,0,0,.45)}
 .pl.md{font-size:16px}
 .pl.lg{font-size:clamp(19px,6.3vw,27px)}
-.pl-BY.lg{font-size:clamp(16px,5vw,19px)}
-.pl .tx{display:flex;align-items:center;justify-content:center;padding:0 var(--plate-pad-x,.5em);font-size:1.45em;letter-spacing:.06em}
-.pl .side{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.22em;width:2.2em;flex:none;background:#0a3d9c;color:#fff}
-.pl .side .fl{width:1.3em;height:.87em;box-shadow:0 0 0 1px #fff6}
-.pl .side em{font-style:normal;font-size:.6em;font-weight:800;letter-spacing:.04em}
-.pl .reg{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none;min-width:2.3em;padding:0 .4em;border-left:.1em solid #101010}
-.pl .reg b{font-size:1.27em;line-height:1}
-.pl .reg i{display:flex;align-items:center;justify-content:center;gap:.22em;font-style:normal;font-size:.5em;font-weight:800;margin-top:.13em}
-.pl .reg .fl{width:1.15em;height:.77em;box-shadow:none}
-.pl-BY .reg{background:linear-gradient(90deg,transparent 0 86%,rgba(200,32,47,.08) 86% 100%)}
-.pl-KZ .side{background:#00afca;color:#11343a}
-.pl-AM .side{background:linear-gradient(180deg,#c50c30 0 33%,#0033a0 33% 66%,#e5a317 66%);}
-.pl-AE .side{background:#08743d}
-.pl-GB{background:#f5dc57;color:#101010}
-.pl-GB .side{background:#173d82}
-.pl-US .side{background:#173d82}
-.pl-DE .side,.pl-FR .side,.pl-IT .side,.pl-ES .side,.pl-PL .side{background:#1552a2}
 
 /* ---------- Вкладка «Крутить» ---------- */
 .stage{margin:14px 0 4px}
@@ -548,6 +534,9 @@ body.modal-open{overflow:hidden}
 .rg-empty{padding:12px 8px;color:var(--text-dim);font-size:13px}
 .rg-name{margin-top:5px;color:var(--text-dim);font-size:12px;font-weight:700;line-height:1.35}
 .rg-name.on{color:var(--gold)}
+.rg-name.rolled{animation:rg-roll .5s ease-out}
+@keyframes rg-roll{0%{opacity:.2;transform:translateY(-3px)}100%{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.rg-name.rolled{animation:none}}
 .rg-hint{color:var(--text-dim);font-size:11px;line-height:1.35;opacity:.8}
 .spin-free-line{margin:7px 0 0;color:var(--text-dim);font-size:12px;font-weight:600;line-height:1.4;text-align:center;font-variant-numeric:tabular-nums}
 .spin-free-line b{color:var(--gold)}
@@ -641,10 +630,9 @@ body.modal-open{overflow:hidden}
 .spin-confirm-card p{margin:0;color:var(--text-dim);font-size:14px;line-height:1.45}
 .spin-confirm-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:18px}
 .spin-confirm-actions .btn{margin:0}
-.plate-symbol-slot{display:inline-block;width:1ch;height:1em;overflow:hidden;vertical-align:-.08em;line-height:1em}
-.plate-symbol-strip{display:flex;flex-direction:column;transform:translateY(0);transition:transform 1.22s cubic-bezier(.12,.78,.2,1);transition-delay:var(--spin-delay,0ms)}
-.plate-symbol-strip>i{display:block;height:1em;flex:none;font:inherit;font-style:normal;line-height:1em;text-align:center}
-.pl.rolling .plate-symbol-strip{transform:translateY(calc(-1em * var(--spin-steps,0)))}
+/* Прокрутка символов: лента в окне глифа (.pgs) едет вверх до настоящего символа */
+.pl .pgs{transform:translateY(0);transition:transform 1.22s cubic-bezier(.12,.78,.2,1);transition-delay:var(--spin-delay,0ms)}
+.pl.rolling .pgs{transform:translateY(var(--roll,0))}
 .pl.rolling .fx-snowcap{transform:none}
 @media(max-width:359px){
   .stage{padding-left:9px;padding-right:9px}
@@ -654,4 +642,4 @@ body.modal-open{overflow:hidden}
   .spin-claim svg,.spin-next svg{width:17px;height:17px}
   .spin-protection{font-size:10px;gap:4px;padding:5px 7px}
 }
-@media(prefers-reduced-motion:reduce){.plate-symbol-strip{transition:none!important}.spin-protection,.spin-result-rarity>i{box-shadow:none}}
+@media(prefers-reduced-motion:reduce){.pl .pgs{transition:none!important}.spin-protection,.spin-result-rarity>i{box-shadow:none}}

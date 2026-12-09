@@ -62,14 +62,14 @@ def test_top_car_without_model_has_no_installed_plate():
 
 def test_preview_top_player_uses_garage_car_and_sibling_public_plate():
     ns = _load_functions("tools/preview/server.py",
-                         {"plates", "public_plate", "public_featured", "car_public", "players"}, {
+                         {"_sample_display", "plates", "public_plate", "public_featured", "car_public", "players"}, {
         "CATALOG": json.loads((ROOT / "data" / "cars_catalog.json").read_text(encoding="utf-8"))["cars"],
         "CAR_TIER_PRICES": car_config.CAR_TIER_PRICES,
         "public_views": cars_data.public_views,
         "PLAYER_ID": 1_000_000_001,
         "NAMES": ["Demo_Racer", "GoldDriver", "PlateHunter", "NightRoad", "AutoFan", "RoadStar"],
         "RARITIES": ["common", "rare", "epic", "legendary", "mythic"],
-        "COUNTRIES": ["RU", "KZ", "BY", "UA", "US", "DE"],
+        "COUNTRIES": ["RU", "KZ", "BY", "UA", "GE"],
     })
 
     player = ns["players"](2)[1]
