@@ -10,37 +10,44 @@
   p.n{margin:0 0 10px;color:#a9a493;font-size:12px;line-height:1.45}
   .cmp{display:grid;gap:8px;justify-items:start}
   .cmp>div{display:grid;gap:3px} .cmp small{color:#a9a493}
-  .w{width:var(--w,520px);max-width:100%} .w img,.w svg{display:block;width:100%;height:auto}
+  .w{width:var(--w,560px);max-width:100%} .w img,.w svg{display:block;width:100%;height:auto}
   .ov{position:relative} .ov img{position:absolute;inset:0;opacity:.5;height:100%}
   .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
   .car{background:#000;padding:16px;border-radius:12px}
+  /* Увеличенное поле региона: показывает правые 24% знака */
+  .zr{--zw:240px;position:relative;width:var(--zw);aspect-ratio:122/112;overflow:hidden;background:#000}
+  .zr>*,.zr.ov>img{position:absolute;inset:auto;left:calc(var(--zw) * -398 / 122);top:0;width:calc(var(--zw) * 520 / 122)!important;height:calc(var(--zw) * 112 / 122)!important}
+  .zr.ov>img{opacity:.5}
 </style>
 </head>
 <body>
-<h1>Номер РФ: модель и референс</h1>
-<p class="n">Сверху обрезка референса (только для сравнения на стенде, в приложение не попадает), под ней модель той же ширины и наложение 50/50.</p>
+<h1>Номера: модель и референс</h1>
+<p class="n">Обрезки референсов только для сравнения на стенде (в git не попадают). Для каждой страны: референс, модель той же ширины, наложение 50/50.</p>
 <div id="out"></div>
 <script type="module">
 import { plateRU, plateSVG } from '/static/js/plate-svg.js';
-const ref = '/preview/ref/ru_ref.png';
-const one = (d) => `<div class="w">${plateRU(d)}</div>`;
-document.getElementById('out').innerHTML = `
-  <div class="cmp">
-    <div><small>Референс</small><div class="w"><img src="${ref}" alt=""></div></div>
-    <div><small>Модель</small>${one('А150МР 97')}</div>
-    <div><small>Наложение</small><div class="w ov">${plateRU('А150МР 97')}<img src="${ref}" alt=""></div></div>
-  </div>
+const ref = (c) => `/preview/ref/${c.toLowerCase()}_ref.png`;
+const SAMPLES = { RU: 'А150МР 97', UA: 'AO 7702 HM', BY: '4444 AT-1', KZ: '256 FPX 13' };
+const block = (c) => {
+  const svg = plateSVG({ country: c, display: SAMPLES[c] });
+  return `<h2>${c}: ${SAMPLES[c]}</h2><div class="cmp">
+    <div><small>Референс</small><div class="w"><img src="${ref(c)}" alt=""></div></div>
+    <div><small>Модель</small><div class="w">${svg}</div></div>
+    <div><small>Наложение</small><div class="w ov">${svg}<img src="${ref(c)}" alt=""></div></div></div>`;
+};
+const zoom = `<h2>RU: регион крупно (референс · модель · наложение)</h2><div class="row">
+  <div class="zr"><img src="${ref('RU')}" alt=""></div><div class="zr">${plateRU('А150МР 97')}</div>
+  <div class="zr ov">${plateRU('А150МР 97')}<img src="${ref('RU')}" alt=""></div></div>
+  <h2>RU: все цифры региона</h2><div class="row car">${['01', '23', '45', '67', '89', '90', '777', '123', '456', '890'].map((r) => `<div class="zr" style="--zw:105px">${plateRU('А000АА ' + r)}</div>`).join('')}</div>`;
+const only = new URLSearchParams(location.search).get('only');
+if (only) document.getElementById('out').innerHTML = only === 'RUREG' ? zoom : block(only);
+else document.getElementById('out').innerHTML = block('RU') + zoom + block('UA') + block('BY') + block('KZ') + `
   <h2>Размеры</h2>
-  <div class="row car"><div class="w" style="--w:240px"><img src="${ref}" alt=""></div><div class="w" style="--w:240px">${plateRU('А150МР 97')}</div></div>
-  <div class="row car">${['В007ОР 190', 'Х888ХХ 77', 'К234ЕН 05', 'М690ТУ 152', 'С345ОР 99'].map((d) => `<div class="w" style="--w:170px">${plateRU(d)}</div>`).join('')}</div>
-  <div class="row car">${['А001АА 77', 'У123КХ 761'].map((d) => `<div class="w" style="--w:72px">${plateRU(d, { emboss: false })}</div>`).join('')}</div>
-  <h2>Другие страны (референсов нет, по реальной раскладке)</h2>
-  <div class="row car">${[['UA','AA 0070 BC'],['UA','KA 1234 HX'],['BY','1020 AB-7'],['BY','7777 MK-3'],['KZ','100 ABC 02'],['KZ','777 QWZ 17'],['GE','AB-100-CD'],['GE','JS-555-RW']].map(([c,d]) => `<div class="w" style="--w:270px">${plateSVG({country:c,display:d})}</div>`).join('')}</div>
-  <div class="row car">${[['UA','AA 0070 BC'],['BY','1020 AB-7'],['KZ','100 ABC 02'],['GE','AB-100-CD']].map(([c,d]) => `<div class="w" style="--w:80px">${plateSVG({country:c,display:d},{emboss:false})}</div>`).join('')}</div>
+  <div class="row car">${[['RU','В007ОР 190'],['UA','KA 1234 HX'],['BY','7777 MK-3'],['KZ','100 ABC 02'],['GE','AB-100-CD']].map(([c,d]) => `<div class="w" style="--w:180px">${plateSVG({country:c,display:d})}</div>`).join('')}</div>
+  <div class="row car">${[['RU','А001АА 77'],['UA','AA 0070 BC'],['BY','1020 AB-7'],['KZ','100 ABC 02'],['GE','AB-100-CD']].map(([c,d]) => `<div class="w" style="--w:80px">${plateSVG({country:c,display:d},{emboss:false})}</div>`).join('')}</div>
   <h2>Все глифы</h2>
-  <div class="row car"><div class="w" style="--w:520px">${plateSVG({country:'GE',display:'DF-GIJ-LN'})}</div><div class="w" style="--w:520px">${plateSVG({country:'GE',display:'QR-SUV-WYZ'})}</div></div>
-  <div class="row car"><div class="w" style="--w:520px">${plateRU('А012АВ 345')}</div><div class="w" style="--w:520px">${plateRU('Е678КМ 901')}</div>
-  <div class="w" style="--w:520px">${plateRU('Н000ОР 77')}</div><div class="w" style="--w:520px">${plateRU('С111ТУ 199')}</div><div class="w" style="--w:520px">${plateRU('Х999ХХ 777')}</div></div>`;
+  <div class="row car">${['DF-GIJ-LN', 'QR-SUV-WYZ'].map((d) => `<div class="w">${plateSVG({country:'GE',display:d})}</div>`).join('')}
+  ${['А012АВ 345', 'Е678КМ 901', 'С111ТУ 199', 'Х999ХХ 777'].map((d) => `<div class="w">${plateRU(d)}</div>`).join('')}</div>`;
 </script>
 </body>
 </html>

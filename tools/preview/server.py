@@ -459,8 +459,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self._index(query)
         elif path == "/preview/tg-stub.js":
             self._file(PREVIEW / "tg-stub.js")
-        elif path == "/preview/ref/ru_ref.png":
-            self._file(PREVIEW / "ref" / "ru_ref.png")   # обрезка референса, только для сравнения на стенде
+        elif path in {f"/preview/ref/{c}_ref.png" for c in ("ru", "ua", "by", "kz")}:
+            self._file(PREVIEW / "ref" / path.rsplit("/", 1)[1])   # обрезки референсов, только для сравнения на стенде
         elif path == "/preview/cars_quads.js":
             self._file(PREVIEW / "cars_quads.js")
         elif path == "/preview/cars_quads.json":

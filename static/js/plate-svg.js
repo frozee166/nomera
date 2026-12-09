@@ -43,7 +43,7 @@ const DIGITS = {
     return `${from(cx1, c1, rx1, r1y, 200)}${arc(cx1, c1, rx1, r1y, 200, 450)}H${f(b.cx)}${arc(b.cx, c2, rx2, r2y, 270, 520)}`;
   },
   '4': (b) => {
-    const xs = b.x0 + (b.x1 - b.x0) * .72, yb = b.h * .7;
+    const xs = b.x0 + (b.x1 - b.x0) * .86, yb = b.h * .7;
     return `${M(xs, b.h + b.o)}V${f(b.y0 * .6)}L${f(b.x0)} ${f(yb)}H${f(b.w + b.o)}`;
   },
   '5': (b) => {
@@ -52,11 +52,11 @@ const DIGITS = {
     return `${M(b.x1, b.y0)}H${f(jx)}V${f(jy)}${arc(b.cx, cy, rx, ry, 214, 512)}`;
   },
   '6': (b) => {
-    const ry = (b.y1 - b.h * .31) / 2, rx = (b.x1 - b.x0) / 2, cy = b.y1 - ry;
+    const ry = (b.y1 - b.h * .4) / 2, rx = (b.x1 - b.x0) / 2, cy = b.y1 - ry;
     const big = (b.x1 - b.x0) * .95;
-    return `${from(b.cx, cy, rx, ry, 0)}${arc(b.cx, cy, rx, ry, 0, 359.9)}Z${M(b.x0, cy)}C${f(b.x0)} ${f(b.y0 + b.h * .2)} ${f(b.x0 + big * .3)} ${f(b.y0)} ${f(b.x0 + big * .82)} ${f(b.y0)}`;
+    return `${from(b.cx, cy, rx, ry, 0)}${arc(b.cx, cy, rx, ry, 0, 359.9)}Z${M(b.x0, cy)}C${f(b.x0)} ${f(b.y0 + b.h * .2)} ${f(b.x0 + big * .3)} ${f(b.y0)} ${f(b.x0 + big * .9)} ${f(b.y0 + b.h * .01)}`;
   },
-  '7': (b) => `${M(-b.o, b.y0)}H${f(b.x1)}L${f(b.x0 + (b.x1 - b.x0) * .36)} ${f(b.h + b.o)}`,
+  '7': (b) => `${M(-b.o, b.y0)}H${f(b.x1)}L${f(b.x0 + (b.x1 - b.x0) * .26)} ${f(b.h + b.o)}`,
   '8': (b) => {
     const mid = b.h * .46, r1y = (mid - b.y0) / 2, r2y = (b.y1 - mid) / 2, rx2 = (b.x1 - b.x0) / 2, rx1 = rx2 * .86;
     return `${from(b.cx, b.y0 + r1y, rx1, r1y, 0)}${arc(b.cx, b.y0 + r1y, rx1, r1y, 0, 359.9)}Z${from(b.cx, b.y1 - r2y, rx2, r2y, 0)}${arc(b.cx, b.y1 - r2y, rx2, r2y, 0, 359.9)}Z`;
@@ -100,15 +100,15 @@ const LETTERS = {
   Y: (b) => `${M(b.x0 - b.s * .2, -b.o)}L${f(b.cx)} ${f(b.h * .52)}L${f(b.x1 + b.s * .2)} ${f(-b.o)}${M(b.cx, b.h * .52)}V${f(b.h + b.o)}`,
   Z: (b) => `${M(b.x0, b.y0)}H${f(b.x1)}L${f(b.x0)} ${f(b.y1)}H${f(b.x1)}`,
   'У': (b) => `${M(b.x1 + b.s * .1, -b.o)}L${f(b.x0 + (b.x1 - b.x0) * .3)} ${f(b.h + b.o)}${M(b.x0 - b.s * .1, -b.o)}L${f(b.x0 + (b.x1 - b.x0) * .58)} ${f(b.h * .68)}`,
-  '-': (b) => `${M(-b.o, b.h * .5)}H${f(b.w + b.o)}`,
+  '-': (b) => `${M(-b.o, b.h * .44)}H${f(b.w + b.o)}`,
 };
 // Кириллица номера -> форма глифа (У рисуется отдельно: у кириллической буквы хвост, а не стойка)
 const CYR = { 'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X', 'І': 'I' };
 // Ширина глифа в долях высоты
 const WIDTH = {
-  digit: { '1': .4, _: .66 },
-  letter: { A: .8, B: .72, C: .72, D: .74, E: .66, F: .64, G: .74, H: .74, I: .17, J: .64, K: .76, L: .62, M: .88, N: .76,
-    O: .76, P: .7, Q: .76, R: .74, S: .7, T: .72, U: .74, V: .8, W: 1.04, X: .78, Y: .8, Z: .7, 'У': .78, '-': .5, _: .72 },
+  digit: { '1': .44, _: .61 },
+  letter: { A: .72, B: .72, C: .72, D: .74, E: .66, F: .64, G: .74, H: .71, I: .17, J: .64, K: .76, L: .62, M: .79, N: .76,
+    O: .76, P: .64, Q: .76, R: .74, S: .7, T: .78, U: .74, V: .8, W: 1.04, X: .78, Y: .8, Z: .7, 'У': .78, '-': .45, _: .72 },
 };
 
 /* glyph(ch, x, y, h, s): глиф по левому верхнему углу; возвращает { svg, w }. */
@@ -134,10 +134,12 @@ function placed(items, yb, h, s) {
   return items.map(({ ch, cx, hh = h, ss = s }) => glyph(ch, cx - glyphWidth(ch, hh) / 2, yb - hh, hh, ss).svg).join('');
 }
 // Строка по ширине: глифы подряд с шагом gap, центр строки в cx.
+// k — множитель ширины: число или функция от символа
 function run(text, cx, yb, h, s, gap, k = 1) {
-  const chars = [...text], ws = chars.map((ch) => glyphWidth(ch, h, k));
+  const kk = (ch) => (typeof k === 'function' ? k(ch) : k);
+  const chars = [...text], ws = chars.map((ch) => glyphWidth(ch, h, kk(ch)));
   let x = cx - (ws.reduce((a, b) => a + b, 0) + gap * (chars.length - 1)) / 2;
-  return chars.map((ch, i) => { const g = glyph(ch, x, yb - h, h, s, '', k).svg; x += ws[i] + gap; return g; }).join('');
+  return chars.map((ch, i) => { const g = glyph(ch, x, yb - h, h, s, '', kk(ch)).svg; x += ws[i] + gap; return g; }).join('');
 }
 
 const FLAG_RU = (x, y, w, h) => `<g transform="translate(${f(x)} ${f(y)})"><rect width="${f(w)}" height="${f(h / 3)}" fill="#fff"/><rect y="${f(h / 3)}" width="${f(w)}" height="${f(h / 3)}" fill="#1c57a5"/><rect y="${f(h * 2 / 3)}" width="${f(w)}" height="${f(h / 3)}" fill="#d52b1e"/><rect width="${f(w)}" height="${f(h)}" fill="none" stroke="#111" stroke-width=".8"/></g>`;
@@ -149,13 +151,15 @@ export function plateRU(display, opts = {}) {
   const S = opts.stroke ?? 9.2;
   // Центры знакомест по референсу: буква, три цифры, две буквы
   const cells = [
-    { ch: ch[0], cx: 54, hh: 58 }, { ch: ch[1], cx: 108, hh: 76 }, { ch: ch[2], cx: 166, hh: 76 },
-    { ch: ch[3], cx: 224, hh: 76 }, { ch: ch[4], cx: 288, hh: 58 }, { ch: ch[5], cx: 344, hh: 58 },
+    { ch: ch[0], cx: 55, hh: 58 }, { ch: ch[1], cx: 113, hh: 76 }, { ch: ch[2], cx: 170.5, hh: 76 },
+    { ch: ch[3], cx: 225.5, hh: 76 }, { ch: ch[4], cx: 288, hh: 58 }, { ch: ch[5], cx: 346, hh: 58 },
   ].filter((c) => c.ch);
   const ink = opts.ink ?? '#121212';
-  const body = placed(cells, 94, 76, S);
-  const reg = run(region, 458, 73, 62, S * .95, region.length > 2 ? 3 : 5, region.length > 2 ? .84 : 1.08);
-  const rus = run('RUS', 431, 100, 18, 5, 2.2, 1.05);
+  const body = placed(cells, 93, 76, S);
+  // Регион по замеру референса: «9» 34,5 мм, «7» 30,2 мм, высота 58,3 мм, промежуток 8,6 мм
+  const narrow = region.length > 2;   // у «7» в регионе узкая форма
+  const reg = run(region, 455.3, 71.7, 58.3, 7.8, narrow ? 4 : 8.6, (c) => (c === '7' ? (narrow ? .7 : .87) : (narrow ? .8 : .974)));
+  const rus = run('RUS', 433.6, 98.2, 18, 4.3, 3, 1.3);
   const chars = `<g stroke="${ink}" stroke-linejoin="miter" stroke-miterlimit="2.2">${body}${reg}${rus}</g>`;
   const emboss = opts.emboss === false ? '' :
     `<g stroke="#fff" stroke-linejoin="miter" stroke-miterlimit="2.2" opacity=".85" transform="translate(-.5 -.7)">${body}${reg}</g>`
@@ -165,30 +169,40 @@ export function plateRU(display, opts = {}) {
     <rect x=".4" y=".4" width="519.2" height="111.2" rx="9" fill="#141414" stroke="#6f6f6a" stroke-width=".8"/>
     <rect x="3.4" y="3.4" width="390.2" height="105.2" rx="7" fill="url(#plg)"/>
     <rect x="397.8" y="3.4" width="118.8" height="105.2" rx="7" fill="url(#plg)"/>
-    ${emboss}${chars}${FLAG_RU(467, 81, 41, 19)}
+    ${emboss}${chars}${FLAG_RU(474.7, 84.8, 34.5, 15.8)}
   </svg>`;
 }
 
 /* ---------- UA, BY, KZ, GE: 520×112 мм, символы одной высоты, полоса страны слева ---------- */
+const diamonds = (x, h, w) => Array.from({ length: Math.floor(h / (w * 1.1)) }, (_, i) => {
+  const cy = w * .55 + i * w * 1.1;
+  return `M${f(x)} ${f(cy - w / 2)}l${f(w / 2)} ${f(w / 2)}l${f(-w / 2)} ${f(w / 2)}l${f(-w / 2)} ${f(-w / 2)}Z`;
+}).join('');
 const FLAGS = {
   UA: (w, h) => `<rect width="${w}" height="${h / 2}" fill="#0057b8"/><rect y="${h / 2}" width="${w}" height="${h / 2}" fill="#ffd700"/>`,
-  BY: (w, h) => `<rect width="${w}" height="${h * 2 / 3}" fill="#c8313e"/><rect y="${h * 2 / 3}" width="${w}" height="${h / 3}" fill="#4aa657"/><rect width="${w * .16}" height="${h}" fill="#fff"/><path d="M${w * .08} 1v${h - 2}" stroke="#c8313e" stroke-width="${w * .08}" stroke-dasharray="1.6 1.2"/>`,
-  KZ: (w, h) => `<rect width="${w}" height="${h}" fill="#00afca"/><circle cx="${w / 2}" cy="${h * .42}" r="${h * .2}" fill="#fec50c"/><path d="M${w * .3} ${h * .72}q${w * .2} ${-h * .12} ${w * .4} 0" stroke="#fec50c" stroke-width="${h * .06}" fill="none"/>`,
+  // Беларусь: красная и зелёная полосы, у древка белая полоса с красным орнаментом
+  BY: (w, h) => `<rect width="${w}" height="${h * 2 / 3}" fill="#c8313e"/><rect y="${h * 2 / 3}" width="${w}" height="${h / 3}" fill="#4aa657"/><rect width="${f(w * .14)}" height="${h}" fill="#fff"/><path d="${diamonds(w * .07, h, w * .1)}" fill="#c8313e"/>`,
+  KZ: (w, h) => `<rect width="${w}" height="${h}" fill="#00afca"/><circle cx="${f(w * .52)}" cy="${f(h * .4)}" r="${f(h * .19)}" fill="#fec50c"/><path d="M${f(w * .33)} ${f(h * .74)}q${f(w * .19)} ${f(-h * .13)} ${f(w * .38)} 0" stroke="#fec50c" stroke-width="${f(h * .06)}" fill="none"/><path d="M${f(w * .07)} 0v${h}" stroke="#fec50c" stroke-width="${f(w * .05)}" stroke-dasharray="${f(h * .06)} ${f(h * .04)}"/>`,
   GE: (w, h) => `<rect width="${w}" height="${h}" fill="#fff"/><path d="M${w / 2} 0v${h}M0 ${h / 2}h${w}" stroke="#e8112d" stroke-width="${h * .2}"/><path d="M${w * .25} ${h * .12}v${h * .26}M${w * .19} ${h * .25}h${w * .12}M${w * .75} ${h * .12}v${h * .26}M${w * .69} ${h * .25}h${w * .12}M${w * .25} ${h * .62}v${h * .26}M${w * .19} ${h * .75}h${w * .12}M${w * .75} ${h * .62}v${h * .26}M${w * .69} ${h * .75}h${w * .12}" stroke="#e8112d" stroke-width="${h * .07}"/>`,
 };
 const flagAt = (c, x, y, w, h) => `<g transform="translate(${f(x)} ${f(y)})">${FLAGS[c](w, h)}<rect width="${f(w)}" height="${f(h)}" fill="none" stroke="#0006" stroke-width=".6"/></g>`;
 
-// Группы символов («AA», «1234», «BC») в поле [xa, xb]: внутри группы шаг gap, между группами gg.
+/* Группы символов («AA», «1234», «BC») в поле [xa, xb], по центру поля.
+   gap — промежуток внутри группы, gg — между группами (число или список), kb — ширина глифов. */
 function groups(parts, xa, xb, yb, h, s, gap, gg, kb = .84) {
-  const widths = parts.map((t) => [...t].reduce((a, ch) => a + glyphWidth(ch, h, kb), 0) + gap * ([...t].length - 1));
-  const total = widths.reduce((a, b) => a + b, 0) + gg * (parts.length - 1);
+  const kc = (ch) => (typeof kb === 'function' ? kb(ch) : kb);
+  const gaps = parts.map((_, i) => (Array.isArray(gg) ? gg[i] ?? 0 : gg));
+  const widths = parts.map((t) => [...t].reduce((a, ch) => a + glyphWidth(ch, h, kc(ch)), 0) + gap * ([...t].length - 1));
+  const total = widths.reduce((a, b) => a + b, 0) + gaps.slice(0, -1).reduce((a, b) => a + b, 0);
   const k = Math.min(1, (xb - xa) / total);   // длинный номер сжимается по ширине, высота та же
-  const kg = kb * k;
   let x = (xa + xb) / 2 - total * k / 2;
   return parts.map((t, i) => {
     let out = '';
-    for (const ch of t) { const g = glyph(ch, x, yb - h, h, s, '', kg); out += g.svg; x += g.w + gap * k; }
-    x += (gg - gap) * k;
+    [...t].forEach((ch, j) => {
+      const g = glyph(ch, x, yb - h, h, s, '', kc(ch) * k);
+      out += g.svg; x += g.w + (j < [...t].length - 1 ? gap * k : 0);
+    });
+    x += gaps[i] * k;
     return out;
   }).join('');
 }
@@ -203,34 +217,37 @@ function ink(body, emboss) {
   return (emboss === false ? '' : g('stroke="#fff" opacity=".85" transform="translate(-.5 -.7)"') + g('stroke="#000" opacity=".28" transform="translate(.7 1)"'))
     + g('stroke="#121212"');
 }
-// Синяя полоса страны (UA, BY, GE) или белая с флагом (KZ)
-function band(c, blue = true) {
-  const x = 6.5, w = 42;
-  const bg = blue ? `<rect x="${x}" y="6.5" width="${w}" height="99" rx="4" fill="#0f4aa8"/>` : '';
-  const color = blue ? '#fff' : '#121212';
-  return `${bg}${flagAt(c, x + 6, 22, w - 12, 20)}<g stroke="${color}" stroke-linejoin="miter">${run(c, x + w / 2, 92, 22, 4.4, 2.4)}</g>`;
+// Синяя полоса слева (UA, GE): флаг сверху, код страны белым снизу. Левые углы скруглены вместе с полем.
+function blueBand(c) {
+  return `<path d="M45.5 3.4V108.6H10.4a7 7 0 0 1-7-7V10.4a7 7 0 0 1 7-7Z" fill="#0f4aa8"/>${flagAt(c, 12.7, 24, 25.4, 16)}`
+    + `<g stroke="#fff" stroke-linejoin="miter">${run(c, 25.4, 90, 21, 3.9, 2.6)}</g>`;
+}
+// Без полосы (BY, KZ): крупный флаг слева сверху, под ним код страны чёрным.
+function whiteBand(c, [fx, fy, fw, fh], [cx, yb, th, ts]) {
+  return `${flagAt(c, fx, fy, fw, fh)}<g stroke="#121212" stroke-linejoin="miter">${run(c, cx, yb, th, ts, th * .14)}</g>`;
 }
 
+/* Размеры знаков ниже — по замерам референсов в мм знака 520×112 (шаг 12Б.1). */
 export function plateUA(display, opts = {}) {
   const parts = String(display).split(' ').filter(Boolean);   // «AA 1234 BC»
-  return svgWrap(display, frame([[3.4, 513.2]]) + band('UA') + ink(groups(parts, 56, 510, 91, 70, 8.6, 6, 24), opts.emboss));
+  return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('UA') + ink(groups(parts, 56, 507, 90, 64, 9.4, 11, 39, (c) => (/\d/.test(c) ? .82 : .76)), opts.emboss));
 }
 export function plateBY(display, opts = {}) {
   const [main = '', reg = ''] = String(display).split('-');   // «1234 AB-7»
   const [digits = '', letters = ''] = main.split(' ').filter(Boolean);
-  const parts = [digits, `${letters}-${reg}`];
-  return svgWrap(display, frame([[3.4, 513.2]]) + band('BY') + ink(groups(parts, 56, 510, 91, 70, 8.6, 6, 24), opts.emboss));
+  const body = groups([digits, letters, '-', reg], 84, 492, 88.5, 64, 9.6, 12, [31.5, 16, 23], (c) => ({ '1': 1.08, '-': .87, T: .9 }[c] ?? .94));
+  return svgWrap(display, frame([[3.4, 513.2]]) + whiteBand('BY', [9.4, 22.7, 53.4, 26], [30.8, 94.7, 24, 3.4]) + ink(body, opts.emboss));
 }
 export function plateKZ(display, opts = {}) {
-  const t = String(display).split(' ').filter(Boolean);   // «123 ABC 02»
+  const t = String(display).split(' ').filter(Boolean);   // «123 ABC 02»: цифры и буквы одной высоты
   const reg = t.pop() || '';
-  return svgWrap(display, frame([[3.4, 425], [432.4, 84.2]]) + band('KZ', false)
-    + ink(groups(t, 56, 424, 91, 70, 8.6, 6, 24) + groups([reg], 441, 508, 91, 66, 8.2, 5, 0), opts.emboss));
+  return svgWrap(display, frame([[3.4, 403], [410.4, 106.2]]) + whiteBand('KZ', [11.4, 21, 56.8, 31], [39.4, 93.3, 28.6, 5.8])
+    + ink(groups(t, 93, 400, 92, 72, 11, 13, 22, .87) + groups([reg], 410, 514, 92, 72, 11, 17, 0, (c) => (c === '1' ? .72 : .87)), opts.emboss));
 }
 export function plateGE(display, opts = {}) {
   const parts = String(display).split('-').filter(Boolean);   // «AB-123-CD»
-  const body = groups(parts.flatMap((p, i) => (i ? ['-', p] : [p])), 56, 510, 91, 70, 8.6, 6, 12);
-  return svgWrap(display, frame([[3.4, 513.2]]) + band('GE') + ink(body, opts.emboss));
+  const body = groups(parts.flatMap((p, i) => (i ? ['-', p] : [p])), 56, 510, 90, 64, 9.4, 10, 12, .86);
+  return svgWrap(display, frame([[3.4, 513.2]]) + blueBand('GE') + ink(body, opts.emboss));
 }
 const svgWrap = (label, inner) => `<svg class="pls" viewBox="0 0 520 112" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
 
