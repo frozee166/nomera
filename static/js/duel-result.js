@@ -79,8 +79,9 @@ export function showDuelResult(data, { onAgain, onBack } = {}) {
     </div></div>`, { cls: 'full', onClose: undefined });
 
   const q = (s) => m.el.querySelector(s);
-  q('#dr-me .dr-img').append(renderCar(A.car, A.plate));
-  q('#dr-op .dr-img').append(renderCar(D.car, D.plate));
+  // Шаг 13А: если в заезде машина профиля, она стоит в ракурсе профиля (иначе спереди)
+  q('#dr-me .dr-img').append(renderCar(A.car, A.plate, { view: A.profile_car_view || undefined }));
+  q('#dr-op .dr-img').append(renderCar(D.car, D.plate, { view: D.profile_car_view || undefined }));
   q('#dr-back').onclick = () => { m.close(); onBack?.(); };
   q('#dr-again').onclick = () => { if (q('#dr-again').disabled) return; m.close(); onAgain?.(); };
 

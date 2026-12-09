@@ -224,7 +224,7 @@ function renderViews(car, plate, opts) {
     const scene = ensure(name);
     scene.ready.then((ok) => {
       if (want !== name) return;
-      if (ok) { show(name); el.classList.add('rdy'); return; }
+      if (ok) { show(name); el.classList.add('rdy'); el.dispatchEvent(new CustomEvent('viewchange', { detail: name })); return; }
       if (name === shown) return;
       scenes.delete(name); scene.node.remove();   // следующее нажатие попробует загрузить снова
       want = shown;
@@ -271,6 +271,8 @@ export function renderCarViewer(car, plate, opts = {}) {
     mark();
   });
   carEl.addEventListener('viewfail', mark);
+  // opts.onView(name): вид сменён нажатием и картинка показана (шаг 13А: «Моя машина» сохраняет ракурс)
+  if (opts.onView) carEl.addEventListener('viewchange', (e) => opts.onView(e.detail));
   mark();
   box.append(seg);
   carEl.preloadViews();

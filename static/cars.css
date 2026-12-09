@@ -46,6 +46,9 @@
 .prof-car{display:flex;flex-direction:column;align-items:center;gap:8px}
 .prof-car-title{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;min-width:0}
 .prof-car-title b{flex:none;color:var(--gold)}
+.prof-car.none{align-items:stretch}
+.prof-car.none p{margin:0;font-size:13px;line-height:1.4;color:var(--text-dim)}
+.prof-car.none .btn{margin:0}
 .prof-car-title small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-dim);font-weight:700}
 
 /* ---------- Характеристики ---------- */
@@ -109,6 +112,15 @@
 .cw-meta .g-plate:not(.none){justify-content:flex-end}
 .g-plate.none{font-weight:600}
 .cw-meta .g-plate{padding:0;text-align:right}
+/* Машина в профиле (шаг 13А): отметка на карточке и в окне машины */
+.g-card{position:relative}
+.g-card.in-prof{border-color:rgba(220,192,128,.7);box-shadow:0 0 0 1px rgba(220,192,128,.35),0 0 16px rgba(220,192,128,.18)}
+.g-prof{display:inline-flex;align-items:center;gap:4px;padding:3px 8px 3px 6px;border-radius:var(--radius-sm);font-size:11px;font-weight:800;font-style:normal;
+  color:var(--gold);background:rgba(220,192,128,.12);border:1px solid var(--gold-dark);white-space:nowrap}
+.g-prof svg{width:13px;height:13px;fill:var(--gold);stroke:none}
+.g-card .g-prof{position:absolute;top:10px;left:10px;z-index:2}
+.gw-prof{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
+.gw-prof .btn{margin:0;flex:1}
 .g-note{margin:14px 4px 0;font-size:12px;line-height:1.4;color:var(--text-dim)}
 
 /* ---------- Покупка: вспышка и конфетти из снежинок ---------- */

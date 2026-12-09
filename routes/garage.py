@@ -96,7 +96,7 @@ class PlateRemoveIn(BaseModel):
 async def my_garage(tg: dict = Depends(get_current_user)):
     """Мои машины и итоги. collection_value = сумма ТЕКУЩИХ цен каталога по моим машинам."""
     uid = tg["id"]
-    user = await _get_user(uid, {"laurels": 1})
+    user = await _get_user(uid, {"laurels": 1, "profile_car_id": 1, "profile_car_view": 1})
     docs = await get_garage().find({"user_id": uid}).sort(
         [("bought_at", -1), ("_id", -1)]).to_list(None)
 
@@ -114,8 +114,12 @@ async def my_garage(tg: dict = Depends(get_current_user)):
             continue
         items.append(_garage_item(car, d, plates_by_id.get(d.get("plate_id"))))
         value += car["price"]
+    # Машина профиля (шаг 13А): id выбранной машины и её ракурс, null если ничего не выбрано
+    owned_ids = {it["car"]["car_id"] for it in items}
+    pcid = user.get("profile_car_id") if user.get("profile_car_id") in owned_ids else None
     return {"items": items, "cars_count": len(docs), "collection_value": value,
-            "laurels": user["laurels"]}
+            "laurels": user["laurels"], "profile_car_id": pcid,
+            "profile_car_view": user.get("profile_car_view") if pcid is not None else None}
 
 
 @router.get("/garage/plate-candidates")

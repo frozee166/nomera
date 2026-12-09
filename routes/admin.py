@@ -133,7 +133,7 @@ async def admin_car_grant(body: CarsIn, uid: int = Depends(admin_only)):
 @router.post("/car/remove")
 async def admin_car_remove(body: CarsIn, uid: int = Depends(admin_only)):
     """Забрать машину (или все). Установленные номера возвращаются на склад, лавры НЕ начисляются.
-    Если машина была защитной, duel_car_id сбрасывается."""
+    Если машина была защитной, duel_car_id сбрасывается; если стояла в профиле, снимается и там."""
     ids, is_all = _target_ids(body.car_id)
     garage, plates, users = get_garage(), get_plates(), get_users()
 
@@ -148,6 +148,11 @@ async def admin_car_remove(body: CarsIn, uid: int = Depends(admin_only)):
         dflt = ({"telegram_id": uid, "duel_car_id": {"$exists": True}} if is_all
                 else {"telegram_id": uid, "duel_car_id": ids[0]})
         await users.update_one(dflt, {"$unset": {"duel_car_id": ""}}, session=session)
+        # Машина профиля (шаг 13А)
+        pcflt = ({"telegram_id": uid, "profile_car_id": {"$exists": True}} if is_all
+                 else {"telegram_id": uid, "profile_car_id": ids[0]})
+        await users.update_one(pcflt, {"$unset": {"profile_car_id": "", "profile_car_view": ""}},
+                               session=session)
         await _log(session, uid, "car_remove", {"car_id": "all" if is_all else ids[0], "removed": removed})
         return removed
 

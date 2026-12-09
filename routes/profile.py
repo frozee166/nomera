@@ -1,6 +1,8 @@
-"""API профиля: GET /api/me, POST /api/register, POST /api/profile."""
+"""API профиля: GET /api/me, POST /api/register, POST /api/profile, POST /api/profile/car."""
 import logging
 import re
+import time
+from collections import deque
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,8 +11,11 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 import referral
+import cars_data
+import issuing as iss
 from auth import get_current_user
-from db import get_garage, get_users, log_transaction
+from db import get_garage, get_plates, get_users, log_transaction
+from services import top_car
 
 log = logging.getLogger("nomer-club.profile")
 router = APIRouter(prefix="/api", tags=["profile"])
@@ -215,3 +220,83 @@ async def update_profile(body: ProfileIn, tg: dict = Depends(get_current_user)):
         raise HTTPException(404, "Профиль не найден. Сначала пройдите регистрацию.")
     profile = public_profile(doc, await _flags(doc))
     return {"profile": await _with_cars(profile, tg["id"])}
+
+
+# ---------- Машина в профиле (шаг 13А) ----------
+ERR_CAR_NOT_OWNED = "Этой машины нет в вашем гараже."
+ERR_NO_PROFILE = "Профиль не найден. Сначала пройдите регистрацию."
+PROFILE_CAR_RATE_PER_SECOND = 3   # смена ракурса шлётся клиентом с задержкой; это страховка
+_car_hits: dict[int, deque] = {}
+
+
+def _car_rate_limit(uid: int) -> None:
+    now = time.monotonic()
+    q = _car_hits.setdefault(uid, deque())
+    while q and now - q[0] >= 1.0:
+        q.popleft()
+    if len(q) >= PROFILE_CAR_RATE_PER_SECOND:
+        raise HTTPException(429, "Слишком много запросов. Подождите секунду.")
+    q.append(now)
+
+
+class ProfileCarIn(BaseModel):
+    car_id: int | None = None   # null снимает машину с профиля
+    view: str | None = None     # front | rear | angle; не указан: прежний у той же машины, иначе front
+
+
+def public_profile_car(catalog_car: dict | None, plate: dict | None, view: str | None) -> dict:
+    """Машина профиля в публичном формате, одинаковом с топом: car, car_plate, profile_car_view."""
+    if catalog_car is None:
+        return {"car": None, "car_plate": None, "profile_car_view": None}
+    return {"car": cars_data.public_car(catalog_car, owned=True),
+            "car_plate": iss.public_plate(plate) if plate else None,
+            "profile_car_view": top_car.profile_view(catalog_car, view)}
+
+
+@router.post("/profile/car")
+async def set_profile_car(body: ProfileCarIn, tg: dict = Depends(get_current_user)):
+    """Выбрать свою машину для профиля и топа (и её ракурс) или снять выбор.
+    Владение проверяется в той же транзакции, что и запись: продажа машины пишет тот же
+    документ users, поэтому параллельные продажа и выбор не могут оба пройти."""
+    uid = tg["id"]
+    _car_rate_limit(uid)
+    users = get_users()
+
+    if body.car_id is None:
+        res = await users.update_one({"telegram_id": uid},
+                                     {"$unset": {"profile_car_id": "", "profile_car_view": ""}})
+        if res.matched_count == 0:
+            raise HTTPException(404, ERR_NO_PROFILE)
+        return public_profile_car(None, None, None)
+
+    car = cars_data.get_car(body.car_id)
+    if car is None:
+        raise HTTPException(404, ERR_CAR_NOT_OWNED)
+    if body.view is not None and (err := top_car.view_error(car, body.view)):
+        raise HTTPException(400, err)
+
+    async def tx(session):
+        gdoc = await get_garage().find_one({"user_id": uid, "car_id": car["car_id"]},
+                                           {"car_id": 1, "plate_id": 1}, session=session)
+        if gdoc is None:
+            raise HTTPException(404, ERR_CAR_NOT_OWNED)
+        user = await users.find_one({"telegram_id": uid},
+                                    {"profile_car_id": 1, "profile_car_view": 1}, session=session)
+        if user is None:
+            raise HTTPException(404, ERR_NO_PROFILE)
+        view = body.view
+        if view is None:   # та же машина: ракурс сохраняется; новая: спереди
+            same = user.get("profile_car_id") == car["car_id"]
+            view = top_car.profile_view(car, user.get("profile_car_view") if same else None)
+        await users.update_one({"telegram_id": uid},
+                               {"$set": {"profile_car_id": car["car_id"], "profile_car_view": view}},
+                               session=session)
+        plate = None
+        if gdoc.get("plate_id") is not None:
+            plate = await get_plates().find_one(
+                {"_id": gdoc["plate_id"], "owner_id": uid, "installed_on": car["car_id"]},
+                {"display": 1, "country": 1, "key": 1, "rarity": 1, "region": 1}, session=session)
+        return view, plate
+
+    view, plate = await iss.run_tx(tx)
+    return public_profile_car(car, plate, view)

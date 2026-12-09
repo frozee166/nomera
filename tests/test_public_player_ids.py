@@ -36,33 +36,35 @@ def test_top_public_card_returns_numeric_player_id_without_private_tid():
 
 
 def test_top_car_keeps_catalog_geometry_and_installed_plate_separate():
-    ns = _load_functions("routes/top.py", {"_public_car_with_plate"}, {
+    ns = _load_functions("routes/profile.py", {"public_profile_car"}, {
         "cars_data": SimpleNamespace(public_car=lambda car, owned=None: {**car, "owned": owned}),
         "iss": SimpleNamespace(public_plate=lambda plate: {
             key: plate[key] for key in ("display", "country", "rarity")
         }),
+        "top_car": SimpleNamespace(profile_view=lambda car, view: view or "front"),
     })
     geometry = {"cx": 0.5, "cy": 0.7, "slot_w": 0.25, "slot_h": 0.08, "plate_w": 0.22, "mode": "standard"}
     installed = {"display": "A777AA77", "country": "RU", "rarity": "epic", "owner_id": 7}
     catalog_car = {"car_id": 4, "title": "Demo", "plate": geometry}
 
-    car, car_plate = ns["_public_car_with_plate"](catalog_car, installed)
+    out = ns["public_profile_car"](catalog_car, installed, "rear")
 
-    assert car["plate"] == geometry
-    assert car["owned"] is True
-    assert car_plate == {"display": "A777AA77", "country": "RU", "rarity": "epic"}
-    assert car["plate"] != car_plate
+    assert out["car"]["plate"] == geometry
+    assert out["car"]["owned"] is True
+    assert out["car_plate"] == {"display": "A777AA77", "country": "RU", "rarity": "epic"}
+    assert out["profile_car_view"] == "rear"
 
 
 def test_top_car_without_model_has_no_installed_plate():
-    ns = _load_functions("routes/top.py", {"_public_car_with_plate"}, {})
+    ns = _load_functions("routes/profile.py", {"public_profile_car"}, {})
 
-    assert ns["_public_car_with_plate"](None, {"display": "A777AA77"}) == (None, None)
+    assert ns["public_profile_car"](None, {"display": "A777AA77"}, "rear") == {
+        "car": None, "car_plate": None, "profile_car_view": None}
 
 
 def test_preview_top_player_uses_garage_car_and_sibling_public_plate():
     ns = _load_functions("tools/preview/server.py",
-                         {"_sample_display", "plates", "public_plate", "public_featured", "car_public", "players"}, {
+                         {"_sample_display", "plates", "public_plate", "car_public", "players", "profile_view"}, {
         "CATALOG": json.loads((ROOT / "data" / "cars_catalog.json").read_text(encoding="utf-8"))["cars"],
         "CAR_TIER_PRICES": car_config.CAR_TIER_PRICES,
         "public_views": cars_data.public_views,
@@ -78,7 +80,8 @@ def test_preview_top_player_uses_garage_car_and_sibling_public_plate():
     assert player["car"]["plate"] == ns["CATALOG"][1]["plate"]
     assert player["car_plate"] == ns["public_plate"](installed)
     assert set(player["car_plate"]) == {"id", "display", "country", "rarity", "region"}
-    assert player["featured"] == ns["public_featured"](installed)
+    assert player["featured"] is None
+    assert player["profile_car_view"] in {"front", "rear", "angle"}
 
 
 def test_market_public_listing_returns_numeric_seller_id():

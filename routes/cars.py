@@ -165,11 +165,18 @@ async def buy_car(body: CarIn, tg: dict = Depends(get_current_user)):
             raise HTTPException(
                 400, f"Не хватает лавров: нужно {price}, у вас {cur['laurels']}. Ничего не списано.")
 
-        # 3. Машина в гараж. Уникальный индекс (user_id, car_id): вторая копия невозможна
+        # 3. Первая машина в гараже встаёт в профиль, если там ничего не выбрано (шаг 13А).
+        #    Остальные покупки профиль не меняют. Условие в фильтре: выбор игрока не перезаписывается
+        if await garage.count_documents({"user_id": uid}, limit=1, session=session) == 0:
+            await users.update_one(
+                {"telegram_id": uid, "profile_car_id": None},   # None: поля нет или оно null
+                {"$set": {"profile_car_id": car_id, "profile_car_view": "front"}}, session=session)
+
+        # 4. Машина в гараж. Уникальный индекс (user_id, car_id): вторая копия невозможна
         await garage.insert_one({"user_id": uid, "car_id": car_id, "plate_id": None,
                                  "price_paid": price, "bought_at": now}, session=session)
 
-        # 4. Журнал операций (в той же транзакции)
+        # 5. Журнал операций (в той же транзакции)
         await get_transactions().insert_one(
             make_transaction_doc(uid, "car_buy", -price, 0,
                                  {"car_id": car_id, "title": car["title"], "tier": car["tier"],
@@ -223,7 +230,13 @@ async def sell_car(body: CarIn, tg: dict = Depends(get_current_user)):
         if user is None:
             raise HTTPException(404, ERR_NO_PROFILE)
 
-        # 4. Журнал операций
+        # 4. Проданная машина уходит из профиля (шаг 13А). Тот же документ users пишется выше,
+        #    поэтому параллельный выбор машины для профиля конфликтует с продажей и повторится
+        await users.update_one({"telegram_id": uid, "profile_car_id": car_id},
+                               {"$unset": {"profile_car_id": "", "profile_car_view": ""}},
+                               session=session)
+
+        # 5. Журнал операций
         await get_transactions().insert_one(
             make_transaction_doc(uid, "car_sell", payout, 0,
                                  {"car_id": car_id, "title": car["title"],

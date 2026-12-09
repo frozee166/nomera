@@ -107,13 +107,6 @@ def public_plate(plate: dict | None) -> dict | None:
             "rarity": plate["rarity"], "region": plate.get("region")}
 
 
-def public_featured(plate: dict | None) -> dict | None:
-    if not plate:
-        return None
-    return {"display": plate.get("display"), "country": plate.get("country"),
-            "rarity": plate.get("rarity"), "region": plate.get("region")}
-
-
 def profile(empty: bool = False) -> dict:
     return {"telegram_id": PLAYER_ID, "nickname": "Demo_Racer", "avatar": "car", "level": 8,
             "xp": 735, "xp_into_level": 35, "xp_for_next": 500, "laurels": 0 if empty else 4280,
@@ -170,6 +163,9 @@ def scenario_state(scenario: str) -> dict:
                 "pending": None,
                 "antiskip": [],
                 "garage": garage,
+                # Машина профиля (шаг 13А): первая из гаража, ракурс сзади, если вид есть
+                "profile_car_id": None if empty else min(garage) if garage else None,
+                "profile_car_view": "rear",
                 "owned_plates": [],
                 "market_purchases": [],
                 "purchased_listing_ids": set(),
@@ -229,6 +225,21 @@ def listing_rows(n: int, mine: bool = False) -> list[dict]:
     return result
 
 
+def profile_view(car: dict, view: str | None) -> str:
+    """Как services/top_car.profile_view: вид, если он есть у машины, иначе спереди."""
+    return view if view in (car.get("views") or {}) else "front"
+
+
+def profile_car_out(state: dict) -> dict:
+    """Машина профиля в форме POST /api/profile/car и /api/top/me."""
+    entry = state["garage"].get(state.get("profile_car_id"))
+    car = next((c for c in CATALOG if entry and c["car_id"] == entry["car_id"]), None)
+    if car is None:
+        return {"car": None, "car_plate": None, "profile_car_view": None}
+    return {"car": car_public(car, owned=True), "car_plate": entry.get("plate"),
+            "profile_car_view": profile_view(car, state.get("profile_car_view"))}
+
+
 def players(n: int) -> list[dict]:
     result = []
     plate_pool = plates(max(n, 80))
@@ -241,9 +252,10 @@ def players(n: int) -> list[dict]:
                        "is_vip": i % 3 == 1, "is_me": i == 0, "value": 40000 - i * 113,
                        "score": 40000 - i * 113, "plates_count": max(1, 60 - i % 45),
                        "total_spins": 2000 - i * 7, "duel_wins": max(0, 40 - i), "duel_losses": i % 17,
-                       "duel_winrate": round(max(0, 0.8 - i * .003) * 100, 1), "featured": public_featured(plate),
+                       "duel_winrate": round(max(0, 0.8 - i * .003) * 100, 1), "featured": None,
                        "car": car_public(model, owned=True) if model else None,
-                       "car_plate": public_plate(plate) if model else None})
+                       "car_plate": public_plate(plate) if model else None,
+                       "profile_car_view": profile_view(model, ("front", "rear", "angle")[i % 3]) if model else None})
     return result
 
 
@@ -600,7 +612,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                      "snowflake/status", "admin/me"}
         post_paths = {"spin", "spin/claim", "antiskip", "antiskip/preview", "antiskip/remove",
                       "profile", "register", "top/featured", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
-                      "garage/plate", "garage/plate/remove", "duels/preview", "duels/defense", "duels/start", "trades/create",
+                      "garage/plate", "garage/plate/remove", "profile/car", "duels/preview", "duels/defense", "duels/start", "trades/create",
                       "trades/notify", "dm/send", "dm/hide", "dm/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch",
                       "workshop/craft", "upgrader/preview", "upgrader/run"}
         get_paths.update({"garage/plate-candidates", "workshop/recipes", "upgrader/config"})
@@ -858,19 +870,47 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if path == "market/list": return self._json({"ok": True, "listing": listing_rows(1)[0], "price": body.get("price", 500), "fee": 25, "payout": 475})
         if path == "plates/lookup": return self._json({"exists": True, "owner_id": PLAYER_ID + 2, "owner_nickname": "GoldDriver", "owner_level": 15, **plates(1)[0]})
 
-        if path == "top": return self._json({"kind": q.get("kind", "score"), "coming_soon": False, "items": players(180 if scenario == "long" else 0 if empty else 30)})
         if path == "top/me":
-            mine = players(1)[0] if not empty else {"car": None, "car_plate": None}
+            with SCENARIO_STATE_LOCK:
+                mine = profile_car_out(preview_state)
             return self._json({"kind": q.get("kind", "score"), "place": 1 if not empty else None, "value": 40000 if not empty else 0,
                                "in_top": not empty, "top_limit": 200, "score": own["score"], "plates_count": own["plates_count"],
-                               "total_players": 500, "car": mine["car"], "car_plate": mine["car_plate"]})
+                               "total_players": 500, **mine})
+        if path == "top":
+            items = players(180 if scenario == "long" else 0 if empty else 30)
+            if items:   # первая строка — я: та же машина, что в профиле
+                with SCENARIO_STATE_LOCK:
+                    items[0].update(profile_car_out(preview_state))
+            return self._json({"kind": q.get("kind", "score"), "coming_soon": False, "items": items})
+        if path == "profile/car":
+            raw = body.get("car_id")
+            with SCENARIO_STATE_LOCK:
+                if raw is None:
+                    preview_state["profile_car_id"] = None
+                    return self._json(profile_car_out(preview_state))
+                entry = preview_state["garage"].get(raw) if isinstance(raw, int) and not isinstance(raw, bool) else None
+                if entry is None:
+                    return self._json({"error": "Этой машины нет в вашем гараже."}, 404)
+                car = next(c for c in CATALOG if c["car_id"] == raw)
+                view = body.get("view")
+                labels = {"front": "Спереди", "rear": "Сзади", "angle": "Под углом"}
+                if view is not None:
+                    if view not in labels:
+                        return self._json({"error": "Неизвестный вид машины. Доступны: спереди, сзади, под углом."}, 400)
+                    if view != "front" and view not in (car.get("views") or {}):
+                        return self._json({"error": f"У этой машины нет вида «{labels[view]}»."}, 400)
+                elif preview_state["profile_car_id"] != raw:
+                    view = "front"
+                else:
+                    view = preview_state["profile_car_view"]
+                preview_state["profile_car_id"], preview_state["profile_car_view"] = raw, view
+                return self._json(profile_car_out(preview_state))
         if path == "top/search": return self._json({"items": [] if empty else players(6)})
-        if path == "top/featured":
+        if path == "top/featured":   # устарело (шаг 13А): заглушки, как в routes/top.py
             if method == "POST":
-                display = (body.get("display") or "").strip()
-                featured = {**plates(1)[0], "display": display} if display and not empty else None
-                return self._json({"featured": public_featured(featured)})
-            return self._json({"featured": None if empty else public_featured(plates(1)[0])})
+                return self._json({"error": "Номер для топа больше не выбирается: в топе показывается номер "
+                                            "с машины в профиле. Поставьте машину в профиль в гараже."}, 410)
+            return self._json({"featured": None})
         if path == "top/plates": return self._json(page([] if empty else plates(180 if scenario == "long" else 50), query, 50))
         if path == "cars":
             with SCENARIO_STATE_LOCK:
@@ -934,6 +974,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
                                    "Ничего не списано.")
                         return self._json({"error": message}, 400)
                     preview_state["laurels"] -= price
+                    if not preview_state["garage"] and preview_state["profile_car_id"] is None:
+                        preview_state["profile_car_id"], preview_state["profile_car_view"] = car_id, "front"
                     preview_state["garage"][car_id] = {
                         "car_id": car_id,
                         "price_paid": price,
@@ -948,6 +990,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 payout = math.floor(entry["price_paid"] * 0.5 + 1e-9)
                 preview_state["laurels"] += payout
                 preview_state["garage"].pop(car_id)
+                if preview_state["profile_car_id"] == car_id:
+                    preview_state["profile_car_id"] = None
                 return self._json({"ok": True, "car_id": car_id, "payout": payout,
                                    "laurels": preview_state["laurels"],
                                    "released_plate": entry.get("plate")})
@@ -1017,8 +1061,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 cars_count = len(preview_state["garage"])
                 collection_value = sum(item["car"]["price"] for item in items)
                 laurels = preview_state["laurels"]
+                pcid = preview_state["profile_car_id"] if preview_state["profile_car_id"] in preview_state["garage"] else None
+                pview = preview_state["profile_car_view"] if pcid is not None else None
             return self._json({"items": items, "cars_count": cars_count,
-                               "collection_value": collection_value, "laurels": laurels})
+                               "collection_value": collection_value, "laurels": laurels,
+                               "profile_car_id": pcid, "profile_car_view": pview})
         if path == "workshop/recipes":
             recipes = [
                 {"id": "common_to_rare", "from": "common", "from_name": "Обычный", "to": "rare", "to_name": "Редкий", "reward_type": "plate", "vip_days": None, "need": 20, "chance": 0.65},

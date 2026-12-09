@@ -1,6 +1,6 @@
 /* Мой гараж (шаг 6Б). Экран внутри «Ещё»: openGarage(box) / closeGarage().
    API: GET /api/garage, GET /api/garage/plate-candidates (через plate-picker.js), POST /api/garage/plate,
-        POST /api/garage/plate/remove, POST /api/cars/sell. */
+        POST /api/garage/plate/remove, POST /api/cars/sell, POST /api/profile/car (шаг 13А: машина в профиле). */
 import { $, api, esc, toast, haptic } from './api.js';
 import { applySpin } from './profile.js';
 import { RARITY_ORDER, renderPlate } from './plate.js';
@@ -11,13 +11,13 @@ import { sfx } from './sound.js';
 
 const CONFIRM_DELAY = 1500;
 const LAU = '🌿';
-const G = { box: null, items: [], busy: false, req: 0 };
+const G = { box: null, items: [], busy: false, req: 0, profileId: null };
 const idOf = (it) => it.id ?? it.plate_id;
 const find = (id) => G.items.find((x) => cid(x.car) === id);
 
 /* ---------- Вход / выход ---------- */
 export async function openGarage(box) {
-  Object.assign(G, { box, items: [], busy: false });
+  Object.assign(G, { box, items: [], busy: false, profileId: null });
   const my = ++G.req;
   box.innerHTML = `<div class="gg">
     <h1 class="h1 sm">Мой гараж</h1><p class="sub-p">Ваши машины и номера.</p>
@@ -43,6 +43,7 @@ async function reload(my = G.req) {
     const d = await api('/api/garage');
     if (my !== G.req || G.box !== box) return;
     G.items = d.items || [];
+    G.profileId = d.profile_car_id ?? null;
     if (d.laurels !== undefined) applySpin({ laurels: d.laurels });
     paintList();
   } catch (e) {
@@ -64,12 +65,25 @@ function card(item) {
   const c = item.car, b = document.createElement('button');
   b.className = `g-card t-${esc(c.tier)}`;
   b.dataset.id = cid(c);
-  b.innerHTML = `<span class="g-img"></span>
+  const inProfile = cid(c) === G.profileId;
+  if (inProfile) b.classList.add('in-prof');
+  b.innerHTML = `<span class="g-img"></span>${inProfile ? PROF_MARK : ''}
     <span class="g-name"><b>${esc(c.title)}</b><small>${esc(c.subtitle)}</small></span>
     <span class="g-stats">${keyStatsHtml(c)}</span>
     <span class="g-plate ${item.plate ? '' : 'none'}">${plateLine(item.plate)}</span>`;
   b.querySelector('.g-img').append(renderCar(c, item.plate));
   return b;
+}
+
+// Отметка машины, выбранной для профиля и топа
+const PROF_MARK = '<span class="g-prof"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>В профиле</span>';
+
+// Машина профиля сменилась: топ и «Моя машина» перечитают данные
+const profileChanged = () => document.dispatchEvent(new CustomEvent('profilecar:changed'));
+
+function repaintCard(id) {
+  const it = find(id), old = G.box?.querySelector(`.g-card[data-id="${id}"]`);
+  if (it && old) old.replaceWith(card(it));
 }
 
 function paintSum() {
@@ -121,7 +135,11 @@ function openItem(carId) {
 
   const paintPlate = () => { const e = q('#gw-plate'); e.className = 'g-plate' + (item.plate ? '' : ' none'); e.innerHTML = plateLine(item.plate); };
   const paintBtns = () => {
-    q('#gw-btns').innerHTML = `<button class="btn" id="gw-set">${item.plate ? 'Сменить номер' : 'Поставить номер'}</button>
+    const inProfile = carId === G.profileId;
+    q('#gw-btns').innerHTML = `${inProfile
+      ? `<div class="gw-prof">${PROF_MARK}<button class="btn ghost" id="gw-unprof">Снять с профиля</button></div>`
+      : '<button class="btn gw-toprof" id="gw-prof">Поставить в профиль</button>'}
+      <button class="btn" id="gw-set">${item.plate ? 'Сменить номер' : 'Поставить номер'}</button>
       ${item.plate ? '<button class="btn ghost" id="gw-rm">Снять номер</button>' : ''}
       <button class="btn ghost dng" id="gw-sell">Продать машину за ${esc(item.sell_price)} лавров</button>`;
   };
@@ -137,7 +155,25 @@ function openItem(carId) {
     if (e.target.closest('#gw-set')) pickPlate();
     else if (e.target.closest('#gw-rm')) removePlate();
     else if (e.target.closest('#gw-sell')) confirmSell();
+    else if (e.target.closest('#gw-prof')) setProfile(true);
+    else if (e.target.closest('#gw-unprof')) setProfile(false);
   };
+
+  // Поставить в профиль: с тем ракурсом, который сейчас открыт в окне
+  async function setProfile(on) {
+    lock(true);
+    try {
+      const body = on ? { car_id: carId, view: carEl.view() } : { car_id: null };
+      await api('/api/profile/car', { method: 'POST', body });
+      const prev = G.profileId;
+      G.profileId = on ? carId : null;
+      if (prev != null) repaintCard(prev);
+      repaintCard(carId);
+      profileChanged();
+      haptic.ok(); toast(on ? 'Машина в профиле и в топе' : 'Машина снята с профиля');
+    } catch (e) { sfx.play('fail'); haptic.err(); toast(e.message); }
+    finally { lock(false); }
+  }
 
   const applyFresh = (r) => {
     const fresh = replaceItem(r.item);
@@ -190,6 +226,7 @@ function openItem(carId) {
         cm.close(); m.close();
         applySpin({ laurels: r.laurels });
         G.items = G.items.filter((x) => cid(x.car) !== carId);
+        if (G.profileId === carId) { G.profileId = null; profileChanged(); }   // сервер снял выбор при продаже
         if (G.box) paintList();
         emitChanged();   // освобождённый номер появится на складе
         sfx.play('coins'); carBurst(); haptic.ok(); toast(`Машина продана: +${r.payout} лавров`);

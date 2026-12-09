@@ -1,11 +1,12 @@
 /* Топ игроков (часть 5Б.1): вкладки «Игроки» / «Гражданские», подиум, список, «Моё место»,
-   поиск игрока, выбор номера для топа, блок «Как считается рейтинг» (данные из /api/info/odds).
-   Шаг 7Б.1: вкладка «По дуэлям» (победы, мелко: винрейт). */
+   поиск игрока, блок «Как считается рейтинг» (данные из /api/info/odds).
+   Шаг 7Б.1: вкладка «По дуэлям» (победы, мелко: винрейт).
+   Шаг 13А: у игрока машина профиля (car, ракурс profile_car_view) и номер, установленный на неё (car_plate).
+   Отдельного выбора номера для топа больше нет. */
 import { $, api, esc, toast, haptic, soon } from './api.js';
 import { avatarSvg } from './profile.js';
-import { renderPlate, badge, flag } from './plate.js';
+import { renderPlate, badge } from './plate.js';
 import { renderCar, renderCarViewer } from './car-view.js';
-import { getMy, pkey } from './market.js';
 
 const TTL = 30000;          // клиентский кэш: старше 30 секунд — обновляем при возвращении на вкладку
 const LIMIT = 200;          // длина топа игроков
@@ -87,13 +88,13 @@ export function mountTop() {
         <button class="tp-acc-h" data-act="rules">Как считается рейтинг<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
         <div class="tp-acc-b" id="tp-rules"></div>
       </div>
-      <button class="tp-pick" data-act="pick" id="tp-pick"><u>Выбрать номер для топа</u></button>
     </div>
     <div id="tp-body"></div>
     <button class="tp-me" id="tp-me" data-act="me" hidden></button>`;
   root.addEventListener('click', onClick);
   // Крафт, апгрейд, покупка и продажа меняют очки и номера: кэш топа считаем устаревшим
   document.addEventListener('plates:changed', staleAll);
+  document.addEventListener('profilecar:changed', staleAll);   // шаг 13А: машина или ракурс профиля сменились
   // Вернулись в приложение, а вкладка «Топ» открыта — обновляем устаревшие данные
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && root.classList.contains('active')) load(false);
@@ -123,7 +124,6 @@ function onClick(e) {
   if ((b = t.closest('[data-act]'))) {
     const a = b.dataset.act;
     if (a === 'find') return openSearch();
-    if (a === 'pick') return openPicker();
     if (a === 'rules') return toggleRules();
     if (a === 'me') return goMe();
     if (a === 'retry') return load(true);
@@ -163,10 +163,9 @@ async function load(force) {
   if (force || !fresh(lk)) {
     jobs.push(api(`/api/top?kind=${kind}&limit=${LIMIT}`).then((d) => { put(lk, d.items || []); }));
   }
-  // «Моё место» и выбранный номер — второстепенные данные: их сбой не ломает список
+  // «Моё место» — второстепенные данные: их сбой не ломает список
   const side = [];
   if (force || !fresh(mk)) side.push(api(`/api/top/me?kind=${kind}`).then((d) => put(mk, d)).catch(() => {}));
-  if (force || !fresh('feat')) side.push(api('/api/top/featured').then((d) => put('feat', d.featured || null)).catch(() => {}));
 
   try { await Promise.all(jobs); }
   catch (e) {
@@ -176,7 +175,7 @@ async function load(force) {
   }
   if (my === seq) paint();
   await Promise.all(side);
-  if (my === seq) { paintMe(); paintPick(); }
+  if (my === seq) paintMe();
 }
 
 function showError(msg) {
@@ -206,7 +205,7 @@ function paint() {
   body.innerHTML = `${podium(items)}<div class="tp-list" id="tp-list"></div><div id="tp-more"></div>`;
   renderList();
   mountCarViews(body.querySelector('.podium'));
-  paintMe(); paintPick();
+  paintMe();
 }
 
 function carVisual(car, cls) {
@@ -219,17 +218,17 @@ function mountCarViews(root) {
     const player = S.items[index];
     const car = player?.car;
     if (!car) return;
-    slot.append(renderCar(car, player.car_plate || null, { cls: slot.dataset.carClass, fit: 'content' }));
+    slot.append(renderCar(car, player.car_plate || null,
+      { cls: slot.dataset.carClass, fit: 'content', view: player.profile_car_view || undefined }));
   });
 }
 
-/* Крупный номер под машиной (шаг 12Б.1, фаза 3): установленный на машину, иначе выбранный для топа.
-   Ширину задаёт обёртка .tp-bigpl (номер растягивается на неё), на самой машине номер остаётся мелким. */
-const shownPlate = (it) => it.car_plate || it.featured || null;
+/* Крупный номер под машиной (шаг 12Б.1, фаза 3): только номер, установленный на машину профиля (шаг 13А).
+   Нет машины или номера на ней — номера нет. Ширину задаёт обёртка .tp-bigpl, на самой машине номер мелкий. */
+const shownPlate = (it) => (it.car && it.car_plate) || null;
 function bigPlate(it) {
   const p = shownPlate(it);
-  return p ? `<span class="tp-bigpl">${renderPlate(p, 'sm')}</span>`
-    : `<span class="pd-nopl">${it.car ? 'Номер не установлен' : 'Номер не выбран'}</span>`;
+  return p ? `<span class="tp-bigpl">${renderPlate(p, 'sm')}</span>` : '';
 }
 
 function podium(items) {
@@ -295,10 +294,6 @@ function paintMe() {
     <svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>`;
 }
 
-function paintPick() {
-  const f = get('feat');
-  $('#tp-pick').innerHTML = `<u>Выбрать номер для топа</u>${f ? renderPlate(f, 'sm') : ''}`;
-}
 
 function goMe() {
   haptic.tap();
@@ -358,7 +353,7 @@ function renderRules() {
 /* ---------- Карточка игрока ---------- */
 function openPlayerCard(it, kind) {
   const k = KINDS[kind] ? kind : 'score';
-  const shownPlate = it.car ? it.car_plate : it.featured;
+  const plate = shownPlate(it);
   const st = (label, v, on) => `<div class="pc-st ${on ? 'on' : ''}"><b>${fmt(v)}</b><small>${label}</small></div>`;
   const stats = [
     st('Очки', it.score, k === 'score'),
@@ -374,10 +369,11 @@ function openPlayerCard(it, kind) {
     <div class="pc-place">Место ${fmt(it.place)} · по ${KINDS[k].label}</div>
     ${it.car ? `<div class="pc-car"></div><div class="pc-car-name">${esc(it.car.title)}</div>` : ''}
     <div class="pc-stats">${stats}</div>
-    <div class="pc-pl">${shownPlate ? `<span class="pl-w">${renderPlate(shownPlate, 'md')}</span>` : `<span class="pc-no">${it.car ? 'На машине номер не установлен' : 'Номер не выбран'}</span>`}</div>
+    ${plate ? `<div class="pc-pl"><span class="pl-w">${renderPlate(plate, 'md')}</span></div>` : ''}
     ${it.id && !it.is_me ? '<button class="btn pc-trade" data-trade>Предложить обмен</button>' : ''}
   </div>`, it.car ? 'big' : '');   // big: карточка с машиной прокручивается на низких экранах
-  if (it.car) m.$('.pc-car').append(renderCarViewer(it.car, it.car_plate || null));
+  // Ракурс по умолчанию — из профиля игрока; переключение здесь только локальное
+  if (it.car) m.$('.pc-car').append(renderCarViewer(it.car, it.car_plate || null, { view: it.profile_car_view || undefined }));
   m.el.querySelector('[data-trade]')?.addEventListener('click', () => { m.close(); document.dispatchEvent(new CustomEvent('screen', { detail: { name: 'trades', player: { id: it.id, nickname: it.nickname, avatar: it.avatar, level: it.level }, source: 'top' } })); });
   return m;
 }
@@ -414,78 +410,3 @@ function openSearch() {
   setTimeout(() => input.focus(), 60);
 }
 
-/* ---------- Выбор номера для топа ---------- */
-// Склад: GET /api/inventory (страницы, поиск q), что выставлено на рынок — getMy() из market.js
-const PK_PER_PAGE = 24;
-
-async function openPicker() {
-  const m = openModal(`<div class="mt">Номер для топа</div>
-    <div class="hint pk-note">Номера, выставленные на рынок, выбрать нельзя.</div>
-    <input class="search" id="pk-q" placeholder="Поиск по номеру" autocomplete="off" spellcheck="false">
-    <div class="sgrid" id="pk-grid"></div><div id="pk-empty"></div>
-    <button class="btn ghost" id="pk-more" hidden>Показать ещё</button>
-    <button class="btn ghost" id="pk-clear" hidden>Убрать номер из топа</button>`, 'big', true);
-  const grid = m.$('#pk-grid'), empty = m.$('#pk-empty'), more = m.$('#pk-more'), clr = m.$('#pk-clear');
-  const P = { q: '', page: 0, pages: 1, items: [], total: null, listed: new Set(), req: 0, loading: false, busy: false };
-
-  if (!fresh('feat')) { try { put('feat', (await api('/api/top/featured')).featured || null); } catch { /* не критично */ } }
-  const cur = () => get('feat');
-  clr.hidden = !cur();
-
-  const cell = (p, i) => {
-    const on = P.listed.has(pkey(p.country, p.display));
-    const f = cur(), sel = f && f.country === p.country && f.display === p.display;
-    return `<button class="scell r-${esc(p.rarity)} ${on ? 'off' : ''} ${sel ? 'sel' : ''}" data-k="${i}">
-      <span class="pl-w">${renderPlate(p, 'sm')}</span>
-      <span class="im"><span>${badge(p.rarity)}</span><span>${flag(p.country)}${esc(p.country)}</span></span>${on ? '<small class="onm">На рынке</small>' : ''}</button>`;
-  };
-
-  async function fetchPage(reset) {
-    if (reset) { P.page = 0; P.pages = 1; P.items = []; grid.innerHTML = ''; empty.innerHTML = '<div class="empty slim">Загрузка…</div>'; more.hidden = true; }
-    else if (P.loading || P.page >= P.pages) return;
-    const my = ++P.req; P.loading = true;
-    try {
-      const qs = new URLSearchParams({ page: P.page + 1, per_page: PK_PER_PAGE });
-      if (P.q) qs.set('q', P.q);
-      const [d] = await Promise.all([api('/api/inventory?' + qs), reset ? getMy().then((r) => {
-        P.listed = new Set((r.listings || []).map((l) => pkey(l.country, l.display)));
-      }).catch(() => {}) : null]);
-      if (my !== P.req) return;
-      const from = P.items.length;
-      P.page = d.page; P.pages = d.pages; P.items.push(...d.items);
-      if (!P.q && d.counts) P.total = d.counts.total;
-      grid.insertAdjacentHTML('beforeend', d.items.map((p, k) => cell(p, from + k)).join(''));
-      more.hidden = P.page >= P.pages;
-      empty.innerHTML = P.items.length ? '' : (P.total === 0 && !P.q
-        ? '<div class="empty slim"><b>Склад пуст</b>Прокрутите номер — и выберите его для топа.</div>'
-        : '<div class="empty slim"><b>Ничего не найдено</b>Измените запрос</div>');
-    } catch (e) {
-      if (my === P.req) { empty.innerHTML = `<div class="empty slim">${esc(e.message)}</div>`; }
-    } finally { if (my === P.req) P.loading = false; }
-  }
-
-  let t;
-  m.$('#pk-q').addEventListener('input', (e) => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => { P.q = v; fetchPage(true); }, 400); });
-  more.onclick = () => fetchPage(false);
-
-  const save = async (payload, okText) => {
-    if (P.busy) return; P.busy = true;
-    try {
-      const r = await api('/api/top/featured', { method: 'POST', body: payload });
-      put('feat', r.featured || null);
-      staleAll();
-      haptic.ok(); toast(okText);
-      m.close();
-      load(true);
-    } catch (e) { haptic.err(); toast(e.message); }
-    finally { P.busy = false; }
-  };
-  grid.addEventListener('click', (e) => {
-    const c = e.target.closest('[data-k]'); if (!c) return;
-    const p = P.items[+c.dataset.k]; if (!p) return;
-    if (P.listed.has(pkey(p.country, p.display))) { haptic.err(); return toast('Номер выставлен на рынок. Сначала снимите его с продажи.'); }
-    save({ country: p.country, display: p.display }, 'Номер выбран для топа');
-  });
-  clr.onclick = () => save({ display: '' }, 'Номер убран из топа');
-  fetchPage(true);
-}

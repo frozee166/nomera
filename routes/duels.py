@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from pymongo import ReturnDocument
 
 import cars_data
+from services import top_car
 import duel_config as dc
 import issuing as iss
 from services import race
@@ -101,13 +102,20 @@ def _bonus_of(plate: dict | None) -> float:
     return race.plate_bonus(plate["rarity"]) if plate else 0.0
 
 
-def _side(car_id: int, plate: dict | None, bonus: float) -> dict:
-    """Машина участника: данные каталога, установленный номер (или null), бонус."""
+def _side(car_id: int, plate: dict | None, bonus: float, user: dict | None = None) -> dict:
+    """Машина участника: данные каталога, установленный номер (или null), бонус.
+    profile_car_view (шаг 13А): ракурс из профиля игрока, если в заезде его машина профиля,
+    иначе null (клиент рисует спереди)."""
+    car = cars_data.get_car(car_id)
+    view = None
+    if user and car and user.get("profile_car_id") == car_id:
+        view = top_car.profile_view(car, user.get("profile_car_view"))
     return {
-        "car": cars_data.public_car(cars_data.get_car(car_id)),
+        "car": cars_data.public_car(car),
         "plate": iss.public_plate(plate) if plate else None,
         "bonus": bonus,
         "bonus_pct": round(bonus * 100, 2),
+        "profile_car_view": view,
     }
 
 
@@ -123,7 +131,7 @@ async def _defense_card(uid: int, user: dict, docs: list[dict]) -> dict:
     gdoc = next(d for d in docs if d["car_id"] == car_id)
     plate = await _installed_plate(uid, gdoc)
     return {"car_id": car_id, "is_auto": car_id != user.get("duel_car_id"),
-            "side": _side(car_id, plate, _bonus_of(plate))}
+            "side": _side(car_id, plate, _bonus_of(plate), user)}
 
 
 # ------------------------------------------------------------------ подбор соперника
@@ -141,7 +149,7 @@ async def _load_candidates(user_ids: list[int]) -> list[dict]:
     users = {u["telegram_id"]: u async for u in get_users().find(
         {"telegram_id": {"$in": user_ids}},
         {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1, "vip_until": 1, "is_vip": 1,
-         "duel_car_id": 1})}
+         "duel_car_id": 1, "profile_car_id": 1, "profile_car_view": 1})}
     by_user: dict[int, list[dict]] = {}
     async for g in get_garage().find({"user_id": {"$in": user_ids}},
                                      {"user_id": 1, "car_id": 1, "plate_id": 1}):
@@ -181,7 +189,9 @@ async def _find_real_opponent(uid: int, my_tier: int) -> dict | None:
             return {"is_bot": False, "user_id": u["telegram_id"], "bot_name": None,
                     "nickname": u["nickname"], "avatar": u["avatar"],
                     "level": _level(u)["level"], "is_vip": is_vip_active(u),
-                    "car_id": c["car_id"], "plate": plate, "bonus": _bonus_of(plate)}
+                    "car_id": c["car_id"], "plate": plate, "bonus": _bonus_of(plate),
+                    "profile": {"profile_car_id": u.get("profile_car_id"),
+                                "profile_car_view": u.get("profile_car_view")}}
     return None
 
 
@@ -191,7 +201,7 @@ def _make_bot(my_tier: int, my_level: int) -> dict:
     name = _rng.choice(dc.BOT_NAMES)
     return {"is_bot": True, "user_id": None, "bot_name": name, "nickname": name,
             "avatar": dr.bot_avatar(name, AVATAR_IDS), "level": dr.bot_level(my_level, _rng),
-            "is_vip": False, "car_id": car["car_id"], "plate": None, "bonus": 0.0}
+            "is_vip": False, "car_id": car["car_id"], "plate": None, "bonus": 0.0, "profile": None}
 
 
 # ------------------------------------------------------------------ чтение
@@ -344,7 +354,8 @@ async def preview(body: CarIn, tg: dict = Depends(get_current_user)):
     plate = await _installed_plate(uid, gdoc)
     bonus = _bonus_of(plate)
     data = await asyncio.to_thread(race.car_preview, body.car_id, bonus)
-    return {"mine": _side(body.car_id, plate, bonus), "preview": data,
+    me = await _get_user(uid, {"profile_car_id": 1, "profile_car_view": 1})
+    return {"mine": _side(body.car_id, plate, bonus, me), "preview": data,
             "distance_m": rc.DUEL_DISTANCE_M}
 
 
@@ -448,8 +459,8 @@ async def start_duel(body: CarIn, tg: dict = Depends(get_current_user)):
         "duel_id": str(duel_id),
         "opponent": {"nickname": opp["nickname"], "avatar": opp["avatar"], "level": opp["level"],
                      "is_vip": opp["is_vip"], "is_bot": opp["is_bot"]},
-        "attacker": _side(body.car_id, my_plate, my_bonus),
-        "defender": _side(opp["car_id"], opp["plate"], opp["bonus"]),
+        "attacker": _side(body.car_id, my_plate, my_bonus, user),
+        "defender": _side(opp["car_id"], opp["plate"], opp["bonus"], opp["profile"]),
         "result": {"winner": duel_doc["winner"], "won": won,
                    "attacker": res["a"], "defender": res["b"]},
         "timeline": res["timeline"],

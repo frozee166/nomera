@@ -1,5 +1,6 @@
 """Топ игроков: GET /api/top, GET /api/top/me, GET /api/top/search,
-GET|POST /api/top/featured, GET /api/top/plates.
+GET|POST /api/top/featured (устарело, заглушки), GET /api/top/plates.
+Машина и номер в карточках — машина профиля игрока (шаг 13А, routes/profile.py).
 
 Рейтинги: «По очкам» (users.score, считается services/score.py), «По лаврам» (users.laurels),
 «По прокруткам» (users.total_spins), «По дуэлям» (users.duel_wins, затем доля побед duel_winrate;
@@ -17,17 +18,14 @@ import time
 from collections import deque
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
 
 import game_config as gc
-import rarity as rr
 import cars_data
-import issuing as iss
 from auth import get_current_user
 from db import get_garage, get_plates, get_users
-from routes.profile import is_vip_active, level_info
+from routes.profile import public_profile_car, is_vip_active, level_info
 from services.score import recalc_score
-from services.top_car import choose_display_car
+from services import top_car
 
 log = logging.getLogger("nomer-club.top")
 router = APIRouter(prefix="/api", tags=["top"])
@@ -43,8 +41,7 @@ ERR_KIND = "Неизвестный рейтинг. Доступны: score, laur
 
 _USER_FIELDS = {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1, "vip_until": 1,
                 "is_vip": 1, "score": 1, "laurels": 1, "total_spins": 1, "plates_count": 1,
-                "featured": 1, "created_at": 1, "duel_wins": 1, "duel_losses": 1, "duel_winrate": 1,
-                "duel_car_id": 1}
+                "created_at": 1, "duel_wins": 1, "duel_losses": 1, "duel_winrate": 1}
 
 
 # ---------- Защита от частых запросов (в памяти процесса) ----------
@@ -89,13 +86,6 @@ def _clamp_limit(limit: int, default_max: int) -> int:
     return min(default_max, max(1, limit))
 
 
-def _public_featured(feat: dict | None) -> dict | None:
-    if not feat:
-        return None
-    return {"display": feat.get("display"), "country": feat.get("country"),
-            "rarity": feat.get("rarity"), "region": feat.get("region")}
-
-
 def _card(doc: dict, place: int, field: str) -> dict:
     """Карточка игрока. _tid — служебный telegram_id для публичного id и is_me."""
     return {
@@ -111,32 +101,31 @@ def _card(doc: dict, place: int, field: str) -> dict:
         "duel_wins": doc.get("duel_wins") or 0,
         "duel_losses": doc.get("duel_losses") or 0,
         "duel_winrate": round((doc.get("duel_winrate") or 0) * 100, 1),  # проценты
-        "featured": _public_featured(doc.get("featured")),
+        # Устарело (шаг 13А): номер для топа больше не выбирается и не показывается.
+        # Ключ остаётся всегда null, чтобы старые клиенты в кеше телефонов не падали
+        "featured": None,
         "_tid": doc["telegram_id"],
-        "_duel_car_id": doc.get("duel_car_id"),
     }
 
 
 def _out(card: dict, uid: int) -> dict:
-    out = {k: v for k, v in card.items() if k not in {"_tid", "_duel_car_id"}}
+    out = {k: v for k, v in card.items() if k != "_tid"}
     out["id"] = card["_tid"]
     out["is_me"] = card["_tid"] == uid
     return out
 
 
-def _public_car_with_plate(catalog_car: dict | None, plate: dict | None) -> tuple[dict | None, dict | None]:
-    """Возвращает машину в формате каталога/гаража и установленный номер отдельно."""
-    if catalog_car is None:
-        return None, None
-    return cars_data.public_car(catalog_car, owned=True), iss.public_plate(plate) if plate else None
-
-
 async def _attach_cars(cards: list[dict]) -> None:
-    """Обогащает карточки машиной пакетно: один запрос в garage и максимум один в plates."""
+    """Машина профиля (шаг 13А) в карточки, пакетно: users, garage и максимум один запрос в plates.
+    car, car_plate и profile_car_view в той же форме, что у POST /api/profile/car.
+    Выбор читается из users при каждом запросе (список топа кэшируется, а выбор должен
+    появляться сразу)."""
     if not cards:
         return
 
     ids = [card["_tid"] for card in cards]
+    choice = {u["telegram_id"]: u async for u in get_users().find(
+        {"telegram_id": {"$in": ids}}, {"telegram_id": 1, "profile_car_id": 1, "profile_car_view": 1})}
     garage_by_user: dict[int, list[dict]] = {}
     async for item in get_garage().find(
         {"user_id": {"$in": ids}},
@@ -146,9 +135,8 @@ async def _attach_cars(cards: list[dict]) -> None:
 
     catalog = {car["car_id"]: car for car in cars_data.all_cars()}
     chosen_by_user = {
-        card["_tid"]: choose_display_car(
-            card.get("_duel_car_id"), garage_by_user.get(card["_tid"], []), catalog
-        )
+        card["_tid"]: top_car.choose_profile_car(
+            choice.get(card["_tid"], {}), garage_by_user.get(card["_tid"], []), catalog)
         for card in cards
     }
     plate_ids = list({item["plate_id"] for item in chosen_by_user.values()
@@ -164,12 +152,9 @@ async def _attach_cars(cards: list[dict]) -> None:
     for card in cards:
         garage_car = chosen_by_user.get(card["_tid"])
         catalog_car = catalog.get(garage_car["car_id"]) if garage_car else None
-        if not garage_car or not catalog_car:
-            card["car"] = None
-            card["car_plate"] = None
-            continue
-        plate = plates_by_id.get(garage_car.get("plate_id"))
-        card["car"], card["car_plate"] = _public_car_with_plate(catalog_car, plate)
+        plate = plates_by_id.get(garage_car.get("plate_id")) if garage_car else None
+        view = choice.get(card["_tid"], {}).get("profile_car_view")
+        card.update(public_profile_car(catalog_car, plate, view))
 
 
 async def _place(field: str, doc: dict) -> int:
@@ -251,6 +236,7 @@ async def top_me(kind: str = "score", tg: dict = Depends(get_current_user)):
             "kind": kind, "coming_soon": False,
             "car": card["car"],
             "car_plate": card["car_plate"],
+            "profile_car_view": card["profile_car_view"],
             "place": place, "value": doc.get("duel_wins") or 0,
             "in_top": place is not None and place <= gc.TOP_LIMIT_MAX, "top_limit": gc.TOP_LIMIT_MAX,
             "duel_wins": doc.get("duel_wins") or 0, "duel_losses": doc.get("duel_losses") or 0,
@@ -269,6 +255,7 @@ async def top_me(kind: str = "score", tg: dict = Depends(get_current_user)):
         "kind": kind, "coming_soon": False,
         "car": card["car"],
         "car_plate": card["car_plate"],
+        "profile_car_view": card["profile_car_view"],
         "place": place, "value": doc.get(field) or 0,
         "in_top": place <= gc.TOP_LIMIT_MAX, "top_limit": gc.TOP_LIMIT_MAX,
         "score": doc.get("score") or 0, "plates_count": doc.get("plates_count") or 0,
@@ -304,64 +291,24 @@ async def top_search(q: str, kind: str = "score", tg: dict = Depends(get_current
     return {"items": [_out(card, tg["id"]) for card in cards]}
 
 
-# ---------- Номер для показа в топе ----------
-class FeaturedIn(BaseModel):
-    country: str | None = None
-    display: str | None = None   # пустое значение = убрать номер из карточки
+# ---------- Номер для показа в топе: устарело (шаг 13А) ----------
+# В топе показывается номер, установленный на машину профиля. Эндпоинты оставлены заглушками
+# для старых клиентов в кеше телефонов. Данные users.featured не удаляются (их по-прежнему
+# сбрасывает services/score.py), но нигде не показываются.
+ERR_FEATURED_GONE = ("Номер для топа больше не выбирается: в топе показывается номер "
+                     "с машины в профиле. Поставьте машину в профиль в гараже.")
 
 
 @router.get("/top/featured")
 async def get_featured(tg: dict = Depends(get_current_user)):
-    """Мой выбранный номер (если он всё ещё мой; иначе выбор сбрасывается)."""
-    uid = tg["id"]
-    doc = await _my_doc(uid)
-    feat = doc.get("featured")
-    if feat and not await get_plates().find_one(
-            {"owner_id": uid, "country": feat.get("country"), "key": feat.get("key")}, {"_id": 1}):
-        await get_users().update_one({"telegram_id": uid}, {"$unset": {"featured": ""}})
-        feat = None
-    return {"featured": _public_featured(feat)}
+    """Устарело: всегда {"featured": null}."""
+    return {"featured": None}
 
 
 @router.post("/top/featured")
-async def set_featured(body: FeaturedIn, tg: dict = Depends(get_current_user)):
-    """Выбрать свой номер для карточки в топе. Только свой и не выставленный на рынок.
-    Пустой display убирает выбор."""
-    _rate_limit(tg["id"])
-    uid = tg["id"]
-    users, plates = get_users(), get_plates()
-
-    display = (body.display or "").strip()[:32]
-    if not display:
-        res = await users.update_one({"telegram_id": uid}, {"$unset": {"featured": ""}})
-        if res.matched_count == 0:
-            raise HTTPException(404, ERR_NO_PROFILE)
-        _cache.clear()
-        return {"featured": None}
-
-    country = (body.country or "").strip().upper()
-    if country not in rr.COUNTRIES:
-        raise HTTPException(400, "Выберите страну номера из списка.")
-    plate = await plates.find_one(
-        {"owner_id": uid, "country": country, "display": {"$in": [display, display.upper()]}},
-        {"display": 1, "country": 1, "key": 1, "rarity": 1, "region": 1, "listed": 1})
-    if plate is None:
-        raise HTTPException(404, "Такого номера нет на вашем складе.")
-    if plate.get("listed"):
-        raise HTTPException(400, "Этот номер выставлен на рынок. Сначала снимите его с продажи.")
-
-    feat = {"country": plate["country"], "key": plate["key"], "display": plate["display"],
-            "rarity": plate["rarity"], "region": plate.get("region")}
-    res = await users.update_one({"telegram_id": uid}, {"$set": {"featured": feat}})
-    if res.matched_count == 0:
-        raise HTTPException(404, ERR_NO_PROFILE)
-    # Если номер успели продать или сжечь между проверкой и записью, выбор не оставляем
-    if not await plates.find_one({"owner_id": uid, "country": feat["country"], "key": feat["key"]},
-                                 {"_id": 1}):
-        await users.update_one({"telegram_id": uid}, {"$unset": {"featured": ""}})
-        raise HTTPException(409, "Номер изменился во время запроса. Попробуйте ещё раз.")
-    _cache.clear()  # чтобы выбор появился в топе сразу, а не через минуту
-    return {"featured": _public_featured(feat)}
+async def set_featured(tg: dict = Depends(get_current_user)):
+    """Устарело: выбор номера для топа отключён."""
+    raise HTTPException(410, ERR_FEATURED_GONE)
 
 
 # ---------- Топ номеров ----------
