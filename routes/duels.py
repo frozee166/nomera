@@ -259,7 +259,9 @@ def _history_item(uid: int, d: dict, people: dict) -> dict:
         "role": "attacker" if is_att else "defender",
         "result": "win" if won else "lose",
         "opponent": {"nickname": opp_name or "Игрок", "avatar": opp_avatar,
-                     "is_bot": bool(d.get("is_bot")) and is_att},
+                     "is_bot": bool(d.get("is_bot")) and is_att,
+                     # шаг 17: Telegram ID соперника для профиля; у бота null
+                     "id": None if d.get("is_bot") and is_att else other_id},
         "my_car": car_ref(my_car), "opponent_car": car_ref(opp_car),
         "my_time": my_t, "opponent_time": opp_t,
         "my_speed": my_v, "opponent_speed": opp_v,
@@ -458,7 +460,8 @@ async def start_duel(body: CarIn, tg: dict = Depends(get_current_user)):
         "ok": True,
         "duel_id": str(duel_id),
         "opponent": {"nickname": opp["nickname"], "avatar": opp["avatar"], "level": opp["level"],
-                     "is_vip": opp["is_vip"], "is_bot": opp["is_bot"]},
+                     "is_vip": opp["is_vip"], "is_bot": opp["is_bot"],
+                     "id": opp["user_id"]},   # шаг 17: профиль соперника; у бота null
         "attacker": _side(body.car_id, my_plate, my_bonus, user),
         "defender": _side(opp["car_id"], opp["plate"], opp["bonus"], opp["profile"]),
         "result": {"winner": duel_doc["winner"], "won": won,

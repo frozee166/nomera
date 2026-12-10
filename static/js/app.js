@@ -23,6 +23,7 @@ import { hasModals, closeTopModal } from './car-view.js';   // общий выб
 import { lightsGarlandSVG } from './festive.js';
 import { sfx } from './sound.js';
 import { refreshProfileCar } from './profile-car.js';
+import { openPlayerProfile } from './player-profile.js';
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -192,6 +193,16 @@ $('#nav').onclick = (e) => {
 };
 document.addEventListener('screen', (e) => openScreen(e.detail));   // из сетки «Все разделы»
 // Системная «Назад»: сначала закрываем окно выбора номеров (без изменений), затем окна машин, иначе выходим из экрана
+/* Ник-ссылка (api.js nickLink, шаг 17): открывает профиль игрока. Фаза захвата: строка или карточка
+   под ником своё действие не выполняет. Enter/пробел — для клавиатуры. */
+const openNick = (e) => {
+  const b = e.target.closest?.('[data-player-id]'); if (!b) return;
+  if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault(); e.stopPropagation();
+  openPlayerProfile(b.dataset.playerId);
+};
+document.addEventListener('click', openNick, true);
+document.addEventListener('keydown', openNick, true);
 tg?.BackButton?.onClick?.(() => (isPlatePickerOpen() ? closePlatePicker(false) : hasModals() ? closeTopModal() : closeScreen()));
 
 // Один делегированный обработчик: звук только на явном интерактивном элементе.

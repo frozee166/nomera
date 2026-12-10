@@ -1,5 +1,5 @@
 /* Раздел «Друзья»: ссылка-приглашение, награды, статистика, список приглашённых */
-import { $, api, esc, tg, toast, haptic } from './api.js';
+import { $, api, esc, nickLink, tg, toast, haptic } from './api.js';
 import { avatarSvg } from './profile.js';
 import { plural } from './bonuses.js';
 
@@ -31,7 +31,7 @@ async function copyText(text) {
 function friendRow(f) {
   const ok = f.brought_bonus;
   return `<div class="friend"><div class="fa">${avatarSvg(f.avatar)}</div>
-    <div class="fi"><b>${esc(f.nickname || 'Игрок')}</b><small>Уровень ${f.level}</small></div>
+    <div class="fi"><b>${nickLink(f.id, f.nickname || 'Игрок')}</b><small>Уровень ${f.level}</small></div>
     <span class="fb ${ok ? 'ok' : ''}">${ok ? 'принёс бонус ✓' : 'ещё не активен'}</span></div>`;
 }
 

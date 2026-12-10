@@ -2,6 +2,12 @@
 export const tg = window.Telegram?.WebApp;
 export const $ = (s, r = document) => r.querySelector(s);
 // Экранирование: ники и номера вставляем в HTML только так
+/* Ник-ссылка на профиль игрока (шаг 17): нажимается только сам ник, а не вся строка.
+   Клик ловит общий обработчик в app.js (фаза захвата), поэтому строка под ником не срабатывает.
+   Без id (бот, удалённый игрок) — просто текст. */
+export const nickLink = (id, nick) => (id
+  ? `<span class="nick-link" role="button" tabindex="0" data-player-id="${esc(id)}">${esc(nick)}</span>`
+  : esc(nick));
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const hf = tg?.HapticFeedback;

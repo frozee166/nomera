@@ -22,7 +22,7 @@ import issuing as iss
 import trade_config as tc
 from auth import get_current_user
 from db import get_garage, get_plates, get_trades, get_users
-from services import history
+from services import history, likes
 from services.score import recalc_score
 
 router = APIRouter(prefix="/api", tags=["inventory"])
@@ -142,6 +142,7 @@ async def delete_plate(body: DeleteIn, tg: dict = Depends(get_current_user)):
                                       session=session)
         if res.deleted_count != 1:
             raise HTTPException(409, ERR_CHANGED)
+        await likes.drop_plate_likes(session, [plate])   # лайки номера уходят вместе с ним (шаг 17)
         await history.record(session, history.PLATE_DELETED, [history.plate_obj(plate)],
                              from_id=uid, to_id=None, ref_coll="plates", ref_id=plate["_id"],
                              created_at=now)

@@ -123,6 +123,25 @@ def plate_owner_periods(idx: int, me: dict) -> tuple[list[dict], bool]:
     ], True
 
 
+def player_plate_rows(pid: int, n: int, likes_state: dict) -> list[dict]:
+    """Номера игрока для профиля (шаг 17): закреплённые, на рынке, на машине, лайки.
+    likes_state: (kind, target) -> поставил ли лайк текущий игрок (меняет счётчик на 1)."""
+    rows = []
+    for i, base in enumerate(plates(n)):
+        key = f"{base['key']}-{pid % 1000}"
+        pid_ = f"{base['country']}:{key}"
+        liked = likes_state.get(("plate", pid_), None)
+        base_likes = (i * 13) % 17 if i % 4 else 0
+        likes = base_likes + (1 if liked else 0)
+        rows.append({**public_plate({**base, "id": pid_}),
+                     "region_name": REGION_NAMES.get((base["country"], base.get("region"))),
+                     "pinned": i in (4, 9), "_pin_order": {4: 2, 9: 1}.get(i, 0), "_i": i,
+                     "state": "market" if i % 11 == 5 else "car" if i % 9 == 4 else "free",
+                     "likes": likes, "liked_by_me": bool(liked),
+                     "rarity_rank": RARITIES.index(base["rarity"]) if base["rarity"] in RARITIES else 0})
+    return rows
+
+
 def public_plate(plate: dict | None) -> dict | None:
     if not plate:
         return None
@@ -192,6 +211,7 @@ def scenario_state(scenario: str) -> dict:
                 "owned_plates": [],
                 "pinned": {},            # склад (шаг 16): id номера -> порядковый номер закрепления
                 "deleted_plates": set(),
+                "likes": {},             # профиль (шаг 17): (kind, target) -> лайк текущего игрока
                 "market_purchases": [],
                 "purchased_listing_ids": set(),
                 "duel_starts": 0,
@@ -241,8 +261,8 @@ def listing_rows(n: int, mine: bool = False) -> list[dict]:
         p = ps[i]
         listing_id = f"{'my-' if mine else ''}listing-{i+1}"
         result.append({**p, "id": listing_id, "listing_id": listing_id,
-                       "seller_id": PLAYER_ID if mine else PLAYER_ID + i + 2,
-                       "seller_nickname": "Demo_Racer" if mine else NAMES[i % len(NAMES)],
+                       "seller_id": PLAYER_ID if mine else PLAYER_ID + 2 + i % 5,
+                       "seller_nickname": "Demo_Racer" if mine else NAMES[1 + i % 5],
                        "seller_avatar": "car", "seller_level": 5 + i % 20,
                         "price": 250 + (i % 30) * 125, "is_mine": mine,
                         "is_favorite": i % 4 == 0,
@@ -291,6 +311,7 @@ def trade_rows(n: int, direction: str) -> list[dict]:
         rows.append({"id": f"trade-{direction}-{i}", "from_id": PLAYER_ID + (0 if direction == "incoming" else 2),
                      "to_id": PLAYER_ID if direction == "incoming" else PLAYER_ID + 2,
                      "from": {"id": PLAYER_ID + i + 2, "nickname": NAMES[(i + 1) % len(NAMES)], "avatar": "car", "level": 10},
+                     "other": {"id": PLAYER_ID + 2 + i % 5, "nickname": NAMES[1 + i % 5], "avatar": "car", "level": 10},
                      "to": {"id": PLAYER_ID, "nickname": "Demo_Racer", "avatar": "car", "level": 8},
                      "from_player": {"nickname": NAMES[(i + 1) % len(NAMES)], "avatar": "car", "level": 10},
                      "to_player": {"nickname": "Demo_Racer", "avatar": "car", "level": 8},
@@ -639,7 +660,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                       "profile", "register", "top/featured", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
                       "garage/plate", "garage/plate/remove", "profile/car", "duels/preview", "duels/defense", "duels/start", "trades/create",
                       "trades/notify", "dm/send", "dm/hide", "dm/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch",
-                      "workshop/craft", "upgrader/preview", "upgrader/run", "inventory/pin", "inventory/delete"}
+                      "workshop/craft", "upgrader/preview", "upgrader/run", "inventory/pin", "inventory/delete", "likes"}
         get_paths.update({"garage/plate-candidates", "workshop/recipes", "upgrader/config"})
         parts = path.split("/")
         car_detail_id = None
@@ -653,10 +674,14 @@ class PreviewHandler(BaseHTTPRequestHandler):
         top_player_id = None
         if len(parts) == 3 and parts[:2] == ["top", "player"] and parts[2].isascii() and parts[2].isdecimal():
             top_player_id = int(parts[2])
+        profile_plates_id = None   # шаг 17: номера игрока в профиле
+        if len(parts) == 3 and parts[0] == "players" and parts[2] == "plates" and parts[1].isascii() and parts[1].isdecimal():
+            profile_plates_id = int(parts[1])
         trade_action = (len(parts) == 3 and parts[0] == "trades" and bool(parts[1])
                         and parts[2] in {"accept", "decline", "cancel"})
         allowed = set()
-        if path in get_paths or car_detail_id is not None or trade_player_plates or top_player_id is not None or owners_plate_id is not None:
+        if (path in get_paths or car_detail_id is not None or trade_player_plates or top_player_id is not None
+                or owners_plate_id is not None or profile_plates_id is not None):
             allowed.add("GET")
         if path in post_paths or trade_action:
             allowed.add("POST")
@@ -942,11 +967,61 @@ class PreviewHandler(BaseHTTPRequestHandler):
             found = next((p for p in players(200) if p["id"] == top_player_id), None)
             if found is None:
                 return self._json({"error": "Игрок не найден."}, 404)
+            liked = preview_state["likes"].get(("player", str(top_player_id)), False)
+            i = found["place"] - 1
             return self._json({**found, "blocked_by_them": top_player_id == PLAYER_ID + 3,
-                               "blocked_by_me": top_player_id == PLAYER_ID + 4})
+                               "blocked_by_me": top_player_id == PLAYER_ID + 4,
+                               # шаг 17: лайки профиля и число машин
+                               "likes": (0 if found["is_me"] else (top_player_id * 7) % 40) + (1 if liked else 0),
+                               "liked_by_me": bool(liked), "cars_count": 0 if found["car"] is None else 1 + i % 3})
+        if profile_plates_id is not None:   # шаг 17: номера игрока (фильтры, сортировка, закреплённые первыми)
+            found = next((p for p in players(200) if p["id"] == profile_plates_id), None)
+            if found is None:
+                return self._json({"error": "Игрок не найден."}, 404)
+            n = 0 if empty else (180 if scenario == "long" else found["plates_count"])
+            rows = player_plate_rows(profile_plates_id, n, preview_state["likes"])
+            counts = {r: sum(1 for x in rows if x["rarity"] == r) for r in RARITIES}
+            counts["total"] = len(rows)
+            if q.get("rarity"): rows = [x for x in rows if x["rarity"] == q["rarity"]]
+            if q.get("country"): rows = [x for x in rows if x["country"] == q["country"]]
+            if q.get("q"): rows = [x for x in rows if q["q"].lower().replace(" ", "") in x["display"].lower().replace(" ", "")]
+            if q.get("sort") == "likes":
+                rows.sort(key=lambda x: (-x["_pin_order"], -x["likes"], -x["rarity_rank"], x["_i"]))
+            else:
+                rows.sort(key=lambda x: (-x["_pin_order"], -x["rarity_rank"], x["_i"]))
+            for x in rows:
+                if found["is_me"]: x["liked_by_me"] = False
+            out = page([{k: v for k, v in x.items() if not k.startswith("_") and k != "rarity_rank"} for x in rows], query, 30, 50)
+            return self._json({**out, "counts": counts, "is_me": found["is_me"]})
+        if path == "likes":   # шаг 17: лайк игроку или номеру
+            kind, target, want = body.get("kind"), str(body.get("target")), bool(body.get("liked", True))
+            if kind not in ("player", "plate"):
+                return self._json({"error": "Неизвестный тип лайка."}, 400)
+            owner = int(target) if kind == "player" else None
+            if kind == "plate":
+                try:
+                    owner = PLAYER_ID if target.rsplit("-", 1)[-1] == str(PLAYER_ID % 1000) else \
+                        next(p["id"] for p in players(200) if target.endswith(f"-{p['id'] % 1000}"))
+                except StopIteration:
+                    return self._json({"error": "Номер не найден."}, 404)
+            if want and owner == PLAYER_ID:
+                return self._json({"error": "Свои номера лайкать нельзя." if kind == "plate" else "Свой профиль лайкать нельзя."}, 400)
+            if want and owner == PLAYER_ID + 3:
+                return self._json({"error": "Лайк недоступен: этот игрок вас заблокировал"}, 403)
+            if want and owner == PLAYER_ID + 4:
+                return self._json({"error": "Лайк недоступен: вы заблокировали этого игрока"}, 403)
+            with SCENARIO_STATE_LOCK:
+                if want: preview_state["likes"][(kind, target)] = True
+                else: preview_state["likes"].pop((kind, target), None)
+            if kind == "player":
+                base = (int(target) * 7) % 40
+            else:
+                idx = int(target.split(":", 1)[1].split("-")[1]) if "-" in target else 0
+                base = (idx * 13) % 17 if idx % 4 else 0
+            return self._json({"kind": kind, "target": target, "liked": want, "likes": base + (1 if want else 0)})
         if owners_plate_id is not None:   # шаг 16: история номера — периоды владения
             try:
-                idx = int(owners_plate_id.rsplit("-", 1)[-1])
+                idx = int(owners_plate_id.split(":", 1)[1].split("-")[1])   # «страна:цифры-i[-игрок]»
             except ValueError:
                 idx = 0
             me = {"id": PLAYER_ID, "nickname": own["nickname"], "avatar": own["avatar"], "level": own["level"], "is_me": True}
@@ -1203,7 +1278,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if path == "duels/history":
             duel_count = 0 if empty else (180 if scenario == "long" else 8)
             history = [{"id": f"duel-{i}", "role": "attacker" if i % 2 == 0 else "defender",
-                        "result": "win" if i % 3 else "lose", "opponent": {"nickname": NAMES[i % len(NAMES)], "avatar": "car", "is_bot": i % 2 == 0},
+                        "result": "win" if i % 3 else "lose", "opponent": {"nickname": NAMES[i % len(NAMES)], "avatar": "car", "is_bot": i % 2 == 0,
+                                                                             "id": None if i % 2 == 0 else PLAYER_ID + i % len(NAMES) + 1},
                         "my_car": {"car_id": 1, "title": CATALOG[0]["title"]}, "opponent_car": {"car_id": 2, "title": CATALOG[1]["title"]},
                         "my_time": 14.2, "opponent_time": 14.7, "laurels": 20, "xp": 15,
                         "created_at": "2026-12-05T12:00:00+00:00"} for i in range(duel_count)]
@@ -1305,7 +1381,13 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if path == "trades/notify": return self._json({"ok": True, "notify_trades": bool(body.get("enabled", True))})
         if path == "dm/threads": return self._json({"items": []})
         if path.startswith("dm/"): return self._json({"items": [], "messages": [], "ok": True})
-        if path == "friends": return self._json({"items": [], "referral_link": "https://t.me/demo_bot?start=ref_demo", "summary": {}})
+        if path == "friends":
+            fr = [] if empty else [{"id": PLAYER_ID + 2 + i, "nickname": NAMES[(i + 1) % len(NAMES)], "avatar": "car",
+                                    "level": 4 + i, "brought_bonus": i % 2 == 0} for i in range(3)]
+            return self._json({"items": [], "friends": fr, "total": len(fr), "link": "https://t.me/demo_bot?start=ref_demo",
+                               "referral_link": "https://t.me/demo_bot?start=ref_demo", "summary": {}, "paid_count": 1,
+                               "max_paid": 10, "earned_laurels": 300,
+                               "rewards": {"invited": 100, "signup": 100, "activity": 200, "activity_spins": 20}})
         if path == "bonus/daily/claim": return self._json({"ok": True, "laurels": 4500, "reward": 100})
         if path == "tasks/claim": return self._json({"ok": True, "laurels": 4500})
         if path == "snowflake/catch": return self._json({"ok": True, "laurels": 4300})

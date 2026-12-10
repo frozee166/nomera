@@ -20,6 +20,7 @@ from routes import trades as trades_route
 from routes import upgrader as upgrader_route
 from routes import workshop as workshop_route
 from services import history
+from services import likes as likes_service
 from services.antiskip_rules import make_pending
 
 ME, OTHER = 101, 202
@@ -53,7 +54,7 @@ def db(monkeypatch):
         {"_id": ObjectId(), "telegram_id": OTHER, "nickname": "Other", "laurels": 10_000, "xp": 0},
     ]
     fake.patch(monkeypatch, issuing, history, spin_route, market_route, trades_route,
-               upgrader_route, workshop_route, cars_route)
+               upgrader_route, workshop_route, cars_route, likes_service)
     for mod in (spin_route, trades_route, workshop_route, cars_route):
         monkeypatch.setattr(mod, "_rate_limit", lambda *a: None)
     monkeypatch.setattr(upgrader_route, "_rate_limit", lambda *a: None)

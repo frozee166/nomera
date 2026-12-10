@@ -25,7 +25,7 @@ from auth import get_current_user
 from db import get_plates, get_transactions, get_users, make_transaction_doc
 from plate_rules import free_plate_filter
 from routes.profile import level_info
-from services import history
+from services import history, likes
 from services.score import safe_recalc_score
 
 log = logging.getLogger("nomer-club.workshop")
@@ -240,6 +240,8 @@ async def workshop_craft(body: CraftIn, tg: dict = Depends(get_current_user)):
         if res.deleted_count != need:
             raise HTTPException(409, "Номера изменились во время запроса. Ничего не сожжено, "
                                      "попробуйте ещё раз.")
+        # Лайки сожжённых номеров удаляются вместе с ними (шаг 17)
+        await likes.drop_plate_likes(session, docs)
 
         # 4. Награда
         reward = None

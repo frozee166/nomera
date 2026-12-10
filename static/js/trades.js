@@ -1,5 +1,5 @@
 /* Экран обменов: список, история, предложения и выбор номеров. */
-import { $, api, esc, toast, haptic } from './api.js';
+import { $, api, esc, nickLink, toast, haptic } from './api.js';
 import { RARITY, RARITY_ORDER, badge, renderPlate } from './plate.js';
 import { avatarSvg, state as profile, setTradeCount, applySpin } from './profile.js';
 import { openPlatePicker } from './plate-picker.js';
@@ -74,7 +74,8 @@ export function closeTrades() {
 
 export function openTrades(box, prefill = null) {
   closeTrades();
-  const ctx = { token: ++serial, listToken: 0, box, obs: null, tab: 'incoming', page: 0, pages: 1, items: [], loading: false, busy: false, feeds: [], seen: new Set(), create: null, prefill: prefill?.player || prefill || null, source: prefill?.source || '' };
+  const ctx = { token: ++serial, listToken: 0, box, obs: null, tab: 'incoming', page: 0, pages: 1, items: [], loading: false, busy: false, feeds: [], seen: new Set(), create: null, prefill: prefill?.player || prefill || null, source: prefill?.source || '',
+    prefillWant: Array.isArray(prefill?.want) ? prefill.want : [] };   // шаг 17: номер из профиля игрока сразу в «Вы получите»
   current = ctx;
   box.innerHTML = `<section class="tr-screen">
     <header class="tr-head"><div><h1 class="h1">Обмены</h1><p class="sub-p">Предлагайте номера и лавры другим игрокам.</p></div><button class="btn tr-new" data-act="new">Новое предложение</button></header>
@@ -182,7 +183,7 @@ function miniPlates(items) {
 }
 function cardHtml(it) {
   return `<button class="tr-card" data-trade="${esc(it.id)}">
-    <div class="tr-card-top"><span class="tr-ava">${avatar(it.other?.avatar)}</span><span class="tr-person"><b>${esc(it.other?.nickname || 'Игрок')}</b><small>Уровень ${esc(it.other?.level ?? '—')}</small></span>${statusHtml(it)}</div>
+    <div class="tr-card-top"><span class="tr-ava">${avatar(it.other?.avatar)}</span><span class="tr-person"><b>${nickLink(it.other?.id, it.other?.nickname || 'Игрок')}</b><small>Уровень ${esc(it.other?.level ?? '—')}</small></span>${statusHtml(it)}</div>
     <div class="tr-pair"><span><small>Отдаёт</small>${miniPlates(it.give)}${it.give_laurels ? `<b class="tr-lau">🌿 ${esc(it.give_laurels)}</b>` : ''}</span><span><small>Получает</small>${miniPlates(it.want)}${it.want_laurels ? `<b class="tr-lau">🌿 ${esc(it.want_laurels)}</b>` : ''}</span></div>
     <div class="tr-card-foot"><small>${esc(dateText(it.created_at))}</small>${it.status === 'pending' ? `<small>Осталось ${esc(expText(it.expires_in))}</small>` : ''}</div>
   </button>`;
@@ -196,7 +197,7 @@ function showTrade(ctx, it) {
     ? '<div class="tr-actions"><button class="btn" data-do="accept" disabled>Принять</button><button class="btn ghost" data-do="decline">Отклонить</button></div>'
     : '<div class="tr-actions"><button class="btn ghost" data-do="cancel">Отозвать</button></div>') : '';
   const m = openModal(`<div class="mcard big tr-modal"><button class="mx" data-x aria-label="Закрыть">×</button><div class="mt">Предложение обмена</div>
-    <div class="tr-detail-person"><span class="tr-ava">${avatar(it.other?.avatar)}</span><span><b>${who}</b><small>Уровень ${esc(it.other?.level ?? '—')}</small></span>${statusHtml(it)}</div>
+    <div class="tr-detail-person"><span class="tr-ava">${avatar(it.other?.avatar)}</span><span><b>${nickLink(it.other?.id, it.other?.nickname || 'Игрок')}</b><small>Уровень ${esc(it.other?.level ?? '—')}</small></span>${statusHtml(it)}</div>
     <div class="tr-detail-side"><h3>${role ? 'Вы получите' : 'Вы отдаёте'}</h3><div class="tr-plates">${plates(it.give)}</div><p>🌿 Лавры: <b>${esc(it.give_laurels)}</b></p></div>
     <div class="tr-detail-side"><h3>${role ? 'Вы отдаёте' : 'Вы получите'}</h3><div class="tr-plates">${plates(it.want)}</div><p>🌿 Лавры: <b>${esc(it.want_laurels)}</b></p></div>
     <p class="tr-exp">Создано ${esc(dateText(it.created_at))}${it.status === 'pending' ? ` · истекает ${esc(dateText(it.expires_at))}` : ''}</p>
@@ -238,6 +239,8 @@ function confirmAccept(m, it) {
 
 function beginCreate(ctx, prefill) {
   ctx.create = { player: prefill?.id ? prefill : null, want: new Map(), give: new Map(), wantLaurels: 0, giveLaurels: 0, config: null, searchReq: 0, listReq: 0, targetPage: 0, targetPages: 1, targetQ: '', targetRarity: '', sending: false };
+  if (ctx.create.player) for (const p of ctx.prefillWant || []) ctx.create.want.set(plateId(p), p);
+  ctx.prefillWant = [];
   renderCreate(ctx, ctx.create.player ? 2 : 1);
 }
 

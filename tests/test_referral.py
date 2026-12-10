@@ -73,7 +73,8 @@ def test_cap_filter_matches_users_without_counter():
 # ---------- Список друзей ----------
 def test_friend_view_brought_bonus():
     v = friends.friend_view({"nickname": "Ivan", "avatar": "a1", "level": 3, "referral_bonus_paid": True})
-    assert v == {"nickname": "Ivan", "avatar": "a1", "level": 3, "brought_bonus": True}
+    assert v == {"id": None, "nickname": "Ivan", "avatar": "a1", "level": 3, "brought_bonus": True}
+    assert friends.friend_view({"telegram_id": 7, "nickname": "Ivan"})["id"] == 7
 
 
 def test_friend_view_not_yet_active():

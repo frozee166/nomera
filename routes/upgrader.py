@@ -32,7 +32,7 @@ import rarity as rr
 from auth import get_current_user
 from db import get_plates, get_upgrade_log, get_users, get_transactions, make_transaction_doc
 from plate_rules import free_plate_filter
-from services import history
+from services import history, likes
 from services.score import safe_recalc_score
 
 log = logging.getLogger("nomer-club.upgrader")
@@ -302,6 +302,8 @@ async def upgrader_run(body: RunIn, tg: dict = Depends(get_current_user)):
         if res.deleted_count != len(docs):
             raise HTTPException(409, "Номера изменились во время запроса. Ничего не сожжено, "
                                      "попробуйте ещё раз.")
+        # Лайки сожжённых номеров удаляются вместе с ними (шаг 17)
+        await likes.drop_plate_likes(session, docs)
 
         # 5. Награда при успехе
         reward = None

@@ -5,8 +5,8 @@
 import { api, esc } from './api.js';
 import { COUNTRIES, flag, renderLargePlate, updatePlateSnow } from './plate.js';
 import { avatarSvg } from './profile.js';
-import { openModal } from './car-view.js';
-import { openPlayerById } from './top.js';
+import { openPlayerProfile } from './player-profile.js';
+import { openModal, openStacked } from './car-view.js';
 import { fmtNum } from './market.js';
 
 const PAGE = 20;
@@ -39,7 +39,12 @@ function rowHtml(it) {
       <span class="ph-how">${howText(it.how)}</span></span></li>`;
 }
 
+// Окно в общем стеке (шаг 17): история того же номера, уже открытая ниже, не дублируется
 export function openPlateHistory(plate) {
+  return openStacked(`plate:${plate.id}`, () => buildHistory(plate));
+}
+
+function buildHistory(plate) {
   const m = openModal(`<div class="mcard ph"><div class="ph-head"><button class="ph-back" data-x>‹ Назад</button><div class="ph-title">История номера</div></div>
     <div class="mplate ph-plate">${renderLargePlate(plate)}</div>
     <div class="ph-geo">${flag(plate.country)}<span>${esc(COUNTRIES[plate.country]?.name ?? plate.country)}${plate.region_name ? ` · ${esc(plate.region_name)}` : ''}</span></div>
@@ -49,7 +54,7 @@ export function openPlateHistory(plate) {
   const st = { cursor: null, loading: false, done: false };
 
   body.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-player]'); if (b) { openPlayerById(Number(b.dataset.player)); return; }
+    const b = e.target.closest('[data-player]'); if (b) { openPlayerProfile(b.dataset.player); return; }
     if (e.target.closest('[data-retry]')) { body.innerHTML = '<div class="ph-sk"><i></i><i></i><i></i></div>'; load(); }
   });
 

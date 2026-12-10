@@ -22,8 +22,8 @@ import db
 from services import race, realtime
 from bot import create_bot, dp
 from routes import (admin, blocks, bonus, cars, dm, duels, friends, garage, history, info,
-                    inventory, market, profile, reports, spin, tasks, top, trades, upgrader,
-                    workshop)
+                    inventory, market, players, profile, reports, spin, tasks, top, trades,
+                    upgrader, workshop)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -170,6 +170,7 @@ app.include_router(dm.router)
 app.include_router(reports.router)
 app.include_router(history.router)   # журнал событий (шаг 13Б)
 app.include_router(inventory.router)   # склад: закрепить и удалить номер (шаг 16)
+app.include_router(players.router)   # профиль игрока: номера игрока и лайки (шаг 17)
 app.include_router(reports.admin_router)
 app.include_router(admin.router)   # тестовая админка: только для ADMIN_TG_IDS, остальным 404
 

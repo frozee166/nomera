@@ -75,3 +75,30 @@ def test_plate_create_delete_and_owner_changes_are_known():
     assert dict(found) == KNOWN_PLATE_WRITES, (
         "Изменились места, где номер создаётся, удаляется или меняет владельца. "
         "Решите, пишет ли новое место событие в history_events, и обновите KNOWN_PLATE_WRITES.")
+
+
+# ---------- Шаг 17: лайки номера удаляются вместе с номером ----------
+_PLATE_DELETE = re.compile(_PLATES + r"\s*\.\s*(?:delete_one|delete_many|find_one_and_delete|"
+                           r"replace_one|find_one_and_replace|bulk_write|drop)\b")
+_DROP_LIKES = re.compile(r"\bdrop_plate_likes\s*\(")
+# Сценарий гонки рынка на отдельной тестовой базе (чистит свои тестовые номера; лайков там нет)
+_NO_LIKES_FILES = {"tools/race_buy.py"}
+
+
+def test_every_plate_delete_drops_its_likes():
+    """Каждое место, где номер удаляется из plates (склад, апгрейдер, мастерская), обязано в той
+    же транзакции удалить его лайки (services/likes.drop_plate_likes): иначе при повторной
+    выдаче того же (страна, ключ) вернутся чужие лайки."""
+    deletes, drops = Counter(), Counter()
+    for rel, src in _py_files():
+        if n := len(_PLATE_DELETE.findall(src)):
+            deletes[rel] = n
+        if rel != "services/likes.py" and (n := len(_DROP_LIKES.findall(src))):
+            drops[rel] = n
+    assert set(deletes) == {"routes/inventory.py", "routes/upgrader.py", "routes/workshop.py",
+                            *_NO_LIKES_FILES}, (
+        "Появилось новое место удаления номера: добавьте в его транзакцию "
+        "likes.drop_plate_likes(session, номера) и обновите этот тест.")
+    for rel, n in deletes.items():
+        if rel not in _NO_LIKES_FILES:
+            assert drops[rel] >= n, f"{rel}: удаление номера без likes.drop_plate_likes"

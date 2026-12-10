@@ -1,5 +1,5 @@
 /* Окно «Поиск владельца номера»: GET /api/plates/lookup */
-import { $, api, esc, haptic } from './api.js';
+import { $, api, esc, nickLink, haptic } from './api.js';
 import { COUNTRIES, badge, flag } from './plate.js';
 import { LAU, busy, confirmBuy, fmtNum, hideModal, plateHtml, regionOf, showModal } from './market.js';
 import { state } from './profile.js';
@@ -49,7 +49,7 @@ export function openLookup() {
     res.innerHTML = `<div class="lk-card r-${esc(d.rarity)}">
       <div class="mplate">${plateHtml(it, 'lg')}</div><div class="cen">${badge(d.rarity, 'lg')}</div>
       <div class="mrow">${flag(d.country)}${esc(COUNTRIES[d.country]?.name ?? d.country)}</div>
-      <div class="mrow">Владелец: <b>${esc(d.owner_nickname ?? '—')}</b>${mine ? ' <em class="mine">Это вы</em>' : ''}</div>
+      <div class="mrow">Владелец: <b>${mine ? esc(d.owner_nickname) : nickLink(d.owner_id, d.owner_nickname ?? '—')}</b>${mine ? ' <em class="mine">Это вы</em>' : ''}</div>
       ${d.owner_level != null ? `<div class="mrow dim">Уровень ${esc(d.owner_level)}</div>` : ''}
       ${d.owner_id && !mine ? '<button class="btn ghost lk-trade" id="lk-trade">Предложить обмен</button>' : ''}
       ${d.listed && d.price != null

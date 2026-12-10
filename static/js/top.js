@@ -6,7 +6,8 @@
 import { $, api, esc, toast, haptic, soon } from './api.js';
 import { avatarSvg } from './profile.js';
 import { renderPlate, badge } from './plate.js';
-import { renderCar, renderCarViewer } from './car-view.js';
+import { renderCar, openModal as cvOpenModal } from './car-view.js';
+import { openPlayerProfile } from './player-profile.js';
 
 const TTL = 30000;          // клиентский кэш: старше 30 секунд — обновляем при возвращении на вкладку
 const LIMIT = 200;          // длина топа игроков
@@ -46,19 +47,12 @@ const val = (v, kind, it) => (kind === 'duels'
   : `<b>${fmt(v)}</b><small>${KINDS[kind].unit(v)}</small>`);
 const sk = (n) => Array.from({ length: n }, () => '<div class="tp-row sk"><i style="height:46px;width:100%"></i></div>').join('');
 
-/* ---------- Окна (используем существующие .modal / .mcard / .mx) ---------- */
+/* ---------- Окна (используем существующие .modal / .mcard / .mx) ----------
+   Шаг 17: общий openModal из car-view.js, чтобы профиль игрока (полноэкранный) открывался поверх
+   окна поиска, а «Назад» Telegram закрывал верхнее окно. */
 function openModal(html, cls = '', full = false) {
-  const el = document.createElement('div');
-  el.className = 'modal show ' + (full ? 'full' : 'top');   // full — на весь экран, как окна рынка
-  el.innerHTML = `<div class="mcard ${cls}"><button class="mx" aria-label="Закрыть">×</button>${html}</div>`;
-  document.body.appendChild(el);
-  document.body.classList.add('modal-open');
-  const close = () => {
-    el.remove();
-    if (!document.querySelector('.modal.show')) document.body.classList.remove('modal-open');
-  };
-  el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('.mx')) close(); });
-  return { el, close, $: (s) => el.querySelector(s) };
+  const m = cvOpenModal(`<div class="mcard ${cls}"><button class="mx" data-x aria-label="Закрыть">×</button>${html}</div>`, { cls: full ? 'full' : '' });
+  return { el: m.el, close: m.close, $: (s) => m.el.querySelector(s) };
 }
 
 /* ---------- Каркас раздела ---------- */
@@ -352,64 +346,10 @@ function renderRules() {
 
 /* ---------- Карточка игрока ---------- */
 // Строка блокировки под ником (шаг 16): флаги приходят из GET /api/top/player/{id}
-function blockLine(it) {
-  if (it.blocked_by_them) return '<div class="pc-block them">Игрок вас заблокировал</div>';
-  if (it.blocked_by_me) return '<div class="pc-block me">Вы заблокировали этого игрока</div>';
-  return '';
-}
-// Карточка по публичному id (ник в истории номера и др.)
-export async function openPlayerById(id, kind = 'score') {
-  try { return openPlayerCard(await api(`/api/top/player/${encodeURIComponent(id)}?kind=${kind}`), kind); }
-  catch (e) {   // поверх экрана истории toast не виден: показываем небольшой диалог
-    const d = openModal(`<p class="pc-why">${esc(e.message)}</p><button class="btn" data-ok>Понятно</button>`);
-    d.$('[data-ok]').addEventListener('click', d.close);
-    return null;
-  }
-}
-export function openPlayerCard(it, kind) {
-  const k = KINDS[kind] ? kind : 'score';
-  const plate = shownPlate(it);
-  const st = (label, v, on) => `<div class="pc-st ${on ? 'on' : ''}"><b>${fmt(v)}</b><small>${label}</small></div>`;
-  const stats = [
-    st('Очки', it.score, k === 'score'),
-    k === 'laurels' ? st('Лавры', it.value, true) : '',
-    k === 'duels' ? st('Побед в дуэлях', it.value, true) : '',
-    st('Прокруток', it.total_spins, k === 'spins'),
-    st('Номеров', it.plates_count, false),
-  ].join('');
-  const m = openModal(`<div class="pc">
-    <div class="pc-ava">${avatarSvg(it.avatar)}</div>
-    <div class="pc-nick">${esc(it.nickname)}${vip(it)}</div>
-    <div class="pc-blk">${blockLine(it)}</div>
-    <div class="pc-lvl">Уровень ${it.level}</div>
-    <div class="pc-place">Место ${fmt(it.place)} · по ${KINDS[k].label}</div>
-    ${it.car ? `<div class="pc-car"></div><div class="pc-car-name">${esc(it.car.title)}</div>` : ''}
-    <div class="pc-stats">${stats}</div>
-    ${plate ? `<div class="pc-pl"><span class="pl-w">${renderPlate(plate, 'md')}</span></div>` : ''}
-    ${it.id && !it.is_me ? '<button class="btn pc-trade" data-trade>Предложить обмен</button>' : ''}
-  </div>`, it.car ? 'big' : '');   // big: карточка с машиной прокручивается на низких экранах
-  // Ракурс по умолчанию — из профиля игрока; переключение здесь только локальное
-  if (it.car) m.$('.pc-car').append(renderCarViewer(it.car, it.car_plate || null, { view: it.profile_car_view || undefined }));
-  // В списках топа флагов блокировки нет: дочитываем карточку и показываем строку под ником
-  const flags = (it.id && !it.is_me && it.blocked_by_them === undefined)
-    ? api(`/api/top/player/${encodeURIComponent(it.id)}?kind=${k}`).then((full) => {
-      const box = m.el.querySelector('.pc-blk'); if (box) box.innerHTML = blockLine(full);
-      return full;
-    }).catch(() => ({}))
-    : Promise.resolve(it);
-  // Кнопка обмена видна всегда; при блокировке в любую сторону окно обмена не открываем
-  m.el.querySelector('[data-trade]')?.addEventListener('click', async () => {
-    const f = await flags;
-    const why = f.blocked_by_them ? 'Обмен недоступен: этот игрок вас заблокировал'
-      : f.blocked_by_me ? 'Обмен недоступен: вы заблокировали этого игрока' : '';
-    if (why) {   // небольшой диалог поверх карточки (toast оказался бы под затемнением окна)
-      const d = openModal(`<p class="pc-why">${why}</p><button class="btn" data-ok>Понятно</button>`);
-      d.$('[data-ok]').addEventListener('click', d.close);
-      return;
-    }
-    m.close(); document.dispatchEvent(new CustomEvent('screen', { detail: { name: 'trades', player: { id: it.id, nickname: it.nickname, avatar: it.avatar, level: it.level }, source: 'top' } })); });
-  return m;
-}
+// Профиль игрока (шаг 17) заменил старую карточку «Место N по очкам». Имена оставлены:
+// их вызывают топ (подиум, строки, поиск) и другие экраны.
+export function openPlayerById(id, kind = 'score') { return openPlayerProfile(id, kind); }
+export function openPlayerCard(it, kind) { return openPlayerProfile(it?.id, kind); }
 
 /* ---------- Поиск игрока ---------- */
 function openSearch() {

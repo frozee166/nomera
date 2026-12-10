@@ -1,7 +1,7 @@
 /* Экран «Дуэли» (шаг 7Б.1). Открывается внутри «Ещё»: openDuels(box) / closeDuels().
    API: GET /api/duels/config, GET /api/duels/state, GET /api/garage, POST /api/duels/preview,
         POST /api/duels/defense, POST /api/duels/start, GET /api/duels/history?page= */
-import { $, api, esc, toast, haptic } from './api.js';
+import { $, api, esc, nickLink, toast, haptic } from './api.js';
 import { applySpin, avatarSvg } from './profile.js';
 import { RARITY } from './plate.js';
 import { renderCar, openModal, closeAllModals, cid } from './car-view.js';
@@ -256,7 +256,7 @@ function histRow(it) {
   const winner = win ? 'вы' : o.nickname;
   return `<div class="dl-h ${att ? '' : 'def'} ${win ? 'w' : 'l'}">
     <div class="dl-h-top"><span class="dl-role ${att ? 'a' : 'd'}">${att ? 'Вы атаковали' : 'Вас вызвали'}</span><small>${esc(when(it.created_at))}</small></div>
-    <div class="dl-h-opp"><span class="dl-ava">${avatarSvg(o.avatar)}</span><b>${esc(o.nickname)}</b>${o.is_bot ? '<i class="dl-bot">Бот</i>' : ''}</div>
+    <div class="dl-h-opp"><span class="dl-ava">${avatarSvg(o.avatar)}</span><b>${o.is_bot ? esc(o.nickname) : nickLink(o.id, o.nickname)}</b>${o.is_bot ? '<i class="dl-bot">Бот</i>' : ''}</div>
     <div class="dl-h-cars">${esc(it.my_car?.title || '—')} <span>vs</span> ${esc(it.opponent_car?.title || '—')}</div>
     <div class="dl-h-res"><b class="${win ? 'ok' : 'bad'}">Победитель: ${esc(winner)}</b>
       <small>Вы ${esc(sec(it.my_time))} · соперник ${esc(sec(it.opponent_time))}</small></div>

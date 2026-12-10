@@ -2,7 +2,7 @@
    Здесь же общие функции рынка, которые импортируют market-sell.js, lookup.js и inventory.js.
    Сам market.js ничего не импортирует из них: открытие окон идёт через события
    'sell' и 'lookup' (их слушает app.js), поэтому циклических импортов нет. */
-import { $, api, esc, toast, haptic, soon } from './api.js';
+import { $, api, esc, nickLink, toast, haptic, soon } from './api.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate } from './plate.js';
 import { state, applySpin } from './profile.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
@@ -131,7 +131,7 @@ const skRows = (n = 4) => Array.from({ length: n }, () => '<div class="hrow sk">
 function card(it, note = '') {
   const mine = it.is_mine;
   return `<article class="lcard r-${esc(it.rarity)}" data-id="${esc(it.id)}">
-    <div class="l-top"><span class="l-seller">${esc(it.seller_nickname)}${mine ? '<em class="mine">Ваше</em>' : ''}</span>
+    <div class="l-top"><span class="l-seller">${mine ? esc(it.seller_nickname) : nickLink(it.seller_id, it.seller_nickname)}${mine ? '<em class="mine">Ваше</em>' : ''}</span>
       <button class="l-clock" data-act="clock" aria-label="Последние продажи"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button></div>
     <div class="l-plate">${plateHtml(it, 'md')}</div>
     <div class="l-meta">${badge(it.rarity)}<span>${flag(it.country)}${esc(COUNTRIES[it.country]?.name ?? it.country)}${it.region ? ' · ' + esc(it.region) : ''}</span></div>

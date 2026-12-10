@@ -1,6 +1,6 @@
 /* Экран результата дуэли (шаг 7Б.1): showDuelResult(data, { onAgain, onBack }).
    data = ответ POST /api/duels/start. Баланс/XP в шапке обновляет duels.js (applySpin) до вызова. */
-import { $, esc, toast, haptic } from './api.js';
+import { $, esc, nickLink, toast, haptic } from './api.js';
 import { state } from './profile.js';
 import { renderCar, openModal, carBurst } from './car-view.js';
 
@@ -22,13 +22,13 @@ const withBonus = (side) => {
 
 const CROWN = '<i class="dr-crown" aria-label="Победитель">👑</i>';
 
-function cardHtml(id, name, level, flags, side, winner) {
+function cardHtml(id, name, level, flags, side, winner, playerId = null) {
   const b = side.bonus_pct > 0 ? `Номер: +${esc(side.bonus_pct)}% к мощности` : 'Без бонуса номера';
   return `<div class="dr-card ${winner ? 'win' : ''}" id="${id}">
     ${winner ? CROWN : ''}
     <div class="dr-img"></div>
     <b class="dr-car">${esc(side.car.title)}</b>
-    <span class="dr-nick">${esc(name)}${flags}</span>
+    <span class="dr-nick">${playerId ? nickLink(playerId, name) : esc(name)}${flags}</span>
     <small class="dr-lvl">Уровень ${esc(level)}</small>
     <small class="dr-bonus">${b}</small></div>`;
 }
@@ -66,7 +66,7 @@ export function showDuelResult(data, { onAgain, onBack } = {}) {
     <div class="dr-cards">
       ${cardHtml('dr-me', me.nickname || 'Вы', data.level ?? me.level ?? 1, myFlags, A, won)}
       <span class="dr-vs">VS</span>
-      ${cardHtml('dr-op', opp.nickname, opp.level, oppFlags, D, !won)}
+      ${cardHtml('dr-op', opp.nickname, opp.level, oppFlags, D, !won, opp.is_bot ? null : opp.id)}
     </div>
     <div class="dr-table">${table}</div>
     <div class="dr-rw">

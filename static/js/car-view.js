@@ -54,6 +54,25 @@ export const hasModals = () => modals.size > 0;
 export const closeTopModal = () => { [...modals].pop()?.close(); };
 export const closeAllModals = () => { [...modals].forEach((m) => m.close()); };
 
+/* Стек экранов-окон (шаг 17): профиль игрока и история номера открываются поверх друг друга.
+   Ключ — что показывает окно (player:ID, plate:RU:KEY). Если такое окно уже открыто ниже,
+   новое не создаём, а закрываем всё, что над ним: так «Назад» не ходит по кругу
+   (история → профиль → история того же номера = возврат к первой истории). */
+const stacked = [];   // [{ key, m }] снизу вверх
+export function openStacked(key, open) {
+  for (let i = stacked.length - 1; i >= 0; i--) if (!modals.has(stacked[i].m)) stacked.splice(i, 1);
+  const at = stacked.findIndex((s) => s.key === key);
+  if (at >= 0) {
+    const target = stacked[at].m;
+    while (modals.size && [...modals].pop() !== target) closeTopModal();
+    stacked.length = at + 1;
+    return target;
+  }
+  const m = open();
+  if (m) stacked.push({ key, m });
+  return m;
+}
+
 /* ---------- renderCar ---------- */
 export function renderCar(car, plate, opts = {}) {
   if (car.views?.front) return renderViews(car, plate, opts);

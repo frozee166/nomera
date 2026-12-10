@@ -18,6 +18,7 @@ def friend_view(doc: dict) -> dict:
     """Строка списка друзей. Чистая функция (покрыта тестами).
     brought_bonus — друг принёс бонус: дошёл до 20 прокруток и выплата прошла."""
     return {
+        "id": doc.get("telegram_id"),   # шаг 17: профиль друга
         "nickname": doc.get("nickname"),
         "avatar": doc.get(AVATAR_FIELD),
         "level": int(doc.get("level") or 1),
@@ -52,7 +53,7 @@ async def friends(request: Request, tg: dict = Depends(get_current_user)):
     total = await users.count_documents({"referrer_id": uid})
     cursor = (
         users.find({"referrer_id": uid},
-                   {"nickname": 1, AVATAR_FIELD: 1, "level": 1,
+                   {"telegram_id": 1, "nickname": 1, AVATAR_FIELD: 1, "level": 1,
                     "referral_bonus_paid": 1, "referral_bonus_skipped": 1})
         .sort("_id", -1)
         .limit(LIST_LIMIT)

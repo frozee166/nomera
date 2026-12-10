@@ -1,0 +1,64 @@
+/* Профиль игрока (шаг 17). Каркас окна, «Назад», скелетоны — общие с историей номера (.ph-*),
+   карточки номеров — общие со складом (.ic-*). */
+
+/* Шапка. data-theme — место под тему игрока (шаг 14); сейчас только default */
+.pp-hero{position:relative;padding:16px 14px 14px;border:1px solid var(--border);border-radius:var(--radius-panel);
+  background:var(--pp-hero-bg,linear-gradient(160deg,var(--card-2),var(--card) 60%,var(--bg-2)));overflow:hidden}
+.pp-hero[data-theme="default"]{--pp-hero-bg:radial-gradient(120% 90% at 0 0,#2c3326 0,var(--card) 55%,var(--bg-2) 100%)}
+.pp-id{display:flex;align-items:flex-start;gap:13px}
+.pp-ava{width:72px;height:72px;flex:none;padding:13px;border-radius:var(--radius-circle);border:2px solid var(--gold);
+  background:var(--card-2);color:var(--gold);box-shadow:0 0 18px #e8c07a40}
+.pp-ava svg{width:100%;height:100%}
+.pp-who{display:grid;gap:4px;min-width:0;flex:1;padding-top:2px}
+.pp-nick{display:flex;align-items:center;gap:7px;min-width:0;font-size:20px;font-weight:800}
+.pp-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pp-nick .ph-me{margin-left:0}
+.pp-lvl{font-size:13px;font-weight:700;color:var(--text-dim)}
+.pp-place{justify-self:start;margin-top:2px;padding:5px 11px;border-radius:var(--radius-control);border:1px solid var(--gold-dark);
+  background:var(--ok);color:var(--gold);font-weight:800;font-size:12.5px}
+.pp-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.pp-stats.n4{grid-template-columns:1fr 1fr}
+.pp-st{padding:10px 6px;border-radius:var(--radius-control);background:var(--bg-2);border:1px solid var(--border);text-align:center;min-width:0}
+.pp-st b{display:block;font-size:17px;color:var(--gold);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
+.pp-st small{display:block;margin-top:2px;font-size:11px;font-weight:700;color:var(--text-dim)}
+.pp-pl{margin:14px 0 0}
+.pp-trade{width:100%;margin-top:14px}
+
+/* Сердце: лайк профиля (в шапке) и номера (в карточке) */
+.pp-like{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 12px;border-radius:var(--radius-control);
+  border:1px solid var(--border);background:var(--bg-2);color:var(--text-dim);font-weight:800;font-size:13px;font-variant-numeric:tabular-nums}
+.pp-like svg{width:18px;height:18px}
+.pp-like.on{border-color:#a8555066;color:#ff8a80}
+.pp-like.on svg{fill:currentColor}
+.pp-like:active{transform:scale(.94)}
+.pp-id .pp-like{margin-top:2px}
+
+/* Разделы */
+.pp-sec{margin-top:22px}
+.pp-h{font-size:18px;font-weight:800;margin:0 2px 8px}
+.pp-car-name{margin:-4px 2px 6px;font-size:13px;font-weight:700;color:var(--text-dim)}
+.pp-car{width:100%}
+.pp-flt{display:grid;gap:8px}
+.pp-flt .select-row{margin:0}
+.pp-chips{margin:0 0 12px;overflow-x:auto;scrollbar-width:none}
+.pp-chips::-webkit-scrollbar{display:none}
+.mcard.pp .chips{margin:0 0 12px;padding:0 0 4px}
+
+/* Карточка номера игрока */
+.pp-pin{display:grid;place-items:center;width:28px;height:28px;color:var(--gold)}
+.pp-pin svg{width:16px;height:16px;fill:currentColor}
+.pp-acts{display:flex;align-items:center;gap:8px}
+.pp-act{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 10px;border-radius:var(--radius-control);
+  color:var(--gold-2);font-weight:800;font-size:13px}
+.pp-act svg{width:18px;height:18px}
+.pp-act:active{transform:scale(.96)}
+.pp-act.off{color:var(--text-dim);opacity:.55}
+.pp-ic .pp-act[data-ptrade]{margin-left:auto}
+
+/* Ник-ссылка на профиль (api.js nickLink): рынок, обмены, дуэли, друзья, поиск владельца */
+.nick-link{cursor:pointer;color:var(--gold);text-decoration:underline;text-decoration-color:var(--gold-dark);text-underline-offset:3px}
+.nick-link:active{opacity:.7}
+
+/* Диалог с причиной (блокировка, номер на рынке или на машине) */
+.mcard.pp-dlg{padding-top:24px}
+.mcard.pp-dlg .pc-why{margin:4px 8px 14px}

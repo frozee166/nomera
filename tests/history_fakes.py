@@ -145,7 +145,7 @@ class Coll:
     def __init__(self, name, docs=(), unique=None):
         self.name = name
         self.docs = [copy.deepcopy(d) for d in docs]
-        self.unique = unique          # имя поля с уникальным индексом
+        self.unique = unique          # имя поля (только строки) или кортеж полей уникального индекса
 
     # --- обновления ---
     @staticmethod
@@ -174,7 +174,11 @@ class Coll:
     async def insert_one(self, doc, session=None):
         if "_id" not in doc:
             doc["_id"] = ObjectId()
-        val = doc.get(self.unique) if self.unique else None
+        if isinstance(self.unique, tuple):
+            key = tuple(doc.get(f) for f in self.unique)
+            if any(tuple(d.get(f) for f in self.unique) == key for d in self.docs):
+                raise DuplicateKeyError(f"dup {self.unique}")
+        val = doc.get(self.unique) if isinstance(self.unique, str) else None
         if isinstance(val, str) and any(d.get(self.unique) == val for d in self.docs):
             raise DuplicateKeyError(f"dup {self.unique}")
         self.docs.append(copy.deepcopy(doc))
@@ -250,14 +254,14 @@ COLLECTIONS = {
     "get_listings": "listings", "get_sales": "sales", "get_transactions": "transactions",
     "get_trades": "trades", "get_garage": "garage", "get_upgrade_log": "upgrade_log",
     "get_history_events": "history_events", "get_admin_log": "admin_log",
-    "get_daily_tasks": "daily_tasks", "get_blocks": "blocks",
+    "get_daily_tasks": "daily_tasks", "get_blocks": "blocks", "get_likes": "likes",
 }
+UNIQUE = {"history_events": "dedup_key", "likes": ("user_id", "kind", "target")}
 
 
 class FakeDB:
     def __init__(self):
-        self.colls = {name: Coll(name, unique="dedup_key" if name == "history_events" else None)
-                      for name in COLLECTIONS.values()}
+        self.colls = {name: Coll(name, unique=UNIQUE.get(name)) for name in COLLECTIONS.values()}
         self.fail_commit = False   # True: колбэк выполнится, а «коммит» откатится
 
     def __getattr__(self, name):

@@ -1,6 +1,6 @@
 """Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates, plate_reservations,
 transactions, daily_tasks, pending_refs, listings, sales, favorites, upgrade_log, garage, duels,
-trades, blocks, dm_threads, dm_messages, reports, admin_log и history_events.
+trades, blocks, dm_threads, dm_messages, reports, admin_log, history_events и likes.
 get_client() нужен рынку: сделки выполняются в транзакциях (client.start_session)."""
 import logging
 from datetime import datetime, timezone
@@ -50,6 +50,16 @@ async def connect() -> None:
     # остальные в прежнем порядке. У незакреплённых поля нет: при сортировке по убыванию они ниже
     await _db.plates.create_index(
         [("owner_id", 1), ("pinned_at", -1), ("rarity_rank", -1), ("created_at", -1), ("_id", -1)])
+    # Номера игрока в профиле, сортировка «По лайкам» (шаг 17): закреплённые первыми, затем
+    # больше лайков. Поле likes есть только при likes > 0 (при нуле удаляется), поэтому номера
+    # без лайков одинаково ниже, а внутри них — прежний порядок по редкости
+    await _db.plates.create_index(
+        [("owner_id", 1), ("pinned_at", -1), ("likes", -1), ("rarity_rank", -1),
+         ("created_at", -1), ("_id", -1)])
+    # Лайки (шаг 17): один лайк игрока на цель (уникально); очистка и проверки по цели.
+    # kind: "player" (target — Telegram ID строкой) или "plate" (target — «страна:ключ»)
+    await _db.likes.create_index([("user_id", 1), ("kind", 1), ("target", 1)], unique=True)
+    await _db.likes.create_index([("kind", 1), ("target", 1)])
 
     # Журнал операций: история пользователя, новые записи первыми
     await _db.transactions.create_index([("user_id", 1), ("created_at", -1)])
@@ -257,6 +267,13 @@ def get_admin_log() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.admin_log
+
+
+def get_likes() -> AsyncIOMotorCollection:
+    """Лайки игроков и номеров (шаг 17): user_id, kind, target, created_at."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.likes
 
 
 def get_blocks() -> AsyncIOMotorCollection:

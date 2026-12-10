@@ -1,0 +1,195 @@
+"""Профиль игрока (шаг 17): номера игрока и лайки.
+
+GET  /api/players/{user_id}/plates?country=&q=&rarity=&sort=rarity|likes&page=&per_page=
+    Все номера игрока (и на рынке, и на машине). Закреплённые игроком — всегда первыми.
+    sort=rarity (по умолчанию): редкость, затем новые; sort=likes: больше лайков, затем как rarity.
+    Элемент: id, display, country, rarity, region, region_name, pinned, state (free|market|car),
+    likes, liked_by_me. Дат нет: plates.created_at — не дата получения текущим владельцем.
+    counts — по всем номерам игрока без фильтров (как на складе). Список открывается всегда,
+    даже при блокировке (действия с номером проверяются отдельно).
+POST /api/likes {kind: "player"|"plate", target, liked: true|false} -> {kind, target, liked, likes}
+    Клиент передаёт нужное состояние (повторное нажатие на сердце = liked:false), поэтому
+    двойной тап безопасен. Свой профиль и свои номера лайкать нельзя. Новый лайк при блокировке
+    в любую сторону запрещён (403 с причиной); снять уже поставленный можно всегда.
+Карточка профиля — GET /api/top/player/{id} (routes/top.py): likes, liked_by_me, cars_count."""
+import math
+import re
+import time
+from collections import deque
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+import game_config as gc
+import issuing as iss
+import rarity as rr
+import region_rules
+from auth import get_current_user
+from db import get_plates, get_users
+from services import blocks, likes
+
+router = APIRouter(prefix="/api", tags=["players"])
+
+ERR_NO_PROFILE = "Профиль не найден. Сначала пройдите регистрацию."
+ERR_PLAYER = "Игрок не найден."
+ERR_PLATE = "Номер не найден."
+ERR_SELF_PLAYER = "Свой профиль лайкать нельзя."
+ERR_SELF_PLATE = "Свои номера лайкать нельзя."
+ERR_BLOCKED_BY_THEM = "Лайк недоступен: этот игрок вас заблокировал"
+ERR_BLOCKED_BY_ME = "Лайк недоступен: вы заблокировали этого игрока"
+SORTS = ("rarity", "likes")
+
+_hits: dict[str, dict[int, deque]] = {"plates": {}, "likes": {}}
+
+
+def _rate_limit(bucket: str, user_id: int, per_second: int) -> None:
+    hits = _hits[bucket]
+    now = time.monotonic()
+    q = hits.setdefault(user_id, deque())
+    while q and now - q[0] >= 1.0:
+        q.popleft()
+    if len(q) >= per_second:
+        raise HTTPException(429, "Слишком много запросов. Подождите секунду.")
+    q.append(now)
+    if len(hits) > 5000:
+        for uid in [u for u, d in hits.items() if not d or now - d[-1] > 1.0]:
+            hits.pop(uid, None)
+
+
+def _state(doc: dict) -> str:
+    if doc.get("listed") is True:
+        return "market"
+    if doc.get("installed_on") is not None:
+        return "car"
+    return "free"
+
+
+# ---------- Номера игрока ----------
+@router.get("/players/{user_id}/plates")
+async def player_plates(
+    user_id: int,
+    country: str | None = None,
+    q: str | None = None,
+    rarity: str | None = None,
+    sort: str = "rarity",
+    page: int = 1,
+    per_page: int = gc.PROFILE_PLATES_PER_PAGE,
+    tg: dict = Depends(get_current_user),
+):
+    uid = tg["id"]
+    _rate_limit("plates", uid, gc.PROFILE_RATE_LIMIT_PER_SECOND)
+    if sort not in SORTS:
+        raise HTTPException(400, "Неизвестная сортировка. Доступны: rarity, likes.")
+    if rarity is not None and rarity not in rr.RARITY_RANK:
+        raise HTTPException(400, "Неизвестная редкость.")
+    if country is not None and country not in rr.COUNTRIES:
+        raise HTTPException(400, "Неизвестная страна.")
+    if await get_users().find_one({"telegram_id": user_id}, {"_id": 1}) is None:
+        raise HTTPException(404, ERR_PLAYER)
+    page = max(1, page)
+    per_page = min(gc.PROFILE_PLATES_PER_PAGE_MAX, max(1, per_page))
+
+    flt: dict = {"owner_id": user_id}
+    if rarity:
+        flt["rarity"] = rarity
+    if country:
+        flt["country"] = country
+    if q:
+        norm = rr.normalize_text(q[:32])  # кириллица/латиница в поиске равнозначны
+        if norm:
+            flt["key"] = {"$regex": re.escape(norm)}
+
+    order = [("pinned_at", -1)]
+    if sort == "likes":
+        order.append(("likes", -1))
+    order += [("rarity_rank", -1), ("created_at", -1), ("_id", -1)]
+
+    plates = get_plates()
+    total = await plates.count_documents(flt)
+    docs = await (plates.find(flt, {"display": 1, "country": 1, "key": 1, "rarity": 1,
+                                    "region": 1, "listed": 1, "installed_on": 1,
+                                    "pinned_at": 1, "likes": 1})
+                  .sort(order).skip((page - 1) * per_page).limit(per_page).to_list(per_page))
+
+    ids = [iss.public_plate_id(d) for d in docs]
+    mine = set() if user_id == uid else await likes.liked_set(uid, likes.PLATE, ids)
+    items = [{
+        **iss.public_plate(d),
+        "region_name": region_rules.region_name(d["country"], d.get("region")),
+        "pinned": d.get("pinned_at") is not None,
+        "state": _state(d),
+        "likes": max(0, d.get("likes") or 0),
+        "liked_by_me": pid in mine,
+    } for d, pid in zip(docs, ids)]
+
+    counts = {r: 0 for r in rr.RARITIES}
+    async for row in plates.aggregate([{"$match": {"owner_id": user_id}},
+                                       {"$group": {"_id": "$rarity", "n": {"$sum": 1}}}]):
+        if row["_id"] in counts:
+            counts[row["_id"]] = row["n"]
+    counts["total"] = sum(counts.values())
+
+    return {"items": items, "page": page, "per_page": per_page, "total": total,
+            "pages": max(1, math.ceil(total / per_page)), "counts": counts,
+            "is_me": user_id == uid}
+
+
+# ---------- Лайки ----------
+class LikeIn(BaseModel):
+    kind: str
+    target: str | int
+    liked: bool = True
+
+
+def _norm_target(kind: str, target) -> str:
+    if kind == likes.PLAYER:
+        try:
+            return str(int(str(target).strip()))
+        except ValueError:
+            raise HTTPException(400, "Некорректный игрок.")
+    try:
+        country, key = iss.parse_public_plate_id(str(target))
+    except ValueError:
+        raise HTTPException(400, "Некорректный номер.")
+    return likes.plate_target(country, key)
+
+
+@router.post("/likes")
+async def set_like(body: LikeIn, tg: dict = Depends(get_current_user)):
+    uid = tg["id"]
+    _rate_limit("likes", uid, gc.LIKES_RATE_LIMIT_PER_SECOND)
+    if body.kind not in likes.KINDS:
+        raise HTTPException(400, "Неизвестный тип лайка. Доступны: player, plate.")
+    target = _norm_target(body.kind, body.target)
+    now = datetime.now(timezone.utc)
+
+    async def tx(session):
+        if await get_users().find_one({"telegram_id": uid}, {"_id": 1}, session=session) is None:
+            raise HTTPException(404, ERR_NO_PROFILE)
+        if body.kind == likes.PLAYER:
+            owner = int(target)
+            if await get_users().find_one({"telegram_id": owner}, {"_id": 1},
+                                          session=session) is None:
+                raise HTTPException(404, ERR_PLAYER)
+        else:
+            country, _, key = target.partition(":")
+            plate = await get_plates().find_one({"country": country, "key": key},
+                                                {"owner_id": 1}, session=session)
+            if plate is None:
+                raise HTTPException(404, ERR_PLATE)
+            owner = plate["owner_id"]
+        if body.liked:   # ограничения только на новый лайк; снять можно всегда
+            if owner == uid:
+                raise HTTPException(400, ERR_SELF_PLAYER if body.kind == likes.PLAYER
+                                    else ERR_SELF_PLATE)
+            by_them, by_me = await blocks.block_flags(uid, owner, session=session)
+            if by_them:
+                raise HTTPException(403, ERR_BLOCKED_BY_THEM)
+            if by_me:
+                raise HTTPException(403, ERR_BLOCKED_BY_ME)
+        _, liked = await likes.set_like(session, uid, body.kind, target, body.liked, now)
+        return liked, await likes.count(body.kind, target, session=session)
+
+    liked, n = await iss.run_tx(tx)
+    return {"kind": body.kind, "target": target, "liked": liked, "likes": n}

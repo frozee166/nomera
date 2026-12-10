@@ -24,6 +24,7 @@ from routes import top as top_route
 from routes import trades as trades_route
 from services import blocks as blocks_service
 from services import history
+from services import likes as likes_service
 from services import score as score_service
 
 ME, OTHER = 101, 202
@@ -60,7 +61,7 @@ def db(monkeypatch):
          "laurels": 10_000, "score": 0, "created_at": T0 + timedelta(days=1)},
     ]
     fake.patch(monkeypatch, issuing, history, inv_route, spin_route, market_route, trades_route,
-               top_route, history_route, score_service, blocks_service)
+               top_route, history_route, score_service, blocks_service, likes_service)
     for mod in (inv_route, spin_route, trades_route, top_route, history_route):
         monkeypatch.setattr(mod, "_rate_limit", lambda *a: None)
     for name in ("publish_balance", "publish_trade_update", "safe_recalc_score"):
@@ -331,7 +332,9 @@ def test_top_player_card_matches_search_card(db):
     search = run(top_route.top_search("Oth", "score", {"id": ME}))["items"][0]
     card = run(top_route.top_player(OTHER, "score", {"id": ME}))
     # те же публичные поля, что в карточке топа, плюс два флага блокировки
-    assert {k: v for k, v in card.items() if not k.startswith("blocked_by_")} == search
+    # и поля профиля шага 17 (лайки и машины)
+    extra = ("blocked_by_them", "blocked_by_me", "likes", "liked_by_me", "cars_count")
+    assert {k: v for k, v in card.items() if k not in extra} == search
     assert card["blocked_by_them"] is False and card["blocked_by_me"] is False
     assert card["id"] == OTHER and isinstance(card["id"], int) and card["is_me"] is False
     assert "_tid" not in card and "telegram_id" not in card

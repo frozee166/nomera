@@ -24,7 +24,7 @@ import cars_data
 from auth import get_current_user
 from db import get_garage, get_plates, get_users
 from routes.profile import public_profile_car, is_vip_active, level_info
-from services import blocks
+from services import blocks, likes
 from services.score import recalc_score
 from services import top_car
 
@@ -43,7 +43,8 @@ ERR_PLAYER_NOT_FOUND = "Игрок не найден."
 
 _USER_FIELDS = {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1, "vip_until": 1,
                 "is_vip": 1, "score": 1, "laurels": 1, "total_spins": 1, "plates_count": 1,
-                "created_at": 1, "duel_wins": 1, "duel_losses": 1, "duel_winrate": 1}
+                "created_at": 1, "duel_wins": 1, "duel_losses": 1, "duel_winrate": 1,
+                "likes": 1}
 
 
 # ---------- Защита от частых запросов (в памяти процесса) ----------
@@ -298,7 +299,8 @@ async def top_player(user_id: int, kind: str = "score", tg: dict = Depends(get_c
     """Карточка одного игрока по публичному id (шаг 16: ник в истории номера) — те же поля,
     что у карточки в /api/top/search; место — в выбранном рейтинге (в дуэлях может быть null).
     Карточка открывается всегда, даже при блокировке; добавлены два флага:
-    blocked_by_them — игрок заблокировал меня, blocked_by_me — я заблокировал игрока."""
+    blocked_by_them — игрок заблокировал меня, blocked_by_me — я заблокировал игрока.
+    Шаг 17 (профиль игрока): likes (лайки профиля), liked_by_me, cars_count."""
     _rate_limit(tg["id"])
     field = KIND_FIELDS.get(kind)
     if field is None:
@@ -310,15 +312,16 @@ async def top_player(user_id: int, kind: str = "score", tg: dict = Depends(get_c
     card = _card(doc, place, field)
     await _attach_cars([card])
     out = _out(card, tg["id"])
-    by_them = by_me = False
+    by_them = by_me = liked = False
     if user_id != tg["id"]:
-        coll = blocks.get_blocks()
-        by_them = await coll.find_one({"blocker_id": user_id, "blocked_id": tg["id"]},
-                                      {"_id": 1}) is not None
-        by_me = await coll.find_one({"blocker_id": tg["id"], "blocked_id": user_id},
-                                    {"_id": 1}) is not None
+        by_them, by_me = await blocks.block_flags(tg["id"], user_id)
+        liked = bool(await likes.liked_set(tg["id"], likes.PLAYER, [str(user_id)]))
     out["blocked_by_them"] = by_them
     out["blocked_by_me"] = by_me
+    # Профиль игрока (шаг 17): лайки профиля и число машин в гараже
+    out["likes"] = max(0, doc.get("likes") or 0)
+    out["liked_by_me"] = liked
+    out["cars_count"] = await get_garage().count_documents({"user_id": user_id})
     return out
 
 
