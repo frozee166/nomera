@@ -351,7 +351,22 @@ function renderRules() {
 }
 
 /* ---------- Карточка игрока ---------- */
-function openPlayerCard(it, kind) {
+// Строка блокировки под ником (шаг 16): флаги приходят из GET /api/top/player/{id}
+function blockLine(it) {
+  if (it.blocked_by_them) return '<div class="pc-block them">Игрок вас заблокировал</div>';
+  if (it.blocked_by_me) return '<div class="pc-block me">Вы заблокировали этого игрока</div>';
+  return '';
+}
+// Карточка по публичному id (ник в истории номера и др.)
+export async function openPlayerById(id, kind = 'score') {
+  try { return openPlayerCard(await api(`/api/top/player/${encodeURIComponent(id)}?kind=${kind}`), kind); }
+  catch (e) {   // поверх экрана истории toast не виден: показываем небольшой диалог
+    const d = openModal(`<p class="pc-why">${esc(e.message)}</p><button class="btn" data-ok>Понятно</button>`);
+    d.$('[data-ok]').addEventListener('click', d.close);
+    return null;
+  }
+}
+export function openPlayerCard(it, kind) {
   const k = KINDS[kind] ? kind : 'score';
   const plate = shownPlate(it);
   const st = (label, v, on) => `<div class="pc-st ${on ? 'on' : ''}"><b>${fmt(v)}</b><small>${label}</small></div>`;
@@ -365,6 +380,7 @@ function openPlayerCard(it, kind) {
   const m = openModal(`<div class="pc">
     <div class="pc-ava">${avatarSvg(it.avatar)}</div>
     <div class="pc-nick">${esc(it.nickname)}${vip(it)}</div>
+    <div class="pc-blk">${blockLine(it)}</div>
     <div class="pc-lvl">Уровень ${it.level}</div>
     <div class="pc-place">Место ${fmt(it.place)} · по ${KINDS[k].label}</div>
     ${it.car ? `<div class="pc-car"></div><div class="pc-car-name">${esc(it.car.title)}</div>` : ''}
@@ -374,7 +390,24 @@ function openPlayerCard(it, kind) {
   </div>`, it.car ? 'big' : '');   // big: карточка с машиной прокручивается на низких экранах
   // Ракурс по умолчанию — из профиля игрока; переключение здесь только локальное
   if (it.car) m.$('.pc-car').append(renderCarViewer(it.car, it.car_plate || null, { view: it.profile_car_view || undefined }));
-  m.el.querySelector('[data-trade]')?.addEventListener('click', () => { m.close(); document.dispatchEvent(new CustomEvent('screen', { detail: { name: 'trades', player: { id: it.id, nickname: it.nickname, avatar: it.avatar, level: it.level }, source: 'top' } })); });
+  // В списках топа флагов блокировки нет: дочитываем карточку и показываем строку под ником
+  const flags = (it.id && !it.is_me && it.blocked_by_them === undefined)
+    ? api(`/api/top/player/${encodeURIComponent(it.id)}?kind=${k}`).then((full) => {
+      const box = m.el.querySelector('.pc-blk'); if (box) box.innerHTML = blockLine(full);
+      return full;
+    }).catch(() => ({}))
+    : Promise.resolve(it);
+  // Кнопка обмена видна всегда; при блокировке в любую сторону окно обмена не открываем
+  m.el.querySelector('[data-trade]')?.addEventListener('click', async () => {
+    const f = await flags;
+    const why = f.blocked_by_them ? 'Обмен недоступен: этот игрок вас заблокировал'
+      : f.blocked_by_me ? 'Обмен недоступен: вы заблокировали этого игрока' : '';
+    if (why) {   // небольшой диалог поверх карточки (toast оказался бы под затемнением окна)
+      const d = openModal(`<p class="pc-why">${why}</p><button class="btn" data-ok>Понятно</button>`);
+      d.$('[data-ok]').addEventListener('click', d.close);
+      return;
+    }
+    m.close(); document.dispatchEvent(new CustomEvent('screen', { detail: { name: 'trades', player: { id: it.id, nickname: it.nickname, avatar: it.avatar, level: it.level }, source: 'top' } })); });
   return m;
 }
 

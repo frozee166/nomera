@@ -243,3 +243,65 @@ def newer_than(created_at, oid) -> dict:
     """Фильтр «строго позже (created_at, _id)»: текущая «жизнь» номера после «сожжён»."""
     return {"$or": [{"created_at": {"$gt": created_at}},
                     {"created_at": created_at, "_id": {"$gt": oid}}]}
+
+
+# ---------- Периоды владения номером (шаг 16, экран «История номера») ----------
+# Способ получения номера: spin / craft / upgrade (выдан игрой), market, trade, gift.
+GAME_SOURCES = ("spin", "craft", "upgrade")
+
+
+def _same_plate(obj: dict, country: str, key: str) -> bool:
+    return obj.get("country") == country and obj.get("key") == key
+
+
+def plate_periods(events: list[dict], plate: dict | None, viewer_id: int | None,
+                  mode: str | None = None) -> tuple[list[dict], bool]:
+    """Периоды владения номером по событиям его текущей «жизни» (по возрастанию времени).
+
+    Возвращает (периоды, ранняя_история_неизвестна). Период: {owner_id, from, to, how},
+    how = {kind, price, giver_id}; from/to — datetime или None («дата неизвестна» /
+    «по настоящее время»). Новые периоды — в конце списка.
+    Период продавца до первого события не придумывается: если у номера нет события «получен»,
+    ранняя история неизвестна. Без единого события — одна запись текущего владельца по
+    plates.source; дата (plates.created_at — дата выдачи) только для номеров, выданных игрой:
+    created_at никогда не считается датой перехода между игроками."""
+    periods: list[dict] = []
+    unknown = False
+    country, key = (plate or {}).get("country"), (plate or {}).get("key")
+
+    def start(owner_id, at, kind, price=None, giver_id=None):
+        if periods and periods[-1]["to"] is None:
+            periods[-1]["to"] = at
+        elif not periods:
+            nonlocal unknown
+            unknown = kind not in GAME_SOURCES
+        periods.append({"owner_id": owner_id, "from": at, "to": None,
+                        "how": {"kind": kind, "price": price, "giver_id": giver_id}})
+
+    for e in events:
+        at, etype = e.get("created_at"), e.get("type")
+        if etype == PLATE_RECEIVED:
+            start(e.get("to_id"), at, e.get("source") or "spin")
+        elif etype == PLATE_MARKET:
+            amount = (e.get("price") or {}).get("amount") if prices_visible(e, viewer_id, mode) else None
+            start(e.get("to_id"), at, "market", price=amount)
+        elif etype == PLATE_TRADE:
+            t = e.get("trade") or {}
+            if any(_same_plate(o, country, key) for o in t.get("want", [])):
+                start(e.get("from_id"), at, "trade")       # номер отдал принявший обмен
+            else:
+                gift = (not t.get("want") and not t.get("give_laurels") and not t.get("want_laurels"))
+                start(e.get("to_id"), at, "gift" if gift else "trade",
+                      giver_id=e.get("from_id") if gift else None)
+
+    if not periods and plate is not None:
+        source = plate.get("source")
+        if source in GAME_SOURCES:
+            periods.append({"owner_id": plate.get("owner_id"), "from": plate.get("created_at"),
+                            "to": None, "how": {"kind": source, "price": None, "giver_id": None}})
+        else:   # market / trade (или неизвестно): дата получения неизвестна
+            kind = source if source in ("market", "trade") else "trade"
+            periods.append({"owner_id": plate.get("owner_id"), "from": None, "to": None,
+                            "how": {"kind": kind, "price": None, "giver_id": None}})
+            unknown = True
+    return periods, unknown

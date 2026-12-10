@@ -73,3 +73,11 @@ def resolve_region_choice(country: str, raw) -> str | None:
     if code not in _CODES[country]:
         raise ValueError(f"Регион «{str(raw).strip()[:8]}» недоступен для страны «{name}».")
     return code
+
+
+# Название региона по коду для склада и истории номера (шаг 16); None, если кода нет в справочнике
+_REGION_NAMES = {(c, r["code"]): r["name"] for c, rows in regions_data.REGIONS.items() for r in rows}
+
+
+def region_name(country: str, code: str | None) -> str | None:
+    return _REGION_NAMES.get((country, code))

@@ -17,7 +17,6 @@ import config
 import referral
 import rarity as rr
 import region_rules
-import regions_data
 from auth import get_current_user
 from db import get_listings, get_plate_reservations, get_plates, get_users, log_transaction
 from issuing import generate_pending_plate, public_plate, run_tx
@@ -35,8 +34,6 @@ router = APIRouter(prefix="/api", tags=["spin"])
 FREE_SPINS_MAX = 10              # максимум бесплатного запаса
 FREE_SPIN_REGEN_SECONDS = 6 * 60  # +1 бесплатная прокрутка каждые 6 минут
 SPIN_RATE_LIMIT = 5              # не больше 5 запросов /api/spin в секунду на пользователя
-# Названия регионов для склада: (страна, код) -> название из справочника regions_data
-_REGION_NAMES = {(c, r["code"]): r["name"] for c, rows in regions_data.REGIONS.items() for r in rows}
 ERR_CLIENT_OUTDATED = ("Обновите приложение: этот способ прокрутки больше не поддерживается. "
                        "Ничего не списано.")
 
@@ -523,7 +520,7 @@ async def inventory(
             "source": d.get("source"),
             "pinned": d.get("pinned_at") is not None,
             "installed": d.get("installed_on") is not None,
-            "region_name": _REGION_NAMES.get((d["country"], d.get("region"))),
+            "region_name": region_rules.region_name(d["country"], d.get("region")),
             "display": d["display"], "country": d["country"], "rarity": d["rarity"],
             "region": d.get("region"), "created_at": d["created_at"].isoformat(),
             "listed": bool(d.get("listed")),

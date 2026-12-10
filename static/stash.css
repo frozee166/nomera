@@ -1,0 +1,81 @@
+/* Склад-лента (шаг 16): карточки номеров, диалоги удаления и подарка, каркас истории номера */
+.inv-found{margin:-4px 2px 10px;font-size:12.5px;font-weight:700;color:var(--text-dim)}
+.inv-found b{color:var(--text)}
+.ifeed{display:grid;gap:10px}
+.ic{position:relative;min-width:0;padding:12px;border-radius:var(--radius-panel);border:1px solid var(--border);
+  background:linear-gradient(155deg,var(--card-2),var(--card));
+  content-visibility:auto;contain-intrinsic-size:auto 236px}   /* карточки вне экрана не рисуются */
+.ic.r-epic,.ic.r-legendary,.ic.r-mythic{border-color:rgba(var(--rc-rgb),.45)}
+.ic.pinned{border-color:var(--gold-dark);box-shadow:inset 3px 0 0 var(--gold)}
+.ic-top,.ic-meta{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ic-geo{display:flex;align-items:center;gap:7px;min-width:0;font-size:12.5px;font-weight:700;color:var(--text-dim)}
+.ic-geo .fl{flex:none;width:21px;height:14px;border-radius:var(--radius-2px)}
+.ic-geo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ic-tools{display:flex;gap:6px;flex:none}
+.ic-ib{width:34px;height:34px;display:grid;place-items:center;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-2);color:var(--gold-2)}
+.ic-ib svg{width:17px;height:17px}
+.ic-ib:active{transform:scale(.94)}
+.ic-ib:disabled{opacity:.5}
+.ic-ib.on{border-color:var(--gold);background:rgba(220,192,128,.16);color:var(--gold)}
+.ic-ib.on svg{fill:currentColor}
+.ic-ib.danger{color:#e3958c}
+.ic-plate{display:flex;justify-content:center;padding:14px 0 12px}
+.ic-info{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0}
+.ic-date{font-size:12px;font-weight:700;color:var(--text-dim)}
+.ic-tag{padding:2px 7px;border:1px solid var(--gold-dark);border-radius:var(--radius-sm);font-size:10.5px;font-weight:800;color:var(--gold-2)}
+.ic-sep{height:1px;margin:12px 0;background:var(--border)}
+.ic-sell{width:100%;min-height:42px;border-radius:var(--radius-control);border:1px solid var(--gold-dark);background:var(--bg-2);color:var(--gold);font-weight:800;font-size:13.5px}
+.ic-sell:active,.ic-unlist:active{transform:scale(.98)}
+.ic-mk{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px}
+.ic-unlist{flex:none;min-height:38px;padding:0 13px;border-radius:var(--radius-sm);border:1px solid var(--gold-dark);background:var(--bg-2);color:var(--gold);font-weight:800;font-size:12px}
+.ic-sell:disabled,.ic-unlist:disabled{opacity:.6}
+#inv-body .stash-loader{grid-template-columns:1fr}
+#inv-body .stash-loader i{height:236px;border-radius:var(--radius-panel)}
+
+/* Диалоги */
+.ic-dlg .mplate,.ic-gift .mplate{margin:4px 0 12px}
+.ic-dlg-text{margin:12px 0 0;font-size:13.5px;line-height:1.45;color:var(--text-dim);text-align:center}
+.ic-dlg-text b{color:var(--text)}
+.ic-warn{margin-top:10px;text-align:center;font-size:13px;font-weight:800;color:#ff9d94}
+.mbtns .btn.danger{background:var(--danger);color:#fff;border-color:#a85c56}
+.ic-note{margin:12px 0 0;padding:10px 12px;border-radius:var(--radius-control);border:1px solid var(--border);background:var(--bg-2);font-size:12.5px;line-height:1.45;color:var(--text-dim)}
+.ic-err{margin-top:8px;text-align:center;font-size:12.5px;font-weight:700;color:#ff9d94}
+.ic-err:empty{display:none}
+.ic-gift .tr-player-results{margin-top:8px}
+.ic-gift .ic-dlg-text{text-align:left}
+.ic-gift .btn[data-x]{margin-top:16px}
+
+/* История номера */
+.mcard.ph{text-align:left}
+.ph-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.ph-back{padding:6px 0;color:var(--gold);font-weight:800;font-size:14px}
+.ph-title{font-size:19px;font-weight:800}
+.ph-plate{margin:6px 0 10px}
+.ph-geo{display:flex;align-items:center;justify-content:center;gap:7px;font-size:12.5px;font-weight:700;color:var(--text-dim)}
+.ph-geo .fl{width:21px;height:14px}
+.ph-now{margin:16px 0 12px;text-align:center;font-size:14px;font-weight:700;color:var(--text-dim)}
+.ph-nick{padding:0;color:var(--gold);font-weight:800;text-decoration:underline;text-decoration-color:var(--gold-dark);text-underline-offset:3px}
+.ph-nick.off{color:var(--text-dim);text-decoration:none}
+.ph-me{margin-left:6px;padding:1px 6px;border-radius:var(--radius-sm);background:var(--ok);color:var(--gold);font-size:10.5px;font-style:normal;font-weight:800}
+.ph-stats{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:16px}
+.ph-stats div{padding:11px 8px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--card);text-align:center}
+.ph-stats b{display:block;font-size:20px;color:var(--gold);font-variant-numeric:tabular-nums}
+.ph-stats small{display:block;margin-top:2px;font-size:11.5px;font-weight:700;color:var(--text-dim)}
+.ph-list{display:grid;gap:8px;list-style:none}
+.ph-row{display:flex;gap:11px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-card);background:linear-gradient(155deg,var(--card-2),var(--card))}
+.ph-row.now{border-color:var(--gold-dark)}
+.ph-ava{width:40px;height:40px;flex:none;display:grid;place-items:center;border-radius:var(--radius-circle);border:1px solid var(--border);background:var(--bg-2)}
+.ph-ava svg{width:26px;height:26px;stroke:var(--gold);fill:none;stroke-width:2}
+.ph-main{display:grid;gap:3px;min-width:0}
+.ph-who{display:flex;align-items:center;min-width:0;font-size:14.5px}
+.ph-who .ph-nick{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph-dates{font-size:12.5px;font-weight:700;color:var(--text)}
+.ph-how{font-size:12px;color:var(--text-dim)}
+.ph-earlier{margin:14px 0 4px;text-align:center;font-size:12.5px;font-weight:700;color:var(--text-dim);opacity:.7}
+.ph-sk{display:grid;gap:8px;margin-top:8px}
+.ph-sk i{height:72px;border-radius:var(--radius-card);border:1px solid var(--border);background:linear-gradient(100deg,var(--card) 20%,var(--card-2) 45%,var(--card) 70%);background-size:220% 100%;animation:stash-shimmer 1.35s linear infinite}
+.ph .tr-empty .btn{display:block;width:auto;margin:14px auto 0;padding:11px 26px}
+@media(prefers-reduced-motion:reduce){.ph-sk i{animation:none}}
+
+/* Пустой склад: кнопка «Крутить» отдельной строкой под текстом */
+#inv-empty .empty .btn{display:block;margin:16px auto 0}

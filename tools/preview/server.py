@@ -24,6 +24,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import rarity as rr  # noqa: E402
 import region_rules  # noqa: E402
+import regions_data  # noqa: E402  (названия регионов для склада, чистый справочник)
 from cars_data import public_views  # noqa: E402  (тот же формат views, что у боевого API)
 
 # The car catalog is the only project data file read by this isolated server.
@@ -74,6 +75,52 @@ def plates(n: int = 60) -> list[dict]:
                      "key": f"{digits}-{i}", "rarity": rarity, "region": region,
                      "created_at": "2026-12-01T10:00:00+00:00", "listed": False})
     return rows
+
+
+REGION_NAMES = {(c, r["code"]): r["name"] for c, rows in regions_data.REGIONS.items() for r in rows}
+INV_SOURCES = ("spin", "spin", "market", "trade", "craft", "upgrade")
+
+
+def inventory_rows(base: list[dict], st: dict) -> list[dict]:
+    """Склад шага 16: поля id, source, pinned, installed, region_name, listed/price/listing_id;
+    закреплённые первыми (новые закрепления выше), удалённые убраны."""
+    installed = {entry["plate"]["id"] for entry in st["garage"].values() if entry.get("plate")}
+    rows = []
+    for i, plate in enumerate(base):
+        if plate["id"] in st["deleted_plates"]:
+            continue
+        listed = i % 11 == 5
+        rows.append({**plate, "source": plate.get("source") or INV_SOURCES[i % len(INV_SOURCES)],
+                     "pinned": plate["id"] in st["pinned"], "installed": plate["id"] in installed,
+                     "region_name": REGION_NAMES.get((plate["country"], plate.get("region"))),
+                     "listed": listed, "price": 300 + i * 25 if listed else None,
+                     "listing_id": f"inv-listing-{i}" if listed else None})
+    return sorted(rows, key=lambda r: -st["pinned"].get(r["id"], 0))
+
+
+def plate_owner_periods(idx: int, me: dict) -> tuple[list[dict], bool]:
+    """Периоды владения для стенда (шаг 16): idx % 3 == 0 — один владелец (прокрутка),
+    1 — пять периодов (мастерская, рынок, подарок, обмен), 2 — ранняя история неизвестна."""
+    def who(i):
+        return me if i is None else {"id": PLAYER_ID + i + 2, "nickname": NAMES[(i + 1) % len(NAMES)],
+                                     "avatar": ["gentleman", "helmet", "crown", "car"][i % 4],
+                                     "level": 5 + i, "is_me": False}
+    day = lambda d: f"2026-{11 if d < 30 else 12}-{(d % 30) + 1:02d}T12:00:00+00:00"  # noqa: E731
+    none = {"price": None, "giver": None}
+    if idx % 3 == 0:
+        return [{"owner": who(None), "from": day(30), "to": None, "how": {"kind": "spin", **none}}], False
+    if idx % 3 == 1:
+        return [
+            {"owner": who(None), "from": day(38), "to": None, "how": {"kind": "trade", **none}},
+            {"owner": who(2), "from": day(34), "to": day(38), "how": {"kind": "gift", "price": None, "giver": who(1)}},
+            {"owner": who(1), "from": day(20), "to": day(34), "how": {"kind": "market", "price": 1250, "giver": None}},
+            {"owner": who(0), "from": day(12), "to": day(20), "how": {"kind": "upgrade", **none}},
+            {"owner": who(0), "from": day(5), "to": day(12), "how": {"kind": "craft", **none}},
+        ], False
+    return [
+        {"owner": who(None), "from": day(33), "to": None, "how": {"kind": "market", "price": 900, "giver": None}},
+        {"owner": who(3), "from": day(25), "to": day(33), "how": {"kind": "trade", **none}},
+    ], True
 
 
 def public_plate(plate: dict | None) -> dict | None:
@@ -143,6 +190,8 @@ def scenario_state(scenario: str) -> dict:
                 "profile_car_id": None if empty else min(garage) if garage else None,
                 "profile_car_view": "rear",
                 "owned_plates": [],
+                "pinned": {},            # склад (шаг 16): id номера -> порядковый номер закрепления
+                "deleted_plates": set(),
                 "market_purchases": [],
                 "purchased_listing_ids": set(),
                 "duel_starts": 0,
@@ -590,7 +639,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                       "profile", "register", "top/featured", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
                       "garage/plate", "garage/plate/remove", "profile/car", "duels/preview", "duels/defense", "duels/start", "trades/create",
                       "trades/notify", "dm/send", "dm/hide", "dm/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch",
-                      "workshop/craft", "upgrader/preview", "upgrader/run"}
+                      "workshop/craft", "upgrader/preview", "upgrader/run", "inventory/pin", "inventory/delete"}
         get_paths.update({"garage/plate-candidates", "workshop/recipes", "upgrader/config"})
         parts = path.split("/")
         car_detail_id = None
@@ -598,10 +647,16 @@ class PreviewHandler(BaseHTTPRequestHandler):
             car_detail_id = int(parts[1])
         trade_player_plates = (len(parts) == 4 and parts[0] == "trades" and parts[1] == "player"
                                and parts[2].isascii() and parts[2].isdecimal() and parts[3] == "plates")
+        owners_plate_id = None
+        if len(parts) == 4 and parts[:2] == ["history", "plate"] and parts[3] == "owners":
+            owners_plate_id = unquote(parts[2])
+        top_player_id = None
+        if len(parts) == 3 and parts[:2] == ["top", "player"] and parts[2].isascii() and parts[2].isdecimal():
+            top_player_id = int(parts[2])
         trade_action = (len(parts) == 3 and parts[0] == "trades" and bool(parts[1])
                         and parts[2] in {"accept", "decline", "cancel"})
         allowed = set()
-        if path in get_paths or car_detail_id is not None or trade_player_plates:
+        if path in get_paths or car_detail_id is not None or trade_player_plates or top_player_id is not None or owners_plate_id is not None:
             allowed.add("GET")
         if path in post_paths or trade_action:
             allowed.add("POST")
@@ -768,12 +823,15 @@ class PreviewHandler(BaseHTTPRequestHandler):
             with SCENARIO_STATE_LOCK:
                 owned_plates = list(preview_state["owned_plates"])
             owned_displays = {plate["display"] for plate in owned_plates}
-            items = [plate for plate in plates(normal) if plate["display"] not in owned_displays] + owned_plates
+            with SCENARIO_STATE_LOCK:
+                all_items = inventory_rows(
+                    [plate for plate in plates(normal) if plate["display"] not in owned_displays] + owned_plates,
+                    preview_state)
+            items = list(all_items)
             for field in ("country", "rarity"):
                 if q.get(field): items = [item for item in items if item.get(field) == q[field]]
             if q.get("q"): items = [item for item in items if q["q"].lower() in item["display"].lower()]
-            if q.get("listed") == "true": items = []
-            all_items = [plate for plate in plates(normal) if plate["display"] not in owned_displays] + owned_plates
+            if q.get("listed") == "true": items = [item for item in items if item["listed"]]
             counts = {rarity: sum(item["rarity"] == rarity for item in all_items) for rarity in RARITIES}
             counts["total"] = len(all_items)
             return self._json({**page(items, query, 24), "counts": counts})
@@ -880,6 +938,53 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 preview_state["profile_car_id"], preview_state["profile_car_view"] = raw, view
                 return self._json(profile_car_out(preview_state))
         if path == "top/search": return self._json({"items": [] if empty else players(6)})
+        if top_player_id is not None:   # шаг 16: карточка по id + флаги блокировки
+            found = next((p for p in players(200) if p["id"] == top_player_id), None)
+            if found is None:
+                return self._json({"error": "Игрок не найден."}, 404)
+            return self._json({**found, "blocked_by_them": top_player_id == PLAYER_ID + 3,
+                               "blocked_by_me": top_player_id == PLAYER_ID + 4})
+        if owners_plate_id is not None:   # шаг 16: история номера — периоды владения
+            try:
+                idx = int(owners_plate_id.rsplit("-", 1)[-1])
+            except ValueError:
+                idx = 0
+            me = {"id": PLAYER_ID, "nickname": own["nickname"], "avatar": own["avatar"], "level": own["level"], "is_me": True}
+            periods, unknown = plate_owner_periods(idx, me)
+            try:
+                offset, limit = int(q.get("cursor") or 0), int(q.get("limit") or 20)
+            except ValueError:
+                return self._json({"error": "Некорректный курсор."}, 400)
+            more = offset + limit < len(periods)
+            country, _, key = owners_plate_id.partition(":")
+            return self._json({
+                "plate": {"id": owners_plate_id, "country": country, "display": key, "rarity": "rare", "region": None, "region_name": None},
+                "current": {"state": "market" if idx % 11 == 5 else "stash", "owner": me},
+                "owners_count": len({p["owner"]["id"] for p in periods}), "periods_count": len(periods),
+                "items": periods[offset:offset + limit], "earlier_unknown": unknown and not more,
+                "next_cursor": str(offset + limit) if more else None})
+        if path == "inventory/pin":
+            pid = body.get("id")
+            with SCENARIO_STATE_LOCK:
+                pinned = preview_state["pinned"]
+                if body.get("pinned", True):
+                    if pid not in pinned and len(pinned) >= 10:
+                        return self._json({"error": "Можно закрепить не больше 10 номеров. Открепите какой-нибудь из закреплённых."}, 409)
+                    pinned.setdefault(pid, max(pinned.values(), default=0) + 1)
+                else:
+                    pinned.pop(pid, None)
+                count = len(pinned)
+            return self._json({"ok": True, "id": pid, "pinned": bool(body.get("pinned", True)),
+                               "pinned_count": count, "pin_limit": 10})
+        if path == "inventory/delete":
+            pid = body.get("id")
+            with SCENARIO_STATE_LOCK:
+                preview_state["deleted_plates"].add(pid)
+                preview_state["pinned"].pop(pid, None)
+                preview_state["plates_count"] = max(0, preview_state["plates_count"] - 1)
+                score, count = preview_state["score"], preview_state["plates_count"]
+            return self._json({"ok": True, "id": pid, "uninstalled_car_id": None, "score": score,
+                               "plates_count": count})
         if path == "top/featured":   # устарело (шаг 13А): заглушки, как в routes/top.py
             if method == "POST":
                 return self._json({"error": "Номер для топа больше не выбирается: в топе показывается номер "
