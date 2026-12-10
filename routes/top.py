@@ -122,7 +122,8 @@ async def _attach_cars(cards: list[dict]) -> None:
     """Машина профиля (шаг 13А) в карточки, пакетно: users, garage и максимум один запрос в plates.
     car, car_plate и profile_car_view в той же форме, что у POST /api/profile/car.
     Выбор читается из users при каждом запросе (список топа кэшируется, а выбор должен
-    появляться сразу)."""
+    появляться сразу). Шаг 18Г: без выбора — машина из гаража (top_car.top_car), спереди;
+    car_auto=True говорит, что игрок её не выбирал (так профиль на «Ещё» показывает подсказку)."""
     if not cards:
         return
 
@@ -132,16 +133,17 @@ async def _attach_cars(cards: list[dict]) -> None:
     garage_by_user: dict[int, list[dict]] = {}
     async for item in get_garage().find(
         {"user_id": {"$in": ids}},
-        {"_id": 0, "user_id": 1, "car_id": 1, "plate_id": 1},
+        {"_id": 1, "user_id": 1, "car_id": 1, "plate_id": 1, "pinned_at": 1, "bought_at": 1},
     ):
         garage_by_user.setdefault(item["user_id"], []).append(item)
 
     catalog = {car["car_id"]: car for car in cars_data.all_cars()}
-    chosen_by_user = {
-        card["_tid"]: top_car.choose_profile_car(
+    picked = {
+        card["_tid"]: top_car.top_car(
             choice.get(card["_tid"], {}), garage_by_user.get(card["_tid"], []), catalog)
         for card in cards
     }
+    chosen_by_user = {tid: item for tid, (item, _auto) in picked.items()}
     plate_ids = list({item["plate_id"] for item in chosen_by_user.values()
                       if item and item.get("plate_id") is not None})
     plates_by_id = {}
@@ -156,8 +158,10 @@ async def _attach_cars(cards: list[dict]) -> None:
         garage_car = chosen_by_user.get(card["_tid"])
         catalog_car = catalog.get(garage_car["car_id"]) if garage_car else None
         plate = plates_by_id.get(garage_car.get("plate_id")) if garage_car else None
-        view = choice.get(card["_tid"], {}).get("profile_car_view")
+        auto = picked[card["_tid"]][1]
+        view = None if auto else choice.get(card["_tid"], {}).get("profile_car_view")
         card.update(public_profile_car(catalog_car, plate, view))
+        card["car_auto"] = auto
 
 
 async def _place(field: str, doc: dict) -> int:
@@ -240,6 +244,7 @@ async def top_me(kind: str = "score", tg: dict = Depends(get_current_user)):
             "car": card["car"],
             "car_plate": card["car_plate"],
             "profile_car_view": card["profile_car_view"],
+            "car_auto": card["car_auto"],
             "place": place, "value": doc.get("duel_wins") or 0,
             "in_top": place is not None and place <= gc.TOP_LIMIT_MAX, "top_limit": gc.TOP_LIMIT_MAX,
             "duel_wins": doc.get("duel_wins") or 0, "duel_losses": doc.get("duel_losses") or 0,
@@ -259,6 +264,7 @@ async def top_me(kind: str = "score", tg: dict = Depends(get_current_user)):
         "car": card["car"],
         "car_plate": card["car_plate"],
         "profile_car_view": card["profile_car_view"],
+        "car_auto": card["car_auto"],
         "place": place, "value": doc.get(field) or 0,
         "in_top": place <= gc.TOP_LIMIT_MAX, "top_limit": gc.TOP_LIMIT_MAX,
         "score": doc.get("score") or 0, "plates_count": doc.get("plates_count") or 0,

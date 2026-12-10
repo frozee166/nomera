@@ -272,9 +272,18 @@ def _top_card(uid=UID):
     return card
 
 
-def test_top_without_choice_has_no_car_even_with_garage(db):
-    card = _top_card()   # машины есть, duel_car_id есть, но выбора нет
-    assert card["car"] is None and card["car_plate"] is None and card["profile_car_view"] is None
+def test_top_without_choice_shows_garage_car(db):
+    # Шаг 18Г: выбора нет, машины в гараже есть — в топе машина из гаража, спереди
+    card = _top_card()
+    assert card["car"] is not None and card["car_auto"] is True
+    assert card["profile_car_view"] == "front"
+    assert "profile_car_id" not in _user(db)       # в базу ничего не пишется
+
+
+def test_top_choice_wins_over_garage_car(db):
+    _set(db["other"]["car_id"], "rear")
+    card = _top_card()
+    assert card["car"]["car_id"] == db["other"]["car_id"] and card["car_auto"] is False
 
 
 def test_top_with_car_and_plate(db):

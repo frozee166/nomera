@@ -19,7 +19,6 @@ import { openCarHistory } from './plate-history.js';
 import { openCarSell, cancelCarListing } from './car-market.js';
 import { sfx } from './sound.js';
 
-const CONFIRM_DELAY = 1500;
 const WHY_LISTED = 'Машина выставлена на рынок. Чтобы продать её магазину, сначала снимите её с продажи.';
 
 export const carsChanged = () => document.dispatchEvent(new CustomEvent('cars:changed'));
@@ -234,9 +233,8 @@ function build({ uid, mine, item, profileId = null, owner = null, like = null })
     const cm = openModal(`<div class="mcard gold"><button class="mx" data-x aria-label="Закрыть">×</button>
       <div class="mt">Продать ${esc(c.title)} магазину?</div>
       <p class="ask">${it.plate ? 'Установленный номер вернётся на склад.<br>' : ''}Вы получите <b>${esc(it.sell_price)}</b> ${LAU}</p>
-      <div class="mb2"><button class="btn ghost" data-x>Отмена</button><button class="btn" data-go disabled>Продать</button></div></div>`, { top: true });
+      <div class="mb2"><button class="btn ghost" data-x>Отмена</button><button class="btn" data-go>Продать</button></div></div>`, { top: true });
     const go = cm.el.querySelector('[data-go]');
-    setTimeout(() => { if (go.isConnected && !S.busy) go.disabled = false; }, CONFIRM_DELAY);
     go.onclick = async () => {
       if (go.disabled || S.busy) return;
       S.busy = true; go.disabled = true;

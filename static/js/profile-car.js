@@ -42,7 +42,8 @@ export async function refreshProfileCar() {
     clearTimeout(timer);
     node = null;
     saved = d.profile_car_view ?? null;
-    if (d.car) {
+    // car_auto (шаг 18Г): машина в топе взята из гаража, игрок её не выбирал — здесь подсказка
+    if (d.car && !d.car_auto) {
       const carId = d.car.car_id;
       node = document.createElement('div');
       node.className = 'card prof-car';

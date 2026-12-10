@@ -451,9 +451,9 @@ def profile_car_out(state: dict) -> dict:
     entry = state["garage"].get(state.get("profile_car_id"))
     car = next((c for c in CATALOG if entry and c["car_id"] == entry["car_id"]), None)
     if car is None:
-        return {"car": None, "car_plate": None, "profile_car_view": None}
+        return {"car": None, "car_plate": None, "profile_car_view": None, "car_auto": False}
     return {"car": car_public(car, owned=True), "car_plate": entry.get("plate"),
-            "profile_car_view": profile_view(car, state.get("profile_car_view"))}
+            "profile_car_view": profile_view(car, state.get("profile_car_view")), "car_auto": False}
 
 
 def players(n: int) -> list[dict]:
@@ -461,9 +461,13 @@ def players(n: int) -> list[dict]:
     plate_pool = plates(max(n, 80))
     for i in range(n):
         model = CATALOG[i % len(CATALOG)] if i % 4 != 2 else None
+        auto = bool(model) and i % 7 == 5   # шаг 18Г: машина не выбрана, в топе — из гаража (спереди)
+        # сценарий long (180 игроков): длинные ники по 16 символов — на подиуме и в строках
+        nick = ("ОченьДлинныйНик7" if i in (1, 6) and n >= 180 else
+                NAMES[i % len(NAMES)] if i < 6 else f"Driver_{i:03d}")
         plate = plate_pool[i] if i % 5 != 3 else None   # без номера: каждый пятый (машина «без номера»)
         result.append({"id": PLAYER_ID if i == 0 else PLAYER_ID + i + 1,
-                       "place": i + 1, "nickname": NAMES[i % len(NAMES)] if i < 6 else f"Driver_{i:03d}",
+                       "place": i + 1, "nickname": nick,
                        "avatar": ["car", "gentleman", "helmet", "crown"][i % 4], "level": 3 + i % 35,
                        "is_vip": i % 3 == 1, "is_me": i == 0, "value": 40000 - i * 113,
                        "score": 40000 - i * 113, "plates_count": max(1, 60 - i % 45),
@@ -471,7 +475,8 @@ def players(n: int) -> list[dict]:
                        "duel_winrate": round(max(0, 0.8 - i * .003) * 100, 1), "featured": None,
                        "car": car_public(model, owned=True) if model else None,
                        "car_plate": public_plate(plate) if model else None,
-                       "profile_car_view": profile_view(model, ("front", "rear", "angle")[i % 3]) if model else None})
+                       "profile_car_view": ("front" if auto else profile_view(model, ("front", "rear", "angle")[i % 3])) if model else None,
+                       "car_auto": auto})
     return result
 
 

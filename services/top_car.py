@@ -1,8 +1,10 @@
 """Машина в профиле игрока (шаг 13А): чистые правила без FastAPI и БД.
 
 Машину для профиля игрок выбирает сам (users.profile_car_id и users.profile_car_view).
-Нет поля profile_car_id: ничего не выбрано, в профиле и в топе машины нет. Защитная машина
-дуэлей (users.duel_car_id) с профилем не связана.
+Нет поля profile_car_id: ничего не выбрано. Шаг 18Г: тогда в топе и карточке игрока
+показывается машина из гаража — закреплённая (последняя закреплённая), иначе последняя
+купленная (`top_car`, признак `car_auto`). Выбор игрока главнее; в базу ничего не пишется.
+Защитная машина дуэлей (users.duel_car_id) с профилем не связана.
 """
 
 VIEW_NAMES = ("front", "rear", "angle")
@@ -41,3 +43,26 @@ def choose_profile_car(user: dict, garage_cars: list[dict], catalog: dict[int, d
     if car_id is None or car_id not in catalog:
         return None
     return next((item for item in garage_cars if item.get("car_id") == car_id), None)
+
+
+def _garage_order(item: dict):
+    """Порядок гаража (как GET /api/garage): закреплённые первыми, новые сверху."""
+    pinned = item.get("pinned_at")
+    return (pinned is not None, pinned or 0, item.get("bought_at") or 0, str(item.get("_id") or ""))
+
+
+def top_car(user: dict, garage_cars: list[dict], catalog: dict[int, dict]) -> tuple[dict | None, bool]:
+    """Машина для топа и карточки игрока (шаг 18Г): (garage-документ или None, auto).
+
+    Сначала выбор игрока (choose_profile_car), auto=False. Если его нет — машина из гаража:
+    закреплённая, иначе последняя купленная (только модели из каталога), auto=True."""
+    chosen = choose_profile_car(user, garage_cars, catalog)
+    if chosen is not None:
+        return chosen, False
+    known = [item for item in garage_cars if item.get("car_id") in catalog]
+    if not known:
+        return None, False
+    try:
+        return max(known, key=_garage_order), True
+    except TypeError:   # смешанные типы дат в старых записях: порядок гаража без сортировки
+        return known[0], True

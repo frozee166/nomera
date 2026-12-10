@@ -53,7 +53,7 @@ def test_stand_closes_legacy_spin_too(stand):
 def test_region_is_passed_to_manual_spin(no_db, monkeypatch, raw, expected):
     seen = []
 
-    async def fake_manual(body, uid, region=None):
+    async def fake_manual(body, uid, region=None, t=None):   # t — замер этапов (шаг 18Г)
         seen.append(region)
         return {}
 

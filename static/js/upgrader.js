@@ -11,7 +11,6 @@ import { sfx } from './sound.js';
 import { openPlatePicker, closePlatePicker, selectedHtml, removeSelected, fetchAllCandidates, isStaleError, pruneUnavailable } from './plate-picker.js';
 
 const PV_DELAY = 300;       // задержка перед запросом шанса после изменения ставки
-const CONFIRM_DELAY = 1500; // кнопка подтверждения активна через 1,5 секунды
 const SPIN_MIN = 1600;      // колесо крутится не короче этого времени
 const STOP_MS = 2800;       // остановка стрелки
 
@@ -275,9 +274,8 @@ function openConfirm() {
     <div class="wk-three">${first.map((it) => `<div>${renderPlate(it, 'sm')}</div>`).join('')}</div>
     ${n > first.length ? `<div class="wk-more dim">и ещё ${n - first.length}</div>` : ''}
     <div class="wk-dst dim">Цель: ${esc(rname(U.target))} номер · ${flag(U.country)}${esc(U.country)} · ${regionText()}</div>
-    <div class="mb2"><button class="btn ghost" data-x>Отмена</button><button class="btn" id="up-do" disabled>Апгрейд</button></div></div>`, false);
+    <div class="mb2"><button class="btn ghost" data-x>Отмена</button><button class="btn" id="up-do">Апгрейд</button></div></div>`, false);
   const go = $('#up-do', m);
-  setTimeout(() => { if (go.isConnected && m.classList.contains('show')) go.disabled = false; }, CONFIRM_DELAY);
   go.onclick = () => { if (go.disabled) return; go.disabled = true; hideModal(m); run(); };
 }
 

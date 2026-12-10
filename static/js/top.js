@@ -225,14 +225,17 @@ function bigPlate(it) {
   return p ? `<span class="tp-bigpl">${renderPlate(p, 'sm')}</span>` : '';
 }
 
+/* Подиум (шаг 18Г): у всех трёх колонок одна структура — аватар, машина с номером (рамка
+   одной высоты: без машины она пустая, колонки 2 и 3 всегда равны), крупный номер (место под
+   него тоже держится), ник, очки, основание с местом. 1-я колонка выше: крупнее аватар и основание. */
 function podium(items) {
   const slot = (n) => {
     const it = items[n - 1];
     if (!it) return '<div class="pd pd-empty"></div>';
     return `<button class="pd pd-${n}" data-i="${n - 1}" ${it.is_me ? 'data-me="1"' : ''}>
       <span class="pd-ava">${avatarSvg(it.avatar)}<i class="pd-medal">${n}</i></span>
-      ${it.car ? `<div class="pd-car">${carVisual(it.car, 'tp-podium-car')}</div>` : ''}
-      ${bigPlate(it)}
+      <span class="pd-car">${it.car ? carVisual(it.car, 'tp-podium-car') : ''}</span>
+      <span class="pd-pl">${bigPlate(it)}</span>
       <span class="pd-nick"><span class="tp-nm">${esc(it.nickname)}</span>${vip(it)}</span>
       <span class="pd-val">${val(it.value, S.kind, it)}</span>
       <span class="pd-base">${n}</span></button>`;
@@ -242,14 +245,15 @@ function podium(items) {
 
 function rowHtml(it, i) {
   const n = it.plates_count || 0, s = it.total_spins || 0;
-  // Карточка: сверху аватар, ник, VIP, счётчики и результат; снизу машина слева и крупный номер справа
-  const car = it.car || shownPlate(it)
-    ? `<span class="tp-row-car">${it.car ? carVisual(it.car, 'tp-row-car-img') : '<span></span>'}
-        <span class="tp-row-pl">${bigPlate(it)}${it.car ? `<small>${esc(it.car.title)}</small>` : ''}</span></span>` : '';
-  return `<button class="tp-row ${it.is_me ? 'me' : ''}" data-i="${i}" ${it.is_me ? 'data-me="1"' : ''}>
-    <span class="tp-pos">${it.place}</span>
+  // Карточка во всю ширину (шаг 18Г): сверху место, аватар, ник, VIP, счётчики и результат;
+  // ниже во всю ширину машина с номером слева, крупный номер и название машины справа. Без машины — только верх.
+  const car = it.car
+    ? `<span class="tp-row-car">${carVisual(it.car, 'tp-row-car-img')}
+        <span class="tp-row-pl">${bigPlate(it)}<small>${esc(it.car.title)}</small></span></span>` : '';
+  return `<button class="tp-row ${it.is_me ? 'me' : ''} ${it.car ? '' : 'nocar'}" data-i="${i}" ${it.is_me ? 'data-me="1"' : ''}>
     <span class="tp-row-in">
       <span class="tp-row-head">
+        <span class="tp-pos">${it.place}</span>
         <span class="tp-ava">${avatarSvg(it.avatar)}</span>
         <span class="tp-main">
           <span class="tp-nick"><span class="tp-nm">${esc(it.nickname)}</span>${vip(it)}${it.is_me ? '<em class="mine">Вы</em>' : ''}</span>

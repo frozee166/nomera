@@ -114,13 +114,28 @@
 .tp-bigpl .pl{font-size:8.5px;font-size:calc(100cqw / 11.6)}
 .pd .tp-bigpl{width:96%}
 
-.tp-row{display:flex;align-items:center;gap:8px;padding:10px 10px 10px 4px}
-.tp-pos{min-width:26px}
-.tp-row-in{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.tp-row{display:block;padding:12px}
+.tp-row-in{display:flex;flex-direction:column;gap:10px;min-width:0}
 .tp-row-head{display:flex;align-items:center;gap:10px;min-width:0}
+.tp-row-head .tp-pos{min-width:24px}
 .tp-row-head .tp-val{align-self:flex-start}
-.tp-row-car{display:grid;grid-template-columns:44% 1fr;align-items:center;gap:10px;width:100%;min-width:0}
+.tp-row-car{display:grid;grid-template-columns:54% 1fr;align-items:center;gap:12px;width:100%;min-width:0;
+  padding:8px 10px;border-radius:var(--radius-control);background:var(--bg-2)}
 [data-car-class="tp-row-car-img"]{width:100%}
-.tp-row-pl{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
-.tp-row-pl small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-dim);font-size:11px;font-weight:700}
-@media(max-width:380px){.pd{padding-left:4px;padding-right:4px}.pd-ava{width:48px;height:48px;padding:9px}.pd-1 .pd-ava{width:62px;height:62px;padding:12px}}
+.tp-row-pl{display:flex;flex-direction:column;align-items:stretch;gap:7px;min-width:0}
+.tp-row-pl small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-dim);font-size:11.5px;font-weight:700}
+.tp-row.nocar{padding:10px 12px}
+
+/* Подиум (шаг 18Г): одна структура у трёх колонок, рамка машины и место под номер одной высоты */
+.podium{grid-template-columns:1fr 1.1fr 1fr;gap:6px}
+.pd{padding:12px 4px 6px;gap:6px}
+.pd-1{padding-top:22px}
+.pd-car{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:6/5;overflow:hidden}
+.pd-car>[data-car-view]{width:100%}
+.pd-pl{display:block;width:96%;aspect-ratio:11.6/2.5}
+.pd-pl .tp-bigpl{width:100%}
+.pd-nick{width:100%}
+.pd-base{height:46px;font-size:24px}
+.pd-1 .pd-base{height:66px;font-size:32px}
+.pd-3 .pd-base{height:46px;font-size:24px}
+@media(max-width:380px){.pd-ava{width:48px;height:48px;padding:9px}.pd-1 .pd-ava{width:62px;height:62px;padding:12px}}

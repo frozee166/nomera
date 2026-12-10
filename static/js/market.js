@@ -212,7 +212,6 @@ document.addEventListener('market:tab', (e) => {   // например, посл
 
 export function syncBal(n) {
   if (n !== undefined) applySpin({ laurels: n });
-  const el = $('#mk-lau'); if (el) el.textContent = fmtNum(myLaurels());
 }
 
 export function mountMarket() {
@@ -220,8 +219,7 @@ export function mountMarket() {
     <div class="pp-seg mk-kind" id="mk-kind" role="tablist"></div>
     <div class="mk-intro"><p class="sub-p" id="mk-intro"></p>
       <button class="btn" id="mk-sell"></button></div>
-    <div class="mk-summary"><div class="card mk-bal"><span>Ваши лавры</span><b>${LAU} <span id="mk-lau">0</span></b><small>Баланс для покупок и расчётов на рынке</small></div>
-    <div class="card mk-find"><b>Ищете владельца конкретного номера?</b><button class="btn ghost" id="mk-find">Поиск</button></div>
+    <div class="mk-summary"><div class="card mk-find"><b>Ищете владельца конкретного номера?</b><button class="btn ghost" id="mk-find">Поиск</button></div>
     </div>
     <div id="mk-plates">
       <div class="chips" id="mk-tabs"></div>
@@ -274,7 +272,7 @@ function paintKind() {
     : 'Найдите нужный номер или выставьте свой на продажу.';
   $('#mk-sell').textContent = cars ? '+ Продать машину' : '+ Продать номер';
   $('#mk-plates').hidden = cars; $('#mk-cars').hidden = !cars;
-  $('.mk-find').hidden = cars;
+  $('.mk-summary').hidden = cars;
 }
 function setKind(kind) {
   if (S.kind === kind) return;

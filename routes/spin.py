@@ -1,4 +1,5 @@
 """API прокруток и склада: GET /api/spin/status, POST /api/spin, GET /api/inventory."""
+import asyncio
 import logging
 import math
 import re
@@ -24,6 +25,7 @@ from services.antiskip_rules import (make_pending, parse_plate, pending_for_clai
                                      pending_status, replacement_error, request_mode)
 from services import history
 from services.score import recalc_score
+from services.timing import Stages
 from routes import tasks
 from routes.profile import level_info
 
@@ -102,11 +104,14 @@ def _next_free_in(doc: dict, now: datetime) -> int:
     return max(0, math.ceil(left.total_seconds()))
 
 
-async def _load_user(telegram_id: int) -> dict:
-    """Профиль с актуальным бесплатным запасом. Старым пользователям ставит значения по умолчанию."""
+async def _load_user(telegram_id: int, timing: Stages | None = None) -> dict:
+    """Профиль с актуальным бесплатным запасом. Старым пользователям ставит значения по умолчанию.
+    timing — замер шага 18Г: каждое обращение к базе считается в этапе «load»."""
     users = get_users()
+    count = (lambda: timing.db("load")) if timing is not None else (lambda: None)
     now = datetime.now(timezone.utc)
     doc = await users.find_one({"telegram_id": telegram_id})
+    count()
     if doc is None:
         raise HTTPException(404, "Профиль не найден. Сначала пройдите регистрацию.")
 
@@ -117,6 +122,7 @@ async def _load_user(telegram_id: int) -> dict:
             {"$set": {"free_spins": FREE_SPINS_MAX, "free_spins_updated_at": now, "total_spins": 0}},
         )
         doc = await users.find_one({"telegram_id": telegram_id})
+        count(); count()
 
     for _ in range(3):
         free = doc["free_spins"]
@@ -130,9 +136,11 @@ async def _load_user(telegram_id: int) -> dict:
             {"$set": {"free_spins": new_free, "free_spins_updated_at": new_anchor}},
             return_document=ReturnDocument.AFTER,
         )
+        count()
         if upd is not None:
             return upd
         doc = await users.find_one({"_id": doc["_id"]})
+        count()
     return doc
 
 
@@ -148,13 +156,17 @@ class PendingReservationMissing(RuntimeError):
     pass
 
 
-async def _spin_manual(body: SpinIn, uid: int, region: str | None = None):
-    """Новая ветка 11Б: тратит одну попытку и атомарно заменяет pending без выдачи в plates."""
+async def _spin_manual(body: SpinIn, uid: int, region: str | None = None, t: Stages | None = None):
+    """Новая ветка 11Б: тратит одну попытку и атомарно заменяет pending без выдачи в plates.
+    t — замер этапов (шаг 18Г): load, gen, tx (обращения внутри транзакции, с повторами), post."""
+    t = t or Stages("spin")
     users, reservations = get_users(), get_plate_reservations()
     requested_rarity = rr.pick_rarity()
 
-    for _ in range(5):
-        doc = await _load_user(uid)
+    for attempt in range(5):
+        t.note("attempts", attempt + 1)
+        doc = await _load_user(uid, t)
+        t.lap("load")
         now = datetime.now(timezone.utc)
         skip_error = replacement_error(doc.get("pending_spin"), now, body.confirm_skip)
         if skip_error:
@@ -168,7 +180,8 @@ async def _spin_manual(body: SpinIn, uid: int, region: str | None = None):
             raise HTTPException(400, "Не хватает прокруток: нет бесплатных попыток и лавров. Ничего не списано.")
         use_free, use_laurels = (1, 0) if free else (0, 1)
 
-        plate = await generate_pending_plate(body.country, requested_rarity, region)
+        plate = await generate_pending_plate(body.country, requested_rarity, region, timing=t)
+        t.lap("gen")
         pending_id = uuid.uuid4().hex
         spin_at = datetime.now(timezone.utc)
         pending = make_pending(plate, doc.get("antiskip", []), spin_at, pending_id)
@@ -185,6 +198,8 @@ async def _spin_manual(body: SpinIn, uid: int, region: str | None = None):
             flt["pending_spin"] = {"$exists": False}
 
         async def tx(session):
+            t.note("tx_tries", int(t.extra.get("tx_tries", 0)) + 1)
+            t.db("tx")
             after = await users.find_one_and_update(
                 flt,
                 [
@@ -205,10 +220,12 @@ async def _spin_manual(body: SpinIn, uid: int, region: str | None = None):
             if after is None:
                 return None
             if previous_id:
+                t.db("tx")
                 removed = await reservations.delete_one(
                     {"_id": previous_id, "owner_id": uid, "kind": "pending"}, session=session)
                 if removed.deleted_count != 1:
                     raise PendingReservationMissing("Старая резервация pending не найдена")
+            t.db("tx", 2)   # вставка резервации и commit
             await reservations.insert_one({
                 "_id": pending_id, "country": plate["country"], "key": plate["key"],
                 "owner_id": uid, "kind": "pending",
@@ -218,32 +235,54 @@ async def _spin_manual(body: SpinIn, uid: int, region: str | None = None):
         try:
             after = await run_tx(tx)
         except DuplicateKeyError:
+            t.lap("tx")
             # Ключ успели занять параллельная выдача или другой pending; попытка ещё не списана.
             continue
         except PendingReservationMissing:
+            t.lap("tx")
             log.exception("Нет резервации заменяемого pending для пользователя %s", uid)
             return _api_error("pending_conflict", "Не удалось безопасно заменить сохранённый номер.", 409)
+        t.lap("tx")
         if after is None:
             continue
         break
     else:
         return _api_error("spin_conflict", "Данные прокрутки изменились. Попробуйте ещё раз.", 409)
 
+    # После commit (шаг 18Г): независимые записи идут параллельно, а не одна за другой.
+    # Каждая, как и раньше, со своей обработкой ошибок: сбой одной не ломает ответ и остальные.
     lvl = _xp_fields(after["xp"])
-    try:
-        await users.update_one({"_id": after["_id"]}, {"$max": {"level": lvl["level"]}})
-    except Exception:
-        log.exception("Не удалось обновить уровень")
-    if use_laurels:
-        await log_transaction(uid, "spin", -use_laurels, 0, {"count": 1})
-    try:
-        await tasks.on_spin(uid, body.country, [plate], include_restock=False)
-    except Exception:
-        log.exception("Не удалось обновить прогресс ежедневных заданий")
-    try:
-        await referral.maybe_pay_activity_bonus(after)
-    except Exception:
-        log.exception("Не удалось проверить реферальный бонус")
+
+    async def save_level():
+        # Уровень только растёт ($max). Если в профиле он уже не ниже — в базу не ходим.
+        if (after.get("level") or 0) >= lvl["level"]:
+            return
+        t.db("post")
+        try:
+            await users.update_one({"_id": after["_id"]}, {"$max": {"level": lvl["level"]}})
+        except Exception:
+            log.exception("Не удалось обновить уровень")
+
+    async def journal():
+        if use_laurels:
+            t.db("post")
+            await log_transaction(uid, "spin", -use_laurels, 0, {"count": 1})   # не бросает исключений
+
+    async def daily_tasks():
+        t.db("post")
+        try:
+            await tasks.on_spin(uid, body.country, [plate], include_restock=False)
+        except Exception:
+            log.exception("Не удалось обновить прогресс ежедневных заданий")
+
+    async def referral_bonus():
+        try:
+            await referral.maybe_pay_activity_bonus(after)
+        except Exception:
+            log.exception("Не удалось проверить реферальный бонус")
+
+    await asyncio.gather(save_level(), journal(), daily_tasks(), referral_bonus())
+    t.lap("post")
 
     return {
         "pending": pending_status(after.get("pending_spin"), datetime.now(timezone.utc), public_plate),
@@ -294,7 +333,19 @@ async def spin(body: SpinIn, tg: dict = Depends(get_current_user)):
         region = region_rules.resolve_region_choice(body.country, body.region)
     except ValueError as e:
         return _api_error("invalid_region", str(e), 400)
-    return await _spin_manual(body, tg["id"], region)
+    # Замер шага 18Г: одна строка INFO на запрос (этапы, мс, обращения к базе; без данных игрока)
+    t = Stages("spin")
+    t.lap("parse")
+    status = "error"
+    try:
+        res = await _spin_manual(body, tg["id"], region, t)
+        status = "ok" if not isinstance(res, JSONResponse) else f"http{res.status_code}"
+        return res
+    except HTTPException as e:
+        status = f"http{e.status_code}"
+        raise
+    finally:
+        t.done(log, status)
 
 
 @router.post("/spin/claim")
@@ -302,15 +353,33 @@ async def claim_pending_spin(tg: dict = Depends(get_current_user)):
     """Один раз переносит pending в plates; pending, резервация и рейтинг меняются транзакционно."""
     uid = tg["id"]
     _rate_limit(uid)
+    t = Stages("claim")   # шаг 18Г: одна строка INFO на запрос (этапы и мс, без данных игрока)
+    status = "error"
+    try:
+        res = await _claim(uid, t)
+        status = "ok" if not isinstance(res, JSONResponse) else f"http{res.status_code}"
+        return res
+    except HTTPException as e:
+        status = f"http{e.status_code}"
+        raise
+    finally:
+        t.done(log, status)
+
+
+async def _claim(uid: int, t: Stages):
     users, plates, reservations = get_users(), get_plates(), get_plate_reservations()
     current = await users.find_one({"telegram_id": uid}, {"_id": 1, "pending_spin": 1})
+    t.db("load"); t.lap("load")
     pending = (current or {}).get("pending_spin")
     if not pending or not pending.get("id"):
         return _api_error("no_pending", "Нет выпавшего номера для сохранения.", 409)
     expected_id = pending["id"]
     claim_day = await tasks.prepare_plate_claim_day(uid, datetime.now(timezone.utc))
+    t.db("day"); t.lap("day")
 
     async def tx(session):
+        t.note("tx_tries", int(t.extra.get("tx_tries", 0)) + 1)
+        t.db("tx")
         before = await users.find_one_and_update(
             {"_id": current["_id"], "pending_spin.id": expected_id},
             {"$unset": {"pending_spin": ""}},
@@ -331,19 +400,25 @@ async def claim_pending_spin(tg: dict = Depends(get_current_user)):
         })
         await plates.insert_one(plate, session=session)
         # Журнал событий (шаг 13Б): «получен» = claim, в той же транзакции
+        t.lap("tx"); t.db("tx", 2)
         await history.record(session, history.PLATE_RECEIVED, [history.plate_obj(plate)],
                              from_id=None, to_id=uid, source="spin",
                              ref_coll="plates", ref_id=plate["_id"])
+        t.lap("history"); t.db("history")
         removed = await reservations.delete_one(
             {"_id": expected_id, "owner_id": uid, "kind": "pending"}, session=session)
         if removed.deleted_count != 1:
             raise PendingReservationMissing("Резервация pending не найдена при claim")
+        t.lap("tx"); t.db("tx")
         score = await recalc_score(uid, session=session)
+        t.lap("score")
         await tasks.on_plate_claim(uid, claim_day, session=session)
+        t.db("tx", 2)   # прогресс задания и commit
         return {"plate": public_plate(plate), "score": score}
 
     try:
         result = await run_tx(tx)
+        t.lap("tx")
     except (DuplicateKeyError, PendingReservationMissing):
         log.exception("Не удалось подтвердить pending для пользователя %s", uid)
         return _api_error("pending_conflict", "Номер изменился. Обновите статус и попробуйте ещё раз.", 409)

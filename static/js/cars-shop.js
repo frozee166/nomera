@@ -6,7 +6,6 @@ import { renderCar, renderCarViewer, openModal, closeAllModals, specsHtml, catal
 import { sfx } from './sound.js';
 
 const PER = 12;
-const CONFIRM_DELAY = 1500;   // кнопка покупки в окне подтверждения активна через 1,5 с
 const LAU = '🌿';
 const SORTS = [['price', 'Цена'], ['power', 'Мощность'], ['name', 'Название']];
 const bal = () => state.profile?.laurels ?? 0;
@@ -188,9 +187,8 @@ function openCar(it) {
     const cm = openModal(`<div class="mcard gold"><button class="mx" data-x aria-label="Закрыть">×</button>
       <div class="mt">Купить ${esc(c.title)} за ${esc(c.price)} лавров?</div>
       <p class="ask dim">После покупки останется: <b>${esc(Math.max(0, bal() - c.price))}</b> ${LAU}</p>
-      <div class="mb2"><button class="btn ghost" data-x>Отмена</button><button class="btn" id="cs-buy" disabled>Купить</button></div></div>`, { top: true });
+      <div class="mb2"><button class="btn ghost" data-x>Отмена</button><button class="btn" id="cs-buy">Купить</button></div></div>`, { top: true });
     const go = cm.el.querySelector('#cs-buy');
-    setTimeout(() => { if (go.isConnected && !S.busy) go.disabled = false; }, CONFIRM_DELAY);
     go.onclick = () => { if (!go.disabled) buy(c, cm, go); };
   }
 

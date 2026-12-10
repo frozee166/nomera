@@ -194,7 +194,7 @@ function showTrade(ctx, it) {
   const plates = (xs) => (xs || []).length ? xs.map((p) => `<div class="tr-detail-plate">${renderPlate(p, 'md')}${badge(p.rarity)}<span>${esc(p.display)}</span></div>`).join('') : '<p class="tr-none">Номеров нет</p>';
   const role = it.direction === 'incoming';
   const actions = it.status === 'pending' ? (role
-    ? '<div class="tr-actions"><button class="btn" data-do="accept" disabled>Принять</button><button class="btn ghost" data-do="decline">Отклонить</button></div>'
+    ? '<div class="tr-actions"><button class="btn" data-do="accept">Принять</button><button class="btn ghost" data-do="decline">Отклонить</button></div>'
     : '<div class="tr-actions"><button class="btn ghost" data-do="cancel">Отозвать</button></div>') : '';
   const m = openModal(`<div class="mcard big tr-modal"><button class="mx" data-x aria-label="Закрыть">×</button><div class="mt">Предложение обмена</div>
     <div class="tr-detail-person"><span class="tr-ava">${avatar(it.other?.avatar)}</span><span><b>${nickLink(it.other?.id, it.other?.nickname || 'Игрок')}</b><small>Уровень ${esc(it.other?.level ?? '—')}</small></span>${statusHtml(it)}</div>
@@ -202,8 +202,6 @@ function showTrade(ctx, it) {
     <div class="tr-detail-side"><h3>${role ? 'Вы отдаёте' : 'Вы получите'}</h3><div class="tr-plates">${plates(it.want)}</div><p>🌿 Лавры: <b>${esc(it.want_laurels)}</b></p></div>
     <p class="tr-exp">Создано ${esc(dateText(it.created_at))}${it.status === 'pending' ? ` · истекает ${esc(dateText(it.expires_at))}` : ''}</p>
     ${it.status === 'failed' && it.fail_reason ? `<p class="tr-fail">${esc(it.fail_reason)}</p>` : ''}${actions}</div>`);
-  const accept = m.el.querySelector('[data-do="accept"]');
-  if (accept) setTimeout(() => { if (accept.isConnected && it.status === 'pending') accept.disabled = false; }, 1500);
   m.el.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-do]'); if (!btn || btn.disabled) return;
     const action = btn.dataset.do;

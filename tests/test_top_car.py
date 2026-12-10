@@ -39,3 +39,21 @@ def test_choose_profile_car_ignores_sold_or_unknown_car():
     assert top_car.choose_profile_car({"profile_car_id": 2}, garage, {1: CAR_ALL, 2: CAR_FRONT_REAR}) is None
     assert top_car.choose_profile_car({"profile_car_id": 1}, garage, {}) is None
     assert top_car.choose_profile_car({"profile_car_id": 1}, [], {1: CAR_ALL}) is None
+
+
+def test_top_car_falls_back_to_pinned_then_last_bought():
+    # Шаг 18Г: без выбора — закреплённая (последняя закреплённая), иначе последняя купленная
+    from datetime import datetime, timezone
+    d = lambda day: datetime(2026, 12, day, tzinfo=timezone.utc)
+    catalog = {1: CAR_ALL, 2: CAR_FRONT_REAR, 3: CAR_OLD}
+    garage = [{"_id": "a", "car_id": 1, "bought_at": d(1)},
+              {"_id": "b", "car_id": 2, "bought_at": d(5)},
+              {"_id": "c", "car_id": 3, "bought_at": d(3)}]
+    assert top_car.top_car({}, garage, catalog) == (garage[1], True)          # последняя купленная
+    garage[2]["pinned_at"] = d(4)
+    assert top_car.top_car({}, garage, catalog) == (garage[2], True)          # закреплённая важнее
+    garage[0]["pinned_at"] = d(6)
+    assert top_car.top_car({}, garage, catalog) == (garage[0], True)          # последняя закреплённая
+    assert top_car.top_car({"profile_car_id": 2}, garage, catalog) == (garage[1], False)   # выбор главнее
+    assert top_car.top_car({}, [{"car_id": 99}], catalog) == (None, False)    # модели нет в каталоге
+    assert top_car.top_car({}, [], catalog) == (None, False)

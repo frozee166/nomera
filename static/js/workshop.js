@@ -9,7 +9,6 @@ import { sfx } from './sound.js';
 import { openPlatePicker, closePlatePicker, selectedHtml, removeSelected, fetchAllCandidates, isStaleError, pruneUnavailable } from './plate-picker.js';
 
 const CAND_URL = '/api/workshop/candidates';   // Мастерская остаётся на старом API
-const CONFIRM_DELAY = 1500;   // «Крафтить» активна через 1,5 секунды
 const FORGE_MIN = 1900;       // анимация горна идёт не короче этого времени
 
 const W = {
@@ -225,9 +224,8 @@ function openConfirm() {
     <div class="wk-three">${first.map((it) => `<div>${plateHtml(it, 'sm')}</div>`).join('')}</div>
     ${nd > first.length ? `<div class="wk-more dim">и ещё ${nd - first.length}</div>` : ''}
     <div class="wk-dst dim">Результат: ${destText(r)}</div>
-    <div class="mb2"><button class="btn ghost" data-x>Отмена</button><button class="btn" id="wk-go" disabled>Крафтить</button></div></div>`, false);
+    <div class="mb2"><button class="btn ghost" data-x>Отмена</button><button class="btn" id="wk-go">Крафтить</button></div></div>`, false);
   const go = $('#wk-go', m);
-  setTimeout(() => { if (go.isConnected && m.classList.contains('show')) go.disabled = false; }, CONFIRM_DELAY);
   go.onclick = () => { if (go.disabled) return; hideModal(m); craft(); };
 }
 

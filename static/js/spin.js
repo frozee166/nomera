@@ -258,6 +258,9 @@ async function spinOne(confirmSkip) {
   st.busy = true; statusRequest++;
   setBusy(true);
   const previousLevel = state.profile?.level ?? 1;
+  // Шаг 18Г: барабан крутится сразу по нажатию, пока сервер решает результат
+  sfx.play('spin_start');
+  startPrespin();
   try {
     const body = { country, count: 1, manual_claim: true };
     const region = getRegion();
@@ -268,7 +271,7 @@ async function spinOne(confirmSkip) {
       applySpin(result); await loadStatus(true);
       throw new Error('В ответе сервера отсутствует новый номер.');
     }
-    sfx.play('spin_start');
+    stopPrespin();
     setStatus(result); applySpin(result); renderStats(); renderPending(result.pending);
     await playSymbols(result.pending.plate);
     holdUntil = Date.now() + 2600;
@@ -279,6 +282,7 @@ async function spinOne(confirmSkip) {
     if (region && result.region_applied === false) toast(`Регион ${region} не подходит этой редкости, выдан случайный`);
     if (result.level > previousLevel) setTimeout(() => toast(`Новый уровень: ${result.level} 🎉`), 900);
   } catch (error) {
+    if (stopPrespin()) renderPending(st.pending);   // барабан останавливается: прежний номер или заставка
     sfx.play('fail'); haptic.err();
     if (error.code === 'spin_locked') {
       setServerLock(error.retry_after); toast(error.message || 'Подождите перед следующей прокруткой.');
@@ -294,6 +298,34 @@ async function spinOne(confirmSkip) {
       toast(error.message);
     }
   } finally { setBusy(false); }
+}
+
+// Декоративный перебор до ответа сервера (шаг 18Г): случайный номер выбранной страны,
+// ленты символов крутятся по кругу (.pl.prespin в style.css). Результат он не определяет:
+// настоящий номер подставляет playSymbols, когда придёт ответ. При reduce motion — нет.
+let prespinTicks = 0, prespinOn = false;
+function startPrespin() {
+  if (motionReduced()) return;
+  const reel = $('#reel'), track = $('#track');
+  if (!reel || !track) return;
+  reel.className = 'reel spinning';
+  track.style.cssText = '';
+  track.innerHTML = `<div class="row">${renderLargePlate(randomPlate(country), { rolling: true })}</div>`;
+  updatePlateSnow(track);
+  track.querySelector('.pl')?.classList.add('prespin');
+  $('#res')?.classList.add('spin-res-wait');   // прежняя строка редкости не должна выглядеть как результат
+  prespinOn = true;
+  sfx.play('spin_tick');
+  clearInterval(prespinTicks);
+  prespinTicks = setInterval(() => sfx.play('spin_tick'), 180);
+}
+
+// Останавливает перебор; true — если он шёл (тогда барабан нужно перерисовать).
+function stopPrespin() {
+  clearInterval(prespinTicks); prespinTicks = 0;
+  $('#res')?.classList.remove('spin-res-wait');
+  const was = prespinOn; prespinOn = false;
+  return was;
 }
 
 function playSymbols(plate) {

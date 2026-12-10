@@ -6,6 +6,7 @@ issue_plate умеет работать в двух режимах:
   * с session (внутри транзакции) — сначала проверяем, свободен ли ключ, потому что
     DuplicateKeyError внутри транзакции прерывает её целиком. Если гонка всё же случилась,
     ошибка уходит наверх, и вызывающий код повторяет всю транзакцию."""
+import asyncio
 import random
 import logging
 from datetime import datetime, timedelta, timezone
@@ -152,14 +153,18 @@ async def issue_plate(country: str, rarity: str, owner_id: int, source: str = "s
             cur_region = None
 
 
-async def generate_pending_plate(country: str, rarity: str, region: str | None = None) -> dict:
+async def generate_pending_plate(country: str, rarity: str, region: str | None = None,
+                                 timing=None) -> dict:
     """Готовит уникальную карточку без выдачи в склад; её ключ резервируется при сохранении pending.
 
     region — выбранный игроком код (вариант A, шаг 12А): редкость уже выпала и не меняется.
     Регион применяется, только если он совместим с редкостью (`region_supports`); иначе
     (например, common + столичный/красивый) номер получает случайный регион, как при region=None.
     Если при коллизии редкость понизилась и регион перестал подходить, он тоже сбрасывается.
-    В результат добавлено `region_applied` — реально ли применён выбранный регион."""
+    В результат добавлено `region_applied` — реально ли применён выбранный регион.
+    timing — необязательный services.timing.Stages: считает обращения к базе (этап «gen»).
+    Шаг 18Г: проверки «нет в plates» и «нет в резервациях» идут параллельно (обе только читают;
+    окончательно уникальность всё равно держат уникальные индексы при записи)."""
     plates, reservations = get_plates(), get_plate_reservations()
     current = rarity
     cur_region = region if region is not None and region_supports(country, rarity, region) else None
@@ -167,9 +172,11 @@ async def generate_pending_plate(country: str, rarity: str, region: str | None =
         for _ in range(gc.SAME_RARITY_RETRIES):
             generated = generate_plate(country, current, cur_region)
             flt = {"country": country, "key": generated["key"]}
-            if await plates.find_one(flt, {"_id": 1}):
-                continue
-            if await reservations.find_one(flt, {"_id": 1}):
+            in_plates, reserved = await asyncio.gather(
+                plates.find_one(flt, {"_id": 1}), reservations.find_one(flt, {"_id": 1}))
+            if timing is not None:
+                timing.db("gen", 2)
+            if in_plates or reserved:
                 continue
             return {
                 **generated,
