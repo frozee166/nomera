@@ -4,10 +4,14 @@
    Данные: GET /api/top/player/{id}?kind= (карточка, флаги блокировки, лайки, число машин),
    GET /api/players/{id}/plates (номера игрока пачками по 30), POST /api/likes.
    Шапка — место под тему игрока (data-theme, шаг 14); сейчас стандартный фон.
-   Лайк обновляется сразу и откатывается при ошибке. Свой профиль — без сердец и без обменов. */
+   Лайк обновляется сразу и откатывается при ошибке.
+   Свой профиль (шаг 17Б, openMyProfile; вход — карточка «Мой профиль» на «Ещё»): лайки только числом,
+   «Изменить профиль» (окно ника и аватара из profile.js), «Сменить машину» / «Мой гараж» (гараж, «Назад»
+   возвращает сюда), у номеров «Закрепить / Открепить» (POST /api/inventory/pin), «История», «На складе». */
 import { api, esc, haptic } from './api.js';
+import { openStashFor } from './inventory.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate, renderLargePlate, updatePlateSnow } from './plate.js';
-import { avatarSvg } from './profile.js';
+import { avatarSvg, openSheet, state as profileState } from './profile.js';
 import { openModal, openStacked, closeAllModals, renderCarViewer } from './car-view.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
 import { openPlateHistory } from './plate-history.js';
@@ -82,6 +86,19 @@ function openTrade(card, want) {
     player: { id: card.id, nickname: card.nickname, avatar: card.avatar, level: card.level } } }));
 }
 
+// Свой профиль: тот же экран в режиме is_me
+export function openMyProfile() {
+  return openPlayerProfile(profileState.profile?.telegram_id);
+}
+
+// Лайки в своём профиле: только число, нажать нельзя
+const likeCount = (n) => `<span class="pp-like ro" aria-label="Лайков: ${fmtNum(n || 0)}">${icon('i-heart')}<b>${fmtNum(n || 0)}</b></span>`;
+
+function goGarage() {   // гараж — экран «Ещё»; «Назад» из него снова откроет свой профиль (app.js, back)
+  closeAllModals();
+  document.dispatchEvent(new CustomEvent('screen', { detail: { name: 'garage', back: 'myprofile' } }));
+}
+
 export function openPlayerProfile(id, kind = 'score') {
   id = Number(id);
   if (!id) return null;
@@ -91,7 +108,7 @@ export function openPlayerProfile(id, kind = 'score') {
 
 function build(id, kind) {
   const n = ++serial;
-  const m = openModal(`<div class="mcard ph pp"><div class="ph-head"><button class="ph-back" data-x>‹ Назад</button><div class="ph-title">Профиль игрока</div></div>
+  const m = openModal(`<div class="mcard ph pp"><div class="ph-head"><button class="ph-back" data-x>‹ Назад</button><div class="ph-title">${id === profileState.profile?.telegram_id ? 'Мой профиль' : 'Профиль игрока'}</div></div>
     <div class="pp-body"><div class="ph-sk"><i></i><i></i><i></i></div></div></div>`, { cls: 'full' });
   const body = m.el.querySelector('.pp-body'), scroller = m.el.querySelector('.mcard');
   const S = { card: null, country: '', sort: 'rarity', rarity: '', q: '', page: 0, pages: 1, total: 0,
@@ -122,14 +139,23 @@ function build(id, kind) {
     const plate = c.car && c.car_plate;
     return `<section class="pp-hero" data-theme="${esc(c.theme || 'default')}">
       <div class="pp-id"><span class="pp-ava">${avatarSvg(c.avatar)}</span>
-        <span class="pp-who"><span class="pp-nick"><span class="pp-nm">${esc(c.nickname)}</span>${vip}${S.me ? '<em class="ph-me">Вы</em>' : ''}</span>
+        <span class="pp-who"><span class="pp-nick"><span class="pp-nm">${esc(c.nickname)}</span>${vip}</span>
           ${block}<span class="pp-lvl">Уровень ${esc(c.level)}</span>
           ${c.place != null ? `<span class="pp-place">Место ${fmtNum(c.place)} · по ${KIND_LABEL[kind]}</span>` : ''}</span>
-        ${S.me ? '' : likeBtn(S.playerLike, 'data-like-player')}</div>
+        ${S.me ? likeCount(c.likes) : likeBtn(S.playerLike, 'data-like-player')}</div>
       <div class="pp-stats n${tiles.length}">${tiles.join('')}</div>
       ${plate ? `<div class="mplate pp-pl">${renderLargePlate(plate)}</div>` : ''}
-      ${S.me ? '' : '<button class="btn pp-trade" data-trade>Предложить обмен</button>'}
+      ${S.me ? `<button class="btn ghost pp-trade" data-edit>${icon('i-edit')}<span>Изменить профиль</span></button>` : '<button class="btn pp-trade" data-trade>Предложить обмен</button>'}
     </section>`;
+  }
+
+  function carSection(c) {
+    if (!S.me) return c.car ? `<section class="pp-sec"><h2 class="pp-h">Машина игрока</h2><div class="pp-car-name">${esc(c.car.title)}</div><div class="pp-car"></div></section>` : '';
+    if (!c.car) return `<section class="pp-sec"><h2 class="pp-h">Моя машина</h2><div class="card prof-car none">
+      <p>Машина не выбрана. Поставьте её в профиль в гараже: она появится здесь и в топе.</p>
+      <button class="btn ghost" type="button" data-garage>Мой гараж</button></div></section>`;
+    return `<section class="pp-sec"><h2 class="pp-h">Моя машина</h2><div class="pp-car-name">${esc(c.car.title)}</div><div class="pp-car"></div>
+      <button class="btn ghost pp-carbtn" type="button" data-garage>${icon('i-garage')}<span>Сменить машину</span></button></section>`;
   }
 
   function paint() {
@@ -140,8 +166,8 @@ function build(id, kind) {
       valueHtml: S.country ? `${flag(S.country)}<span>${esc(COUNTRIES[S.country]?.name ?? S.country)}</span>` : '<span>Все страны</span>',
       options: [{ value: '', label: 'Все страны' }, ...Object.entries(COUNTRIES).map(([code, item]) => ({ value: code, label: item.name, leadingHtml: flag(code) }))] });
     body.innerHTML = `${heroHtml(c)}
-      ${c.car ? `<section class="pp-sec"><h2 class="pp-h">Машина игрока</h2><div class="pp-car-name">${esc(c.car.title)}</div><div class="pp-car"></div></section>` : ''}
-      <section class="pp-sec pp-plates"><h2 class="pp-h">Номера игрока</h2>
+      ${carSection(c)}
+      <section class="pp-sec pp-plates"><h2 class="pp-h">${S.me ? 'Мои номера' : 'Номера игрока'}</h2>
         <div class="pp-flt"><div data-row="country">${countryRow}</div><div data-row="sort">${sortRow}</div></div>
         <div class="stash-search"><label><svg aria-hidden="true"><use href="#i-search"></use></svg><input class="search" data-q placeholder="Поиск по номеру" autocomplete="off" spellcheck="false" value="${esc(S.q)}"></label></div>
         <div class="chips pp-chips"></div>
@@ -189,8 +215,9 @@ function build(id, kind) {
   }
   function cardHtml(it, i) {
     const tag = STATE_TAG[it.state] ? `<span class="ic-tag">${STATE_TAG[it.state]}</span>` : '';
+    if (S.me) return myCardHtml(it, i, tag);
     const acts = [
-      S.me ? '' : likeBtn(plateLike(it), 'data-like'),
+      likeBtn(plateLike(it), 'data-like'),
       `<button class="pp-act" data-hist>${icon('i-history')}<span>История</span></button>`,
       S.me ? '' : `<button class="pp-act${it.state === 'free' ? '' : ' off'}" data-ptrade aria-disabled="${it.state !== 'free'}">${icon('i-trades')}<span>Обмен</span></button>`,
     ].join('');
@@ -199,6 +226,57 @@ function build(id, kind) {
       <div class="ic-plate">${renderPlate(it, 'lg')}</div>
       <div class="ic-meta"><span class="ic-info">${badge(it.rarity)}${tag}</span></div>
       <div class="ic-sep"></div><div class="pp-acts">${acts}</div></article>`;
+  }
+
+  function myCardHtml(it, i, tag) {   // свой номер: закрепить, история, на складе; лайки только числом
+    const pin = `<button class="ic-ib${it.pinned ? ' on' : ''}" data-pin aria-pressed="${it.pinned}" aria-label="${it.pinned ? 'Открепить' : 'Закрепить'}" title="${it.pinned ? 'Открепить' : 'Закрепить'}">${icon('i-pin')}</button>`;
+    return `<article class="ic pp-ic r-${esc(it.rarity)}${it.pinned ? ' pinned' : ''}" data-i="${i}">
+      <div class="ic-top"><span class="ic-geo">${flag(it.country)}<span>${esc(placeText(it))}</span></span><span class="ic-tools">${pin}</span></div>
+      <div class="ic-plate">${renderPlate(it, 'lg')}</div>
+      <div class="ic-meta"><span class="ic-info">${badge(it.rarity)}${tag}</span></div>
+      <div class="ic-sep"></div><div class="pp-acts">${likeCount(it.likes)}
+        <button class="pp-act" data-hist>${icon('i-history')}<span>История</span></button>
+        <button class="pp-act pp-stash" data-stash>${icon('i-stash')}<span>На складе</span></button></div></article>`;
+  }
+
+  // Перечитать уже показанные пачки, не сбрасывая прокрутку окна (после закрепления порядок меняется)
+  async function reloadKeep() {
+    const feed = body.querySelector('.pp-feed'); if (!feed) return;
+    const pages = Math.max(1, S.page), my = ++S.req;
+    S.loading = true;
+    try {
+      const all = await Promise.all(Array.from({ length: pages }, (_, k) => api(`/api/players/${encodeURIComponent(id)}/plates?${query(k + 1)}`)));
+      if (my !== S.req || !m.el.isConnected) return;
+      const last = all[all.length - 1];
+      S.items = all.flatMap((d) => d.items);
+      S.page = Math.min(pages, last.pages); S.pages = last.pages; S.total = last.total; S.counts = last.counts;
+      const y = scroller.scrollTop;
+      feed.innerHTML = S.items.map((it, k) => cardHtml(it, k)).join('');
+      scroller.scrollTop = y;
+      renderChips();
+    } catch (e) { if (my === S.req) infoDialog(e.message); }
+    finally { if (my === S.req) { S.loading = false; setTimeout(more, 0); } }
+  }
+
+  let pinBusy = false;
+  async function togglePin(it) {
+    if (pinBusy) return;
+    pinBusy = true;
+    try {
+      await api('/api/inventory/pin', { method: 'POST', body: { id: it.id, pinned: !it.pinned } });
+      haptic.tap?.();
+      document.dispatchEvent(new CustomEvent('plates:changed'));   // склад перечитает порядок при открытии
+      await reloadKeep();
+    } catch (e) { infoDialog(e.message); }   // в том числе лимит закреплённых (409)
+    finally { pinBusy = false; }
+  }
+
+  function query(page) {
+    const p = new URLSearchParams({ page, per_page: PER_PAGE, sort: S.sort });
+    if (S.rarity) p.set('rarity', S.rarity);
+    if (S.country) p.set('country', S.country);
+    if (S.q.trim()) p.set('q', S.q.trim());
+    return p;
   }
 
   async function loadPlates(reset) {
@@ -210,11 +288,7 @@ function build(id, kind) {
     S.loading = true;
     tail.innerHTML = '<div class="ph-sk"><i></i></div>';
     try {
-      const p = new URLSearchParams({ page: S.page + 1, per_page: PER_PAGE, sort: S.sort });
-      if (S.rarity) p.set('rarity', S.rarity);
-      if (S.country) p.set('country', S.country);
-      if (S.q.trim()) p.set('q', S.q.trim());
-      const d = await api(`/api/players/${encodeURIComponent(id)}/plates?${p}`);
+      const d = await api(`/api/players/${encodeURIComponent(id)}/plates?${query(S.page + 1)}`);
       if (my !== S.req || !m.el.isConnected) return;
       const from = S.items.length;
       S.page = d.page; S.pages = d.pages; S.total = d.total; S.counts = d.counts;
@@ -224,7 +298,7 @@ function build(id, kind) {
       // Номеров у игрока нет совсем — фильтры не нужны
       const none = !S.counts?.total;
       m.el.querySelectorAll('.pp-flt, .pp-plates .stash-search, .pp-chips').forEach((n) => { n.hidden = none; });
-      tail.innerHTML = S.items.length ? '' : `<div class="tr-empty">${S.counts?.total ? 'Ничего не нашли. Измените фильтры.' : 'У игрока пока нет номеров.'}</div>`;
+      tail.innerHTML = S.items.length ? '' : `<div class="tr-empty">${S.counts?.total ? 'Ничего не нашли. Измените фильтры.' : S.me ? 'У вас пока нет номеров.' : 'У игрока пока нет номеров.'}</div>`;
     } catch (e) {
       if (my === S.req) tail.innerHTML = `<div class="tr-empty">${esc(e.message)}<button class="btn ghost" data-more>Повторить</button></div>`;
     } finally {
@@ -247,6 +321,8 @@ function build(id, kind) {
       toggleLike(c, 'player', String(c.id), S.playerLike, () => body.querySelector('[data-like-player]'));
       return;
     }
+    if (e.target.closest('[data-edit]')) { openSheet('edit', null, () => { if (m.el.isConnected) loadCard(); }); return; }
+    if (e.target.closest('[data-garage]')) { goGarage(); return; }
     if (e.target.closest('[data-trade]')) {
       const why = tradeBlockedWhy(c);
       if (why) { infoDialog(why); return; }
@@ -255,6 +331,8 @@ function build(id, kind) {
     const art = e.target.closest('.pp-ic'); if (!art) return;
     const it = S.items[+art.dataset.i]; if (!it) return;
     if (e.target.closest('[data-hist]')) { openPlateHistory(it); return; }
+    if (S.me && e.target.closest('[data-pin]')) { togglePin(it); return; }
+    if (S.me && e.target.closest('[data-stash]')) { closeAllModals(); openStashFor(it); return; }
     if (e.target.closest('[data-like]')) {
       // карточку ищем заново: после перезагрузки ленты старая кнопка могла исчезнуть
       toggleLike(c, 'plate', it.id, plateLike(it), () => {

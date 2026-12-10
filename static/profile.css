@@ -62,3 +62,19 @@
 /* Диалог с причиной (блокировка, номер на рынке или на машине) */
 .mcard.pp-dlg{padding-top:24px}
 .mcard.pp-dlg .pc-why{margin:4px 8px 14px}
+
+/* Свой профиль (шаг 17Б) */
+.pp-like.ro{cursor:default;border-color:transparent;background:none;padding:0 4px;gap:5px;min-height:30px}
+.pp-like.ro:active{transform:none}
+.pp-trade svg,.pp-carbtn svg{width:18px;height:18px}
+.btn.pp-trade,.btn.pp-carbtn{display:flex;align-items:center;justify-content:center;gap:8px}
+.pp-carbtn{width:100%;margin-top:10px}
+.pp-sec .prof-car.none{margin:0}
+.pp-ic .pp-act.pp-stash{margin-left:auto}
+
+/* Карточка «Мой профиль» на «Ещё»: вся карточка — вход в профиль, карандаш — изменить ник и аватар */
+.my-prof{cursor:pointer}
+.my-prof:active{transform:scale(.99)}
+.my-prof .profile-caption{display:flex;align-items:center;gap:3px;color:var(--gold-2)}
+.my-prof-go svg{width:13px;height:13px;display:block}
+.my-prof-meta{margin-top:7px;font-size:12px;font-weight:700;color:var(--text)}

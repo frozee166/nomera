@@ -58,6 +58,17 @@ export function mountInventory() {
   document.addEventListener('plates:changed', () => { S.dirty = true; });
   S.mounted = true;
 }
+/* Открыть склад с номером в поиске (шаг 17Б, «Открыть на складе» из своего профиля):
+   фильтры сбрасываются, страна — страна номера, в поиске — сам номер. */
+export function openStashFor(plate) {
+  if (!S.mounted || !plate) return;
+  S.rarity = ''; S.onlyMarket = false; S.country = plate.country || ''; S.q = plate.display || '';
+  $('#inv-q').value = S.q;
+  renderChips(); renderCountryFilter();
+  S.dirty = false;
+  load(true);
+  document.dispatchEvent(new CustomEvent('nav', { detail: 'stash' }));
+}
 export function showInventory() { if (S.dirty) { S.dirty = false; load(true); } }
 
 function renderChips() {

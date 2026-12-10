@@ -5,6 +5,7 @@
    хранится здесь и вставляется заново. */
 import { $, api, esc, toast } from './api.js';
 import { renderCarViewer } from './car-view.js';
+import { setMyPlace } from './profile.js';
 
 const SAVE_DELAY = 800;
 let node = null, key = '', pending = false, timer = 0, saved = null;
@@ -34,6 +35,7 @@ export async function refreshProfileCar() {
   pending = true;
   try {
     const d = await api('/api/top/me?kind=score');
+    setMyPlace(d.place);   // место на карточке «Мой профиль» (шаг 17Б)
     const next = JSON.stringify([d.car, d.car_plate, d.profile_car_view ?? null]);
     if (next === key) return;
     key = next;

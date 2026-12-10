@@ -2,7 +2,7 @@
 import { $, api, esc, toast, haptic, soon } from './api.js';
 import { paintProfileCar } from './profile-car.js';
 
-export const state = { profile: null, badge: {}, isAdmin: false, tradeCount: 0 };   // badge: точки-индикаторы по разделам
+export const state = { profile: null, badge: {}, isAdmin: false, tradeCount: 0, place: null };   // badge: точки-индикаторы по разделам
 const NICK_RE = /^[A-Za-z0-9_А-Яа-яЁё]{3,16}$/;
 
 // 8 аватарок-пресетов (id совпадают с бэкендом)
@@ -76,6 +76,19 @@ function renderHeader() {
   $('#snow-btn').setAttribute('aria-pressed', $('#snow-btn').classList.contains('on'));
 }
 
+// «Место N · M номеров» на карточке «Мой профиль» (место приходит из GET /api/top/me в profile-car.js)
+const platesWord = (n) => { const a = n % 100, b = n % 10; return a > 10 && a < 20 ? 'номеров' : b === 1 ? 'номер' : b >= 2 && b <= 4 ? 'номера' : 'номеров'; };
+function myMeta(p) {
+  const n = Number(p.plates_count) || 0;
+  return [state.place != null ? `Место ${Number(state.place).toLocaleString('ru-RU')}` : '', `${n.toLocaleString('ru-RU')} ${platesWord(n)}`]
+    .filter(Boolean).join(' · ');
+}
+export function setMyPlace(place) {
+  state.place = place ?? null;
+  const el = document.querySelector('#more-home .my-prof-meta');
+  if (el && state.profile) el.textContent = myMeta(state.profile);
+}
+
 function renderMore() {
   const p = state.profile; if (!p) return;
   const need = p.xp_for_next || 100, into = p.xp_into_level ?? 0;
@@ -84,13 +97,14 @@ function renderMore() {
   const renderTile = ([id, n, icon]) => `<button class="tile ${LIVE[id] ? '' : 'soon'} ${state.badge[id] ? 'has-dot' : ''} ${id === 'trades' && state.tradeCount ? 'has-count' : ''}" data-sec="${id}" ${id === 'trades' && state.tradeCount ? `data-count="${state.tradeCount > 99 ? '99+' : state.tradeCount}"` : ''}><span class="e">${iconSvg(icon)}</span><b>${n}</b><small>${LIVE[id] || 'Скоро'}</small><span class="tile-next">${iconSvg('next')}</span></button>`;
   $('#more-home').innerHTML = `<h1 class="h1">Все разделы</h1>
     <p class="more-intro">Всё для игры и вашей коллекции — в одном месте.</p>
-    <div class="card profile">
+    <div class="card profile my-prof" data-my-profile role="button" tabindex="0" aria-label="Мой профиль">
       <div class="big">${avatarSvg(p.avatar)}</div>
       <div class="pinfo"><div class="pname">${esc(p.nickname)}</div>
-        <div class="profile-caption">Профиль и настройки</div>
+        <div class="profile-caption">Мой профиль <span class="my-prof-go">${iconSvg('next')}</span></div>
         <div class="plvl">Уровень ${p.level} · ${into} / ${need} XP</div>
-        <div class="xp"><i style="width:${Math.min(100, (into / need) * 100)}%"></i></div></div>
-      <button class="edit" id="btn-edit" title="Профиль и настройки" aria-label="Профиль и настройки">${iconSvg('edit')}</button>
+        <div class="xp"><i style="width:${Math.min(100, (into / need) * 100)}%"></i></div>
+        <div class="my-prof-meta">${myMeta(p)}</div></div>
+      <button class="edit" id="btn-edit" title="Изменить ник и аватар" aria-label="Изменить ник и аватар">${iconSvg('edit')}</button>
     </div>
     <div class="dl-prof">
       <div class="st"><b>${esc(p.duel_wins ?? 0)}</b><small>Победы в дуэлях</small></div>
@@ -143,9 +157,13 @@ export function initProfile() {
   $('#tab-more').innerHTML = '<div id="more-home"></div><div id="more-sub" hidden></div>';
   $('#more-home').onclick = (e) => {
     if (e.target.closest('#btn-edit')) return openSheet('edit');
+    if (e.target.closest('[data-my-profile]')) return document.dispatchEvent(new CustomEvent('myprofile'));
     const t = e.target.closest('.tile'); if (!t) return;
     if (t.dataset.sec === 'search') return document.dispatchEvent(new CustomEvent('lookup'));   // окно поиска владельца
     LIVE[t.dataset.sec] ? document.dispatchEvent(new CustomEvent('screen', { detail: t.dataset.sec })) : soon();
+  };
+  $('#more-home').onkeydown = (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-my-profile]')) { e.preventDefault(); document.dispatchEvent(new CustomEvent('myprofile')); }
   };
   $('#avatars').onclick = (e) => { const b = e.target.closest('button'); if (b) { picked = b.dataset.id; renderPicker(); } };
   $('#save').onclick = saveSheet;

@@ -650,6 +650,9 @@ class PreviewHandler(BaseHTTPRequestHandler):
         with SCENARIO_STATE_LOCK:
             for field in ("laurels", "xp", "free_spins", "total_spins", "score", "plates_count"):
                 own[field] = preview_state[field]
+            for field in ("nickname", "avatar"):   # шаг 17Б: изменение профиля сохраняется до перезапуска стенда
+                if preview_state.get(field):
+                    own[field] = preview_state[field]
 
         get_paths = {"me", "info/odds", "spin/status", "antiskip", "inventory", "market/listings", "market/my", "market/history",
                      "market/favorites", "plates/lookup", "spin/regions", "top", "top/me", "top/search", "top/featured", "top/plates",
@@ -698,6 +701,9 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if path in {"profile", "register"}:
             updated = {**own, "nickname": body.get("nickname", own["nickname"]),
                        "avatar": body.get("avatar", own["avatar"])}
+            if path == "profile":
+                with SCENARIO_STATE_LOCK:
+                    preview_state["nickname"], preview_state["avatar"] = updated["nickname"], updated["avatar"]
             if path == "register":
                 updated.update({"laurels": 500, "xp": 0, "level": 1, "free_spins": 10,
                                 "plates_count": 0, "score": 0, "total_spins": 0})
@@ -969,17 +975,39 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 return self._json({"error": "Игрок не найден."}, 404)
             liked = preview_state["likes"].get(("player", str(top_player_id)), False)
             i = found["place"] - 1
+            if found["is_me"]:   # шаг 17Б: свой профиль — данные из состояния стенда (машина профиля, гараж)
+                with SCENARIO_STATE_LOCK:
+                    found = {**found, **profile_car_out(preview_state), "nickname": own["nickname"], "avatar": own["avatar"],
+                             "level": own["level"], "score": own["score"], "value": own["score"],
+                             "plates_count": own["plates_count"], "place": None if empty else found["place"]}
+                    garage_n = len(preview_state["garage"])
+                return self._json({**found, "blocked_by_them": False, "blocked_by_me": False,
+                                   "likes": 0 if empty else 12, "liked_by_me": False, "cars_count": garage_n})
             return self._json({**found, "blocked_by_them": top_player_id == PLAYER_ID + 3,
                                "blocked_by_me": top_player_id == PLAYER_ID + 4,
                                # шаг 17: лайки профиля и число машин
-                               "likes": (0 if found["is_me"] else (top_player_id * 7) % 40) + (1 if liked else 0),
+                               "likes": (12 if found["is_me"] else (top_player_id * 7) % 40) + (1 if liked else 0),
                                "liked_by_me": bool(liked), "cars_count": 0 if found["car"] is None else 1 + i % 3})
         if profile_plates_id is not None:   # шаг 17: номера игрока (фильтры, сортировка, закреплённые первыми)
             found = next((p for p in players(200) if p["id"] == profile_plates_id), None)
             if found is None:
                 return self._json({"error": "Игрок не найден."}, 404)
             n = 0 if empty else (180 if scenario == "long" else found["plates_count"])
-            rows = player_plate_rows(profile_plates_id, n, preview_state["likes"])
+            if found["is_me"]:   # шаг 17Б: свои номера — те же, что на складе (закрепление общее)
+                with SCENARIO_STATE_LOCK:
+                    owned_plates = list(preview_state["owned_plates"])
+                    owned_displays = {plate["display"] for plate in owned_plates}
+                    inv = inventory_rows([x for x in plates(normal) if x["display"] not in owned_displays] + owned_plates,
+                                         preview_state)
+                    pin_order = dict(preview_state["pinned"])
+                rows = [{**public_plate(x), "region_name": x["region_name"], "pinned": x["pinned"],
+                         "_pin_order": pin_order.get(x["id"], 0), "_i": i,
+                         "state": "market" if x["listed"] else "car" if x["installed"] else "free",
+                         "likes": (i * 13) % 17 if i % 4 else 0, "liked_by_me": False,
+                         "rarity_rank": RARITIES.index(x["rarity"]) if x["rarity"] in RARITIES else 0}
+                        for i, x in enumerate(inv)]
+            else:
+                rows = player_plate_rows(profile_plates_id, n, preview_state["likes"])
             counts = {r: sum(1 for x in rows if x["rarity"] == r) for r in RARITIES}
             counts["total"] = len(rows)
             if q.get("rarity"): rows = [x for x in rows if x["rarity"] == q["rarity"]]

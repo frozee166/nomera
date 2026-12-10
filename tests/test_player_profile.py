@@ -326,3 +326,25 @@ def test_workshop_burn_drops_plate_likes(db, monkeypatch):
 def test_drop_plate_likes_requires_session():
     with pytest.raises(RuntimeError):
         run(likes_service.drop_plate_likes(None, [{"country": "RU", "key": "A1"}]))
+
+
+# ---------- свой профиль (шаг 17Б): закрепление со склада видно в профиле ----------
+def test_own_profile_pin_order_limit_and_all_states(db):
+    mine = [_plate(30 + i, owner=ME, rarity="common") for i in range(gc.INVENTORY_PIN_LIMIT + 1)]
+    mine[1]["listed"] = True
+    mine[2]["installed_on"] = "bmw"
+    db.plates.docs += mine
+    pin = lambda p, on=True: run(inv_route.pin_plate(inv_route.PinIn(id=_pid(p), pinned=on), {"id": ME}))  # noqa: E731
+    pin(mine[1])                      # на рынке — закрепить можно, как на складе
+    d = plates_of(ME)
+    assert d["is_me"] is True and d["items"][0]["id"] == _pid(mine[1]) and d["items"][0]["state"] == "market"
+    assert {i["state"] for i in d["items"]} == {"free", "market", "car"} and d["total"] == len(mine)
+    for p in mine[2:gc.INVENTORY_PIN_LIMIT + 1]:
+        pin(p)
+    e = _err(lambda: pin(mine[0]))     # лимит — та же ошибка, что на складе
+    assert e.status_code == 409 and str(gc.INVENTORY_PIN_LIMIT) in e.detail
+    pin(mine[1], on=False)
+    d = plates_of(ME)
+    assert sum(i["pinned"] for i in d["items"]) == gc.INVENTORY_PIN_LIMIT - 1
+    assert d["items"][-1]["id"] in {_pid(mine[0]), _pid(mine[1])} and not d["items"][-1]["pinned"]
+    assert all(i["liked_by_me"] is False for i in d["items"])

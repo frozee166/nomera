@@ -23,7 +23,7 @@ import { hasModals, closeTopModal } from './car-view.js';   // общий выб
 import { lightsGarlandSVG } from './festive.js';
 import { sfx } from './sound.js';
 import { refreshProfileCar } from './profile-car.js';
-import { openPlayerProfile } from './player-profile.js';
+import { openPlayerProfile, openMyProfile } from './player-profile.js';
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -119,7 +119,7 @@ function showTab(name, silent = false) {
 const SCREENS = { bonuses: { open: openBonuses, close: closeBonuses }, friends: { open: openFriends }, trades: { open: openTrades, close: closeTrades }, workshop: { open: openWorkshop, close: closeWorkshop }, upgrader: { open: openUpgrader, close: closeUpgrader }, odds: { open: openOdds, close: closeOdds },
   carshop: { open: openCarShop, close: closeCarShop }, garage: { open: openGarage, close: closeGarage }, duels: { open: openDuels, close: closeDuels },
   admin: { open: openAdmin, close: closeAdmin } };
-let sub = null;
+let sub = null, subBack = null;   // subBack: куда вернуть «Назад» (шаг 17Б: гараж из своего профиля -> профиль)
 function openScreen(detail) {
   const name = typeof detail === 'string' ? detail : detail?.name;
   if (name === 'top') return showTab('top');   // плитка «Топ» в «Ещё»
@@ -127,16 +127,19 @@ function openScreen(detail) {
   if (sub) closeScreen();
   showTab('more', true);
   sub = name;
+  subBack = typeof detail === 'object' ? detail?.back || null : null;
   $('#more-home').hidden = true;
   const box = $('#more-sub'); box.hidden = false;
   box.innerHTML = '<div class="subbar"><button class="back" id="sub-back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Назад</button></div><div id="sub-body"></div>';
-  $('#sub-back').onclick = closeScreen;
+  $('#sub-back').onclick = () => closeScreen(true);
   window.scrollTo(0, 0);
   tg?.BackButton?.show?.();   // системная кнопка «Назад» Telegram
   s.open($('#sub-body'), typeof detail === 'object' ? detail : null);
 }
-function closeScreen() {
+function closeScreen(byBack = false) {
   if (!sub) return;
+  const back = byBack ? subBack : null;
+  subBack = null;
   closePlatePicker(false);   // окно выбора номеров не должно пережить свой экран
   SCREENS[sub].close?.();
   sub = null;
@@ -144,6 +147,7 @@ function closeScreen() {
   $('#more-home').hidden = false;
   tg?.BackButton?.hide?.();
   queueMicrotask(() => { if (cur === 'more') refreshProfileCar(); });   // после гаража или магазина машина могла смениться
+  if (back === 'myprofile') openMyProfile();   // «Назад» из гаража, открытого из своего профиля
 }
 
 /* ---------- Запуск ---------- */
@@ -203,7 +207,7 @@ const openNick = (e) => {
 };
 document.addEventListener('click', openNick, true);
 document.addEventListener('keydown', openNick, true);
-tg?.BackButton?.onClick?.(() => (isPlatePickerOpen() ? closePlatePicker(false) : hasModals() ? closeTopModal() : closeScreen()));
+tg?.BackButton?.onClick?.(() => (isPlatePickerOpen() ? closePlatePicker(false) : hasModals() ? closeTopModal() : closeScreen(true)));
 
 // Один делегированный обработчик: звук только на явном интерактивном элементе.
 const actionSelector = 'button:not(:disabled),[role="button"]:not([aria-disabled="true"]),a,[data-sfx],.icard[role="button"],.g-card[data-id],.cs-card[data-id]';
@@ -226,7 +230,8 @@ document.addEventListener(window.PointerEvent ? 'pointerdown' : 'touchend', (e) 
 }, { passive: true });
 document.addEventListener('sell', (e) => openSell(e.detail));   // окно продажи (со склада или с рынка)
 document.addEventListener('lookup', () => openLookup());       // окно поиска владельца номера
-document.addEventListener('nav', (e) => showTab(e.detail));   // переходы из модулей (например, «Крутить» на пустом складе)
+document.addEventListener('nav', (e) => showTab(e.detail));
+document.addEventListener('myprofile', () => openMyProfile());   // карточка «Мой профиль» на «Ещё» (шаг 17Б)   // переходы из модулей (например, «Крутить» на пустом складе)
 $('#shop-btn').onclick = soon;
 $('#messages-btn').onclick = soon;
 $('#hdr-ava').onclick = () => showTab('more');

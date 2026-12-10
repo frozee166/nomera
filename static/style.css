@@ -113,7 +113,7 @@ input:focus{border-color:var(--gold)}
 .error{min-height:18px;margin-top:10px;font-size:13px;color:#ff9d94}
 
 /* Окно регистрации / редактирования */
-.sheet{position:fixed;inset:0;z-index:50;display:none;overflow-y:auto;background:rgba(10,10,10,.92);padding:calc(var(--top) + 16px) 14px calc(var(--bot) + 16px)}
+.sheet{position:fixed;inset:0;z-index:90;display:none;overflow-y:auto;background:rgba(10,10,10,.92);padding:calc(var(--top) + 16px) 14px calc(var(--bot) + 16px)}
 .sheet.show{display:block;animation:tabIn .3s ease}
 .sheet-card{max-width:420px;margin:0 auto;padding:18px;border-radius:var(--radius-panel);background:linear-gradient(155deg,var(--card-2),var(--card));border:1px solid var(--gold-dark)}
 .sheet-card h2{font-size:24px;font-weight:800;color:var(--gold)}
