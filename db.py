@@ -1,6 +1,6 @@
 """Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates, plate_reservations,
 transactions, daily_tasks, pending_refs, listings, sales, favorites, upgrade_log, garage, duels,
-trades, blocks, dm_threads, dm_messages, reports, admin_log, history_events и likes.
+trades, blocks, dm_threads, dm_messages, reports, admin_log, history_events, likes и car_listings.
 get_client() нужен рынку: сделки выполняются в транзакциях (client.start_session)."""
 import logging
 from datetime import datetime, timezone
@@ -82,6 +82,15 @@ async def connect() -> None:
     # Один номер не может быть выставлен дважды: уникальность только среди АКТИВНЫХ объявлений
     await _db.listings.create_index(
         [("plate_id", 1)], unique=True, partialFilterExpression={"status": "active"})
+    # --- Рынок машин (шаг 18Б): отдельная коллекция car_listings ---
+    # Одна машина (uid) не может быть выставлена дважды: уникальность среди АКТИВНЫХ лотов
+    await _db.car_listings.create_index(
+        [("uid", 1)], unique=True, partialFilterExpression={"status": "active"})
+    await _db.car_listings.create_index([("status", 1), ("created_at", -1)])
+    await _db.car_listings.create_index([("status", 1), ("tier", -1), ("price", 1)])
+    await _db.car_listings.create_index([("status", 1), ("price", 1)])
+    await _db.car_listings.create_index([("seller_id", 1), ("status", 1), ("created_at", -1)])
+    await _db.car_listings.create_index([("buyer_id", 1), ("closed_at", -1)])
     # История продаж: общая и личные
     await _db.sales.create_index([("sold_at", -1)])
     await _db.sales.create_index([("seller_id", 1), ("sold_at", -1)])
@@ -225,6 +234,13 @@ def get_listings() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.listings
+
+
+def get_car_listings() -> AsyncIOMotorCollection:
+    """Лоты рынка машин (шаг 18Б): {uid, garage_id, car_id, title, tier, seller_id, price, status, ...}."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.car_listings
 
 
 def get_sales() -> AsyncIOMotorCollection:

@@ -42,7 +42,12 @@ def test_event_payload_formats():
         "market_sold", realtime.market_sold_payload({"id": "RU:A1", "display": "A1"}, 500),
     ) == {
         "type": "market_sold", "plate": {"id": "RU:A1", "display": "A1"}, "price": 500,
+        "kind": "plate",
     }
+    car = {"uid": "abcdefghij", "car_id": 1, "title": "ВАЗ", "tier": 1}
+    assert realtime.event_message(
+        "market_sold", realtime.market_sold_payload(None, 700, kind="car", car=car),
+    ) == {"type": "market_sold", "plate": None, "price": 700, "kind": "car", "car": car}
 
 
 def test_connection_limit_evicts_oldest_and_disconnect_cleans_up():

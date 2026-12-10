@@ -255,6 +255,7 @@ COLLECTIONS = {
     "get_trades": "trades", "get_garage": "garage", "get_upgrade_log": "upgrade_log",
     "get_history_events": "history_events", "get_admin_log": "admin_log",
     "get_daily_tasks": "daily_tasks", "get_blocks": "blocks", "get_likes": "likes",
+    "get_car_listings": "car_listings",
 }
 UNIQUE = {"history_events": "dedup_key", "likes": ("user_id", "kind", "target")}
 

@@ -50,8 +50,14 @@ def trade_update_payload(trade_id: str, status: str, incoming_total: int) -> dic
     return {"trade_id": str(trade_id), "status": str(status), "incoming_total": int(incoming_total)}
 
 
-def market_sold_payload(plate: dict, price: int) -> dict:
-    return {"plate": dict(plate), "price": int(price)}
+def market_sold_payload(plate: dict | None, price: int, kind: str = "plate",
+                        car: dict | None = None) -> dict:
+    """Продажа на рынке. kind — plate | car (шаг 18Б): у номера plate — карточка номера, у машины
+    plate = null, а car = {uid, car_id, title, tier}. kind и car — только добавленные поля."""
+    out = {"plate": dict(plate) if plate is not None else None, "price": int(price), "kind": kind}
+    if car is not None:
+        out["car"] = dict(car)
+    return out
 
 
 @dataclass(slots=True, eq=False)
@@ -239,6 +245,11 @@ async def publish_trade_update(trade_id: str, status: str, from_id: int, to_id: 
 
 async def publish_market_sold(telegram_id: int, plate: dict, price: int) -> None:
     await publish(telegram_id, "market_sold", market_sold_payload(plate, price))
+
+
+async def publish_car_sold(telegram_id: int, car: dict, price: int) -> None:
+    """Машина продана на рынке (шаг 18Б): то же событие market_sold, kind = car."""
+    await publish(telegram_id, "market_sold", market_sold_payload(None, price, kind="car", car=car))
 
 
 async def build_hello(telegram_user: dict) -> dict:

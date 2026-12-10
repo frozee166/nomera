@@ -21,7 +21,7 @@ import config
 import db
 from services import car_items, race, realtime
 from bot import create_bot, dp
-from routes import (admin, blocks, bonus, cars, dm, duels, friends, garage, history, info,
+from routes import (admin, blocks, bonus, car_market, cars, dm, duels, friends, garage, history, info,
                     inventory, market, players, profile, reports, spin, tasks, top, trades,
                     upgrader, workshop)
 
@@ -102,7 +102,10 @@ STANDARD_MESSAGES = {
 async def http_error_handler(request: Request, exc: StarletteHTTPException):
     message = exc.detail if isinstance(exc.detail, str) else "Ошибка запроса."
     message = STANDARD_MESSAGES.get(message, message)
-    return JSONResponse({"error": message}, status_code=exc.status_code)
+    body = {"error": message}
+    if isinstance(getattr(exc, "code", None), str):   # машинный код ошибки (шаг 18Б, рынок машин)
+        body["code"] = exc.code
+    return JSONResponse(body, status_code=exc.status_code)
 
 
 @app.exception_handler(RequestValidationError)
@@ -176,6 +179,7 @@ app.include_router(reports.router)
 app.include_router(history.router)   # журнал событий (шаг 13Б)
 app.include_router(inventory.router)   # склад: закрепить и удалить номер (шаг 16)
 app.include_router(players.router)   # профиль игрока: номера игрока и лайки (шаг 17)
+app.include_router(car_market.router)   # рынок машин (шаг 18Б)
 app.include_router(reports.admin_router)
 app.include_router(admin.router)   # тестовая админка: только для ADMIN_TG_IDS, остальным 404
 

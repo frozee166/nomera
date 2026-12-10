@@ -33,7 +33,7 @@ import issuing as iss
 import rarity as rr
 import region_rules
 from auth import get_current_user
-from db import get_garage, get_plates, get_users
+from db import get_car_listings, get_garage, get_plates, get_users
 from services import blocks, car_items, likes
 
 router = APIRouter(prefix="/api", tags=["players"])
@@ -158,13 +158,22 @@ async def player_cars(user_id: int, tg: dict = Depends(get_current_user)):
     if user is None:
         raise HTTPException(404, ERR_PLAYER)
     docs = await (get_garage().find({"user_id": user_id},
-                                    {"car_id": 1, "uid": 1, "plate_id": 1, "pinned_at": 1, "likes": 1})
+                                    {"car_id": 1, "uid": 1, "plate_id": 1, "pinned_at": 1, "likes": 1,
+                                     "listing_id": 1})
                   .sort([("pinned_at", -1), ("bought_at", -1), ("_id", -1)]).to_list(None))
     plate_ids = [d["plate_id"] for d in docs if d.get("plate_id") is not None]
     plates_by_id: dict = {}
     if plate_ids:
         async for p in get_plates().find({"_id": {"$in": plate_ids}, "owner_id": user_id}, _PLATE_FIELDS):
             plates_by_id[p["_id"]] = p
+    # Шаг 18Б: машина на рынке — активный лот по garage.listing_id (цена и id лота)
+    listing_ids = [d["listing_id"] for d in docs if d.get("listing_id") is not None]
+    lots: dict = {}
+    if listing_ids:
+        async for lot in get_car_listings().find(
+                {"_id": {"$in": listing_ids}, "seller_id": user_id, "status": "active"},
+                {"price": 1}):
+            lots[lot["_id"]] = lot
     uids = [d["uid"] for d in docs if d.get("uid")]
     mine = set() if user_id == uid else await likes.liked_set(uid, likes.CAR, uids)
     profile_id = user.get("profile_car_id")
@@ -175,6 +184,7 @@ async def player_cars(user_id: int, tg: dict = Depends(get_current_user)):
             continue
         plate = plates_by_id.get(d.get("plate_id"))
         in_profile = d["car_id"] == profile_id
+        lot = lots.get(d.get("listing_id"))
         items.append({
             "uid": d.get("uid"), "car_id": d["car_id"], "title": car["title"], "tier": car["tier"],
             "car": cars_data.public_car(car),
@@ -184,6 +194,9 @@ async def player_cars(user_id: int, tg: dict = Depends(get_current_user)):
             "liked_by_me": d.get("uid") in mine,
             "in_profile": in_profile,
             "profile_car_view": (user.get("profile_car_view") or "front") if in_profile else None,
+            "on_market": lot is not None,
+            "market_price": lot["price"] if lot else None,
+            "market_listing_id": str(lot["_id"]) if lot else None,
         })
     return {"items": items, "total": len(items), "is_me": user_id == uid,
             "pin_limit": gc.GARAGE_PIN_LIMIT}

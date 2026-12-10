@@ -41,9 +41,10 @@ CAR_BOUGHT = "car_bought"           # машина куплена в магаз�
 CAR_SOLD = "car_sold"               # машина продана магазину
 CAR_GRANTED = "car_granted"         # машина выдана админом (шаг 18А), source="admin"
 CAR_REMOVED = "car_removed"         # машина изъята админом (шаг 18А), source="admin"
+CAR_MARKET = "car_market"           # машина продана на рынке (шаг 18Б): from — продавец, to — покупатель
 
 EVENT_TYPES = (PLATE_RECEIVED, PLATE_MARKET, PLATE_TRADE, PLATE_BURNED, PLATE_DELETED,
-               CAR_BOUGHT, CAR_SOLD, CAR_GRANTED, CAR_REMOVED)
+               CAR_BOUGHT, CAR_SOLD, CAR_GRANTED, CAR_REMOVED, CAR_MARKET)
 # После этих событий машины (экземпляра uid) больше нет: продана магазину или изъята
 CAR_END_TYPES = (CAR_SOLD, CAR_REMOVED)
 SOURCE_ADMIN = "admin"
@@ -337,6 +338,7 @@ def plate_periods(events: list[dict], plate: dict | None, viewer_id: int | None,
 # ---------- Шаг 18А: периоды владения машиной (экземпляр uid) ----------
 CAR_SHOP = "shop"     # куплена в магазине
 CAR_ADMIN = "admin"   # выдана админом
+CAR_MARKET_KIND = "market"   # куплена у игрока на рынке (шаг 18Б)
 
 
 def car_periods(events: list[dict], doc: dict | None, viewer_id: int | None,
@@ -344,7 +346,7 @@ def car_periods(events: list[dict], doc: dict | None, viewer_id: int | None,
     """Периоды владения машиной по событиям её экземпляра (car-item:uid), по возрастанию времени.
 
     Возвращает (периоды, ранняя_история_неизвестна). Период: {owner_id, from, to, how},
-    how = {kind, price, giver_id}; kind — shop | admin (позже рынок и подарок, шаг 18Б).
+    how = {kind, price, giver_id}; kind — shop | admin | market (рынок, шаг 18Б).
     Продажа магазину и изъятие админом закрывают последний период. Машина без события
     начала (старая запись, uid выдан при запуске) — одна запись текущего владельца без даты
     и способа (kind = None) и ранняя история неизвестна: даты из garage не придумываются."""
@@ -364,6 +366,11 @@ def car_periods(events: list[dict], doc: dict | None, viewer_id: int | None,
             start(e.get("to_id"), at, CAR_SHOP, price=amount)
         elif etype == CAR_GRANTED:
             start(e.get("to_id"), at, CAR_ADMIN)
+        elif etype == CAR_MARKET:
+            if not periods:   # период продавца до первого события не придумываем
+                unknown = True
+            amount = (e.get("price") or {}).get("amount") if prices_visible(e, viewer_id, mode) else None
+            start(e.get("to_id"), at, CAR_MARKET_KIND, price=amount)
         elif etype in CAR_END_TYPES:
             if periods and periods[-1]["to"] is None:
                 periods[-1]["to"] = at

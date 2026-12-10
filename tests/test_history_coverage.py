@@ -109,7 +109,12 @@ def test_every_plate_delete_drops_its_likes():
 KNOWN_GARAGE_WRITES = {
     "routes/cars.py": 2,    # покупка: insert_one (car_bought); продажа магазину: удаление (car_sold)
     "routes/admin.py": 2,   # выдача: insert_one (car_granted); изъятие: удаление (car_removed)
+    "services/car_items.py": 1,   # transfer_car: смена user_id (рынок машин, шаг 18Б)
 }
+# Шаг 18Б: машина меняет владельца только через car_items.transfer_car; каждый вызов — с событием
+KNOWN_CAR_TRANSFERS = {"routes/car_market.py": 1}
+_TRANSFER = re.compile(r"\btransfer_car\s*\(")
+_CAR_MARKET_EVENT = re.compile(r"\bhistory\.record\s*\(\s*session\s*,\s*history\.CAR_MARKET\b")
 _GARAGE = r"(?:\bgarage|get_garage\(\))"
 _G_CREATE = re.compile(_GARAGE + r"\s*\.\s*(?:insert_one|insert_many|replace_one|find_one_and_replace|"
                        r"bulk_write)\b")
@@ -143,6 +148,44 @@ def test_every_garage_write_has_uid_end_and_event():
         assert len(_END_CAR.findall(src)) >= deletes, f"{rel}: машина удаляется без end_car"
         assert len(_CAR_EVENT.findall(src)) >= creates + deletes, (
             f"{rel}: создание/удаление машины без события в history_events")
+
+
+def _func_src(src: str, name: str) -> str:
+    tree = ast.parse(src)
+    node = next(n for n in ast.walk(tree)
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name)
+    return ast.get_source_segment(src, node)
+
+
+def test_car_owner_change_only_through_transfer_car_with_event():
+    """Смена владельца машины (рынок, шаг 18Б) — только car_items.transfer_car, и рядом
+    обязательно событие car_market."""
+    found = Counter()
+    for rel, src in _py_files():
+        if rel == "services/car_items.py":
+            continue
+        n = len(_TRANSFER.findall(src))
+        if n:
+            found[rel] = n
+            assert len(_CAR_MARKET_EVENT.findall(src)) >= n, f"{rel}: передача машины без car_market"
+    assert dict(found) == KNOWN_CAR_TRANSFERS, (
+        "Изменились места, где машина меняет владельца: каждое обязано писать событие "
+        "car_market (или своё) в той же транзакции. Затем обновите KNOWN_CAR_TRANSFERS.")
+
+
+def test_transfer_car_clears_plate_profile_duel_pin_and_listing():
+    src = (ROOT / "services" / "car_items.py").read_text(encoding="utf-8")
+    body = _func_src(src, "transfer_car") + _func_src(src, "_detach")
+    for field in ("plate_id", "pinned_at", "listing_id", "installed_on", "profile_car_id",
+                  "duel_car_id"):
+        assert f'"{field}"' in body, f"transfer_car не очищает {field}"
+    assert "_detach(" in _func_src(src, "transfer_car")
+
+
+def test_end_car_closes_active_listing():
+    body = _func_src((ROOT / "services" / "car_items.py").read_text(encoding="utf-8"), "end_car")
+    assert "get_car_listings()" in body and '"cancelled"' in body, (
+        "car_items.end_car обязан закрывать активный лот машины на рынке")
 
 
 def test_end_car_drops_car_likes():

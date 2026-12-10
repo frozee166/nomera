@@ -38,6 +38,7 @@ ERR_NO_PROFILE = "Профиль не найден. Сначала пройди�
 ERR_NO_CAR = "Машина не найдена."
 ERR_OWNED = "Эта машина уже в гараже"
 ERR_NOT_OWNED = "Этой машины нет в гараже."
+ERR_LISTED = "Машина выставлена на рынок. Сначала снимите её с продажи."
 
 
 # ---------- Защита от частых запросов (в памяти процесса) ----------
@@ -212,9 +213,13 @@ async def sell_car(body: CarIn, tg: dict = Depends(get_current_user)):
     users, garage = get_users(), get_garage()
 
     async def tx(session):
-        # 1. Удаляем запись гаража. Кто удалил, тот и получает деньги: двойная продажа невозможна
-        doc = await garage.find_one_and_delete({"user_id": uid, "car_id": car_id}, session=session)
+        # 1. Удаляем запись гаража. Кто удалил, тот и получает деньги: двойная продажа невозможна.
+        #    Машину, выставленную на рынок (шаг 18Б), магазину не продать: сначала снять с продажи
+        doc = await garage.find_one_and_delete(
+            {"user_id": uid, "car_id": car_id, "listing_id": {"$exists": False}}, session=session)
         if doc is None:
+            if await garage.find_one({"user_id": uid, "car_id": car_id}, {"_id": 1}, session=session):
+                raise HTTPException(409, ERR_LISTED)
             raise HTTPException(404, ERR_NOT_OWNED)
 
         # 2. Конец «жизни» машины (шаг 18А, car_items.end_car): номер на склад (installed_on

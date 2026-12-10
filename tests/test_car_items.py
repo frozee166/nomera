@@ -369,7 +369,8 @@ def test_player_cars_fields_and_order(db, cars):
     assert with_plate["likes"] == 1 and with_plate["liked_by_me"] is True
     assert with_plate["car"]["car_id"] == b and with_plate["title"] == cars[1]["title"]
     assert set(with_plate) == {"uid", "car_id", "title", "tier", "car", "plate", "pinned", "likes",
-                               "liked_by_me", "in_profile", "profile_car_view"}
+                               "liked_by_me", "in_profile", "profile_car_view",
+                               "on_market", "market_price", "market_listing_id"}   # шаг 18Б
     mine = cars_of(ME, uid=ME)
     assert mine["is_me"] is True and not any(it["liked_by_me"] for it in mine["items"])
     assert _status(lambda: cars_of(999))[0] == 404
