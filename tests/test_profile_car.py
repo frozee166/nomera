@@ -11,7 +11,8 @@ from routes import cars as cars_route
 from routes import duels as duels_route
 from routes import profile as profile_route
 from routes import top as top_route
-from services import history
+from services import car_items, history
+from services import likes as likes_service
 
 _MISSING = object()
 
@@ -170,9 +171,12 @@ def db(monkeypatch):
         {"telegram_id": OTHER, "nickname": "Other", "laurels": 0},
     ])
     garage = FakeCollection([
-        {"user_id": UID, "car_id": full["car_id"], "plate_id": 1, "price_paid": 100},
-        {"user_id": UID, "car_id": other["car_id"], "plate_id": None, "price_paid": 100},
-        {"user_id": OTHER, "car_id": other["car_id"], "plate_id": None, "price_paid": 100},
+        {"_id": "g1", "user_id": UID, "car_id": full["car_id"], "uid": "aaaaaaaaa1", "plate_id": 1,
+         "price_paid": 100},
+        {"_id": "g2", "user_id": UID, "car_id": other["car_id"], "uid": "aaaaaaaaa2", "plate_id": None,
+         "price_paid": 100},
+        {"_id": "g3", "user_id": OTHER, "car_id": other["car_id"], "uid": "aaaaaaaaa3", "plate_id": None,
+         "price_paid": 100},
     ])
     plates = FakeCollection([
         {"_id": 1, "owner_id": UID, "installed_on": full["car_id"], "display": "А777АА 77",
@@ -186,7 +190,7 @@ def db(monkeypatch):
     async def no_publish(*_a, **_k):
         return None
 
-    for mod in (profile_route, top_route, cars_route, duels_route, admin_route):
+    for mod in (profile_route, top_route, cars_route, duels_route, admin_route, car_items):
         for name, coll in (("get_users", users), ("get_garage", garage), ("get_plates", plates),
                            ("get_transactions", tx)):
             if hasattr(mod, name):
@@ -195,6 +199,8 @@ def db(monkeypatch):
     events = FakeCollection()
     monkeypatch.setattr(history, "get_history_events", lambda: events)
     monkeypatch.setattr(admin_route, "get_admin_log", lambda: FakeCollection())
+    likes_coll = FakeCollection()
+    monkeypatch.setattr(likes_service, "get_likes", lambda: likes_coll)
     monkeypatch.setattr(cars_route, "publish_balance", no_publish)
     monkeypatch.setattr(cars_route, "_rate_limit", lambda uid: None)
     monkeypatch.setattr(profile_route, "_car_rate_limit", lambda uid: None)

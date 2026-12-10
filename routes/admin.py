@@ -23,6 +23,7 @@ import issuing as iss
 from auth import get_current_user
 from db import (get_admin_log, get_garage, get_plates, get_transactions, get_users,
                 make_transaction_doc)
+from services import car_items, history
 from services.realtime import publish_balance
 
 log = logging.getLogger("nomer-club.admin")
@@ -111,19 +112,25 @@ async def admin_laurels(body: LaurelsIn, uid: int = Depends(admin_only)):
 # ------------------------------------------------------------------ машины
 @router.post("/car/grant")
 async def admin_car_grant(body: CarsIn, uid: int = Depends(admin_only)):
-    """Выдать машину (или все) бесплатно. Уже имеющиеся пропускаем без ошибки."""
+    """Выдать машину (или все) бесплатно. Уже имеющиеся пропускаем без ошибки.
+    Шаг 18А: у каждой новой машины свой uid и событие car_granted (source="admin")."""
     ids, is_all = _target_ids(body.car_id)
     garage = get_garage()
+    uids = {i: car_items.new_uid() for i in ids}   # до транзакции: повтор колбэка их не меняет
+    now = datetime.now(timezone.utc)
 
     async def tx(session):
         have = {d["car_id"] async for d in garage.find(
             {"user_id": uid, "car_id": {"$in": ids}}, {"car_id": 1}, session=session)}
         new = [i for i in ids if i not in have]
-        if new:
-            now = datetime.now(timezone.utc)
-            await garage.insert_many(
-                [{"user_id": uid, "car_id": i, "plate_id": None, "price_paid": 0, "bought_at": now}
-                 for i in new], session=session)
+        for i in new:
+            res = await garage.insert_one(
+                {"user_id": uid, "car_id": i, "uid": uids[i], "plate_id": None, "price_paid": 0,
+                 "bought_at": now}, session=session)
+            await history.record(session, history.CAR_GRANTED,
+                                 [history.car_obj(cars_data.get_car(i) or {"car_id": i}, uids[i])],
+                                 from_id=None, to_id=uid, source=history.SOURCE_ADMIN,
+                                 ref_coll="garage", ref_id=res.inserted_id, created_at=now)
         await _log(session, uid, "car_grant", {"car_id": "all" if is_all else ids[0], "granted": len(new)})
         return len(new)
 
@@ -132,27 +139,32 @@ async def admin_car_grant(body: CarsIn, uid: int = Depends(admin_only)):
 
 @router.post("/car/remove")
 async def admin_car_remove(body: CarsIn, uid: int = Depends(admin_only)):
-    """Забрать машину (или все). Установленные номера возвращаются на склад, лавры НЕ начисляются.
-    Если машина была защитной, duel_car_id сбрасывается; если стояла в профиле, снимается и там."""
+    """Забрать машину (или все), лавры НЕ начисляются. Как продажа магазину (car_items.end_car):
+    установленный номер возвращается на склад, машина уходит из профиля и защиты дуэлей,
+    лайки машины удаляются. Шаг 18А: событие car_removed (source="admin") на каждую машину."""
     ids, is_all = _target_ids(body.car_id)
-    garage, plates, users = get_garage(), get_plates(), get_users()
+    garage, plates = get_garage(), get_plates()
 
     async def tx(session):
+        now = datetime.now(timezone.utc)
         gflt = {"user_id": uid} if is_all else {"user_id": uid, "car_id": ids[0]}
-        removed = (await garage.delete_many(gflt, session=session)).deleted_count
-        # Номера, стоявшие на этих машинах, освобождаем (поле удаляется, как при продаже машины)
+        removed = 0
+        for doc in [d async for d in garage.find(gflt, session=session)]:
+            # Кто удалил запись, тот и завершает «жизнь» машины: двойное изъятие невозможно
+            if await garage.find_one_and_delete({"_id": doc["_id"]}, session=session) is None:
+                continue
+            removed += 1
+            await car_items.end_car(session, uid, doc)
+            await history.record(session, history.CAR_REMOVED,
+                                 [history.car_obj(cars_data.get_car(doc["car_id"]) or {"car_id": doc["car_id"]},
+                                                  doc.get("uid"))],
+                                 from_id=uid, to_id=None, source=history.SOURCE_ADMIN,
+                                 ref_coll="garage", ref_id=doc["_id"], created_at=now)
+        # Страховка для рассинхрона garage.plate_id <-> plates.installed_on: номера, оставшиеся
+        # на изъятых моделях, тоже на склад (поле удаляется, как при продаже машины)
         pflt = ({"owner_id": uid, "installed_on": {"$exists": True}} if is_all
                 else {"owner_id": uid, "installed_on": ids[0]})
         await plates.update_many(pflt, {"$unset": {"installed_on": ""}}, session=session)
-        # Защитная машина
-        dflt = ({"telegram_id": uid, "duel_car_id": {"$exists": True}} if is_all
-                else {"telegram_id": uid, "duel_car_id": ids[0]})
-        await users.update_one(dflt, {"$unset": {"duel_car_id": ""}}, session=session)
-        # Машина профиля (шаг 13А)
-        pcflt = ({"telegram_id": uid, "profile_car_id": {"$exists": True}} if is_all
-                 else {"telegram_id": uid, "profile_car_id": ids[0]})
-        await users.update_one(pcflt, {"$unset": {"profile_car_id": "", "profile_car_view": ""}},
-                               session=session)
         await _log(session, uid, "car_remove", {"car_id": "all" if is_all else ids[0], "removed": removed})
         return removed
 

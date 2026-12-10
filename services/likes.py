@@ -9,14 +9,19 @@ kind="plate" — target = «страна:ключ». Счётчики лежат
 Лайки номера принадлежат номеру: при смене владельца (рынок, обмен) остаются, при удалении
 номера (склад, апгрейдер, мастерская) удаляются в той же транзакции — drop_plate_likes.
 Иначе при повторной выдаче того же (страна, ключ) вернулись бы чужие лайки.
-Лайки ни на что не влияют: ни на очки, ни на топ."""
+Лайки ни на что не влияют: ни на очки, ни на топ.
+
+Шаг 18А: kind="car" — target = uid машины (services/car_items), счётчик garage.likes.
+Лайки машины принадлежат машине: остаются при смене владельца, удаляются вместе с машиной
+(продажа магазину, изъятие админом) — drop_car_likes в той же транзакции."""
 from datetime import datetime
 
-from db import get_likes, get_plates, get_users
+from db import get_garage, get_likes, get_plates, get_users
 
 PLAYER = "player"
 PLATE = "plate"
-KINDS = (PLAYER, PLATE)
+CAR = "car"
+KINDS = (PLAYER, PLATE, CAR)
 
 
 def plate_target(country: str, key: str) -> str:
@@ -37,6 +42,19 @@ async def drop_plate_likes(session, plates: list[dict]) -> int:
     return res.deleted_count
 
 
+async def drop_car_likes(session, uids: list[str]) -> int:
+    """Удаляет все лайки удаляемых машин (uid). Только в транзакции удаления машины.
+    Счётчик garage.likes уходит вместе с записью гаража."""
+    if session is None:
+        raise RuntimeError("drop_car_likes вызывается только внутри транзакции")
+    targets = [u for u in uids if u]
+    if not targets:
+        return 0
+    res = await get_likes().delete_many({"kind": CAR, "target": {"$in": targets}},
+                                        session=session)
+    return res.deleted_count
+
+
 async def liked_set(user_id: int, kind: str, targets: list[str]) -> set[str]:
     """Какие из целей лайкнул игрок (одним запросом на страницу)."""
     if not targets:
@@ -51,6 +69,8 @@ async def liked_set(user_id: int, kind: str, targets: list[str]) -> set[str]:
 def _target_coll_filter(kind: str, target: str) -> tuple:
     if kind == PLAYER:
         return get_users(), {"telegram_id": int(target)}
+    if kind == CAR:
+        return get_garage(), {"uid": target}
     country, _, key = target.partition(":")
     return get_plates(), {"country": country, "key": key}
 

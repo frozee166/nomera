@@ -6,6 +6,8 @@ GET /api/history/plate/{plate_id}   — «RU:A777AA77»; только текущ
 GET /api/history/plate/{plate_id}/owners — экран «История номера» (шаг 16): номер, где он
                                       сейчас, счётчики и периоды владения (новые сверху).
 GET /api/history/car/{car_id}       — все события модели машины по всем игрокам.
+GET /api/history/car-item/{uid}     — события одной машины (экземпляра, шаг 18А).
+GET /api/history/car-item/{uid}/owners — периоды владения машиной (шаг 18А), как у номера.
 GET /api/history/player/{user_id}   — события, где игрок участник (from или to).
 
 Пагинация курсором: ?limit=1..PAGE_MAX&cursor=<next_cursor прошлой страницы>; новые сверху.
@@ -23,9 +25,9 @@ import history_config as hc
 import issuing as iss
 import region_rules
 from auth import get_current_user
-from db import get_history_events, get_plates, get_users
+from db import get_garage, get_history_events, get_plates, get_users
 from routes.profile import level_info
-from services import history
+from services import car_items, history
 
 router = APIRouter(prefix="/api", tags=["history"])
 
@@ -189,6 +191,73 @@ async def car_history(car_id: int, limit: int = _LIMIT, cursor: str | None = Non
     if cars_data.get_car(car_id) is None:
         raise HTTPException(404, ERR_NO_CAR)
     return await _page({"object_keys": history.car_key(car_id)}, tg["id"], limit, cursor)
+
+
+async def _car_item(uid: str) -> tuple[dict | None, dict | None]:
+    """Машина по uid: (запись гаража или None, первое событие экземпляра или None). 400 — плохой
+    uid, 404 — машины нет ни в гараже, ни в журнале."""
+    if not car_items.is_uid(uid):
+        raise HTTPException(400, "Некорректный id машины.")
+    doc = await get_garage().find_one({"uid": uid}, {"user_id": 1, "car_id": 1, "uid": 1})
+    first = await get_history_events().find_one({"object_keys": history.car_item_key(uid)},
+                                                {"objects": 1}, sort=[("created_at", 1), ("_id", 1)])
+    if doc is None and first is None:
+        raise HTTPException(404, ERR_NO_CAR)
+    return doc, first
+
+
+@router.get("/history/car-item/{uid}")
+async def car_item_history(uid: str, limit: int = _LIMIT, cursor: str | None = None,
+                           tg: dict = Depends(get_current_user)):
+    _rate_limit(tg["id"])
+    await _car_item(uid)
+    return await _page({"object_keys": history.car_item_key(uid)}, tg["id"], limit, cursor)
+
+
+@router.get("/history/car-item/{uid}/owners")
+async def car_item_owners(uid: str, limit: int = _LIMIT, cursor: str | None = None,
+                          tg: dict = Depends(get_current_user)):
+    """Периоды владения машиной: {car, current, owners_count, periods_count, items,
+    earlier_unknown, next_cursor}. current.state — garage (машина у игрока) | gone (продана
+    магазину или изъята; owner = null). Элемент: {owner, from, to, how: {kind, price, giver}};
+    kind — shop | admin | null (способ неизвестен); from = null — дата неизвестна,
+    to = null — по настоящее время. Цена покупки — по history_config.PRICE_VISIBILITY."""
+    _rate_limit(tg["id"])
+    viewer = tg["id"]
+    try:
+        offset = int(cursor) if cursor else 0
+        if offset < 0:
+            raise ValueError
+    except ValueError:
+        raise HTTPException(400, ERR_CURSOR)
+    doc, first = await _car_item(uid)
+    events = await (get_history_events().find({"object_keys": history.car_item_key(uid)})
+                    .sort([("created_at", 1), ("_id", 1)])
+                    .limit(_LIFE_EVENTS_MAX).to_list(_LIFE_EVENTS_MAX))
+    periods, unknown = history.car_periods(events, doc, viewer)
+    periods.reverse()   # новые сверху
+    page = periods[offset:offset + limit]
+
+    ids = {(doc or {}).get("user_id")} | {p["owner_id"] for p in page}
+    people = await _people({i for i in ids if i is not None})
+    card = lambda u: history.player_card(u, people, viewer, _level)  # noqa: E731
+    car_id = doc["car_id"] if doc else next(
+        (o.get("car_id") for o in (first or {}).get("objects", []) if o.get("kind") == "car"), None)
+    car = cars_data.get_car(car_id) if car_id is not None else None
+    more = offset + limit < len(periods)
+    return {
+        "car": {"uid": uid, "car_id": car_id, "title": (car or {}).get("title"),
+                "tier": (car or {}).get("tier")},
+        "current": {"state": "garage" if doc else "gone",
+                    "owner": card(doc["user_id"]) if doc else None},
+        "owners_count": len({p["owner_id"] for p in periods if p["owner_id"] is not None}),
+        "periods_count": len(periods),
+        "items": [{"owner": card(p["owner_id"]), "from": _iso(p["from"]), "to": _iso(p["to"]),
+                   "how": {"kind": p["how"]["kind"], "price": p["how"]["price"],
+                           "giver": card(p["how"]["giver_id"])}} for p in page],
+        "earlier_unknown": unknown and not more,
+        "next_cursor": str(offset + limit) if more else None,
+    }
 
 
 @router.get("/history/player/{user_id}")

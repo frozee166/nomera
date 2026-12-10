@@ -19,7 +19,7 @@ from routes import spin as spin_route
 from routes import trades as trades_route
 from routes import upgrader as upgrader_route
 from routes import workshop as workshop_route
-from services import history
+from services import car_items, history
 from services import likes as likes_service
 from services.antiskip_rules import make_pending
 
@@ -54,7 +54,7 @@ def db(monkeypatch):
         {"_id": ObjectId(), "telegram_id": OTHER, "nickname": "Other", "laurels": 10_000, "xp": 0},
     ]
     fake.patch(monkeypatch, issuing, history, spin_route, market_route, trades_route,
-               upgrader_route, workshop_route, cars_route, likes_service)
+               upgrader_route, workshop_route, cars_route, likes_service, car_items)
     for mod in (spin_route, trades_route, workshop_route, cars_route):
         monkeypatch.setattr(mod, "_rate_limit", lambda *a: None)
     monkeypatch.setattr(upgrader_route, "_rate_limit", lambda *a: None)
@@ -351,7 +351,9 @@ def test_car_buy_writes_one_event(db, car):
     assert len(evs) == 1
     ev = evs[0]
     assert ev["type"] == history.CAR_BOUGHT and ev["from_id"] is None and ev["to_id"] == ME
-    assert ev["object_keys"] == [f"car:{car['car_id']}"]
+    item = db.garage.docs[0]["uid"]   # шаг 18А: ключ модели и ключ экземпляра
+    assert car_items.is_uid(item) and ev["objects"][0]["uid"] == item
+    assert ev["object_keys"] == [f"car:{car['car_id']}", f"car-item:{item}"]
     assert ev["objects"][0]["title"] == car["title"]
     assert ev["price"] == {"amount": car["price"], "currency": "laurels"}
     assert ev["ref"] == {"coll": "transactions", "id": db.transactions.docs[0]["_id"]}

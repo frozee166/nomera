@@ -102,3 +102,50 @@ def test_every_plate_delete_drops_its_likes():
     for rel, n in deletes.items():
         if rel not in _NO_LIKES_FILES:
             assert drops[rel] >= n, f"{rel}: удаление номера без likes.drop_plate_likes"
+
+
+# ---------- Шаг 18А: машины как предметы ----------
+# Файл -> число операций, которые создают/удаляют запись гаража или меняют её владельца (user_id).
+KNOWN_GARAGE_WRITES = {
+    "routes/cars.py": 2,    # покупка: insert_one (car_bought); продажа магазину: удаление (car_sold)
+    "routes/admin.py": 2,   # выдача: insert_one (car_granted); изъятие: удаление (car_removed)
+}
+_GARAGE = r"(?:\bgarage|get_garage\(\))"
+_G_CREATE = re.compile(_GARAGE + r"\s*\.\s*(?:insert_one|insert_many|replace_one|find_one_and_replace|"
+                       r"bulk_write)\b")
+_G_DELETE = re.compile(_GARAGE + r"\s*\.\s*(?:delete_one|delete_many|find_one_and_delete|drop)\b")
+_USER_SET = re.compile(r"[\"']\$set[\"']\s*:\s*\{[^}]*[\"']user_id[\"']")
+_NEW_UID = re.compile(r"\bnew_uid\s*\(")
+_END_CAR = re.compile(r"\bend_car\s*\(")
+_CAR_EVENT = re.compile(r"\bhistory\.record\s*\(\s*session\s*,\s*history\.CAR_[A-Z]+")
+
+
+def test_garage_create_delete_and_owner_changes_are_known():
+    """Новое место, где машина появляется, исчезает или меняет владельца, должно решить:
+    uid (создание), событие истории с ключом экземпляра и конец «жизни» (удаление)."""
+    found = Counter()
+    for rel, src in _py_files():
+        n = len(_G_CREATE.findall(src)) + len(_G_DELETE.findall(src)) + len(_USER_SET.findall(src))
+        if n:
+            found[rel] = n
+    assert dict(found) == KNOWN_GARAGE_WRITES, (
+        "Изменились места, где машина создаётся, удаляется или меняет владельца. Создание — "
+        "car_items.new_uid() и событие; удаление — car_items.end_car() (номер на склад, профиль, "
+        "защита дуэлей, лайки) и событие. Затем обновите KNOWN_GARAGE_WRITES.")
+
+
+def test_every_garage_write_has_uid_end_and_event():
+    for rel, src in _py_files():
+        creates, deletes = len(_G_CREATE.findall(src)), len(_G_DELETE.findall(src))
+        if not (creates or deletes):
+            continue
+        assert len(_NEW_UID.findall(src)) >= creates, f"{rel}: машина создаётся без uid"
+        assert len(_END_CAR.findall(src)) >= deletes, f"{rel}: машина удаляется без end_car"
+        assert len(_CAR_EVENT.findall(src)) >= creates + deletes, (
+            f"{rel}: создание/удаление машины без события в history_events")
+
+
+def test_end_car_drops_car_likes():
+    src = (ROOT / "services" / "car_items.py").read_text(encoding="utf-8")
+    assert re.search(r"\bdrop_car_likes\s*\(\s*session", src), (
+        "car_items.end_car обязан удалять лайки машины в той же транзакции")

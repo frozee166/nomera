@@ -106,6 +106,13 @@ async def connect() -> None:
     await _db.garage.create_index([("user_id", 1), ("car_id", 1)], unique=True)
     # Мои машины (формально покрыт индексом выше как префиксом, но индекс запрошен явно)
     await _db.garage.create_index([("user_id", 1)])
+    # Публичный id экземпляра машины (шаг 18А, services/car_items). Уникален только там, где
+    # поле есть (строка): старые записи без uid не конфликтуют, при запуске им выдаётся uid
+    await _db.garage.create_index(
+        "uid", unique=True, name="uid_unique_str", partialFilterExpression={"uid": {"$type": "string"}})
+    # Машины игрока (шаг 18А): закреплённые первыми (pinned_at, новые выше), затем новые покупки.
+    # У незакреплённых поля нет: при сортировке по убыванию они ниже
+    await _db.garage.create_index([("user_id", 1), ("pinned_at", -1), ("bought_at", -1), ("_id", -1)])
     # Номера, стоящие на машинах. sparse: у остальных номеров поля нет. При снятии номера
     # поле удаляется ($unset), а не обнуляется, чтобы индекс не раздувался
     await _db.plates.create_index([("installed_on", 1)], sparse=True)

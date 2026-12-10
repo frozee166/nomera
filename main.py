@@ -19,7 +19,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import cars_data
 import config
 import db
-from services import race, realtime
+from services import car_items, race, realtime
 from bot import create_bot, dp
 from routes import (admin, blocks, bonus, cars, dm, duels, friends, garage, history, info,
                     inventory, market, players, profile, reports, spin, tasks, top, trades,
@@ -43,6 +43,11 @@ async def lifespan(app: FastAPI):
     config.validate()
     cars_data.load()  # каталог машин: при ошибке сервис не стартует, причина в сообщении
     await db.connect()
+    # Шаг 18А: старым записям гаража — uid. Ошибка не роняет запуск (функция логирует сама)
+    try:
+        await car_items.fill_missing_uids()
+    except Exception:
+        log.exception("Выдача uid машинам при запуске не удалась")
 
     # Прогрев модели заезда: калибровка k по всем машинам в фоне, чтобы первая дуэль не ждала.
     # Не блокирует старт; сбой не критичен (k тогда посчитается при первой дуэли).

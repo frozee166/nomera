@@ -27,8 +27,8 @@ import car_config as cc
 import cars_data
 import issuing as iss
 from auth import get_current_user
-from db import get_garage, get_plates, get_transactions, get_users, make_transaction_doc
-from services import history
+from db import get_garage, get_transactions, get_users, make_transaction_doc
+from services import car_items, history
 from services.realtime import publish_balance
 
 log = logging.getLogger("nomer-club.cars")
@@ -147,6 +147,7 @@ async def buy_car(body: CarIn, tg: dict = Depends(get_current_user)):
     car = _car_or_404(body.car_id)
     car_id, price = car["car_id"], car["price"]   # цена из каталога, не от клиента
     now = datetime.now(timezone.utc)
+    uid_item = car_items.new_uid()   # шаг 18А: uid экземпляра, до транзакции (повтор колбэка не меняет его)
     users, garage = get_users(), get_garage()
 
     async def tx(session):
@@ -174,17 +175,17 @@ async def buy_car(body: CarIn, tg: dict = Depends(get_current_user)):
                 {"$set": {"profile_car_id": car_id, "profile_car_view": "front"}}, session=session)
 
         # 4. Машина в гараж. Уникальный индекс (user_id, car_id): вторая копия невозможна
-        await garage.insert_one({"user_id": uid, "car_id": car_id, "plate_id": None,
+        await garage.insert_one({"user_id": uid, "car_id": car_id, "uid": uid_item, "plate_id": None,
                                  "price_paid": price, "bought_at": now}, session=session)
 
         # 5. Журнал операций (в той же транзакции)
         tx_res = await get_transactions().insert_one(
             make_transaction_doc(uid, "car_buy", -price, 0,
-                                 {"car_id": car_id, "title": car["title"], "tier": car["tier"],
-                                  "price": price}),
+                                 {"car_id": car_id, "uid": uid_item, "title": car["title"],
+                                  "tier": car["tier"], "price": price}),
             session=session)
         # 6. Журнал событий (шаг 13Б)
-        await history.record(session, history.CAR_BOUGHT, [history.car_obj(car)],
+        await history.record(session, history.CAR_BOUGHT, [history.car_obj(car, uid_item)],
                              from_id=None, to_id=uid, price=history.price(price),
                              ref_coll="transactions", ref_id=tx_res.inserted_id, created_at=now)
         return user["laurels"]
@@ -208,7 +209,7 @@ async def sell_car(body: CarIn, tg: dict = Depends(get_current_user)):
     _rate_limit(uid)
     car = _car_or_404(body.car_id)
     car_id = car["car_id"]
-    users, garage, plates = get_users(), get_garage(), get_plates()
+    users, garage = get_users(), get_garage()
 
     async def tx(session):
         # 1. Удаляем запись гаража. Кто удалил, тот и получает деньги: двойная продажа невозможна
@@ -216,16 +217,9 @@ async def sell_car(body: CarIn, tg: dict = Depends(get_current_user)):
         if doc is None:
             raise HTTPException(404, ERR_NOT_OWNED)
 
-        # 2. Освобождаем номер (поле удаляется, номер остаётся у владельца на складе)
-        released = None
-        if doc.get("plate_id") is not None:
-            released = await plates.find_one_and_update(
-                {"_id": doc["plate_id"], "owner_id": uid, "installed_on": car_id},
-                {"$unset": {"installed_on": ""}},
-                projection={"display": 1, "country": 1, "key": 1, "rarity": 1, "region": 1},
-                session=session)
-            if released is None:   # не должно случаться; не блокируем продажу, но пишем в лог
-                log.warning("Номер %s машины %s не найден у игрока %s", doc["plate_id"], car_id, uid)
+        # 2. Конец «жизни» машины (шаг 18А, car_items.end_car): номер на склад (installed_on
+        #    снимается), машина уходит из профиля и защиты дуэлей, лайки машины удаляются
+        released = await car_items.end_car(session, uid, doc)
 
         # 3. Начисляем деньги
         payout = cc.sell_payout(doc["price_paid"])
@@ -235,21 +229,18 @@ async def sell_car(body: CarIn, tg: dict = Depends(get_current_user)):
         if user is None:
             raise HTTPException(404, ERR_NO_PROFILE)
 
-        # 4. Проданная машина уходит из профиля (шаг 13А). Тот же документ users пишется выше,
+        # 4. Из профиля машина ушла в end_car (шаг 13А). Тот же документ users пишется выше,
         #    поэтому параллельный выбор машины для профиля конфликтует с продажей и повторится
-        await users.update_one({"telegram_id": uid, "profile_car_id": car_id},
-                               {"$unset": {"profile_car_id": "", "profile_car_view": ""}},
-                               session=session)
 
         # 5. Журнал операций
         tx_res = await get_transactions().insert_one(
             make_transaction_doc(uid, "car_sell", payout, 0,
-                                 {"car_id": car_id, "title": car["title"],
+                                 {"car_id": car_id, "uid": doc.get("uid"), "title": car["title"],
                                   "price_paid": doc["price_paid"], "payout": payout,
                                   "rate": cc.CAR_SELL_RATE, "plate_released": released is not None}),
             session=session)
         # 6. Журнал событий (шаг 13Б)
-        await history.record(session, history.CAR_SOLD, [history.car_obj(car)],
+        await history.record(session, history.CAR_SOLD, [history.car_obj(car, doc.get("uid"))],
                              from_id=uid, to_id=None,
                              price=history.price(payout, paid=doc["price_paid"]),
                              ref_coll="transactions", ref_id=tx_res.inserted_id)

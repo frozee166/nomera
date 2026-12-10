@@ -7,11 +7,13 @@
 Документ history_events:
   type         — один из EVENT_TYPES;
   objects      — [{kind:"plate", country, key, display, rarity, region}
-                  | {kind:"car", car_id, title, tier}];
-  object_keys  — ["plate:RU:A777AA77", "car:12"] для индекса истории номера/машины;
+                  | {kind:"car", car_id, title, tier, uid?}];  uid — экземпляр машины (шаг 18А);
+  object_keys  — ["plate:RU:A777AA77", "car:12", "car-item:k7m2q9x4pa"] для индекса истории
+                 номера, модели машины и экземпляра машины;
   from_id, to_id — Telegram ID участников или None (система, магазин, сожжение);
   actors       — участники без None, для истории игрока;
-  source       — откуда получен/где сожжён номер: spin, upgrade, craft (иначе None);
+  source       — откуда получен/где сожжён номер: spin, upgrade, craft; у car_granted/car_removed
+                 — "admin" (иначе None);
   price        — {amount, currency, ...} или None;
   trade        — условия обмена {trade_id, give, want, give_laurels, want_laurels} или None;
   result       — итог апгрейдера/мастерской для «сожжён» или None;
@@ -22,8 +24,9 @@
   backfilled   — событие восстановлено скриптом добора;
   created_at.
 
-Админские выдачи/изъятия машин, установка номера на машину, pending и LEGACY-крутка
-в журнал не пишутся (см. AGENTS.md)."""
+Установка номера на машину, pending и LEGACY-крутка в журнал не пишутся (см. AGENTS.md).
+Админские выдача и изъятие машины пишутся с шага 18А (car_granted / car_removed, source="admin");
+админские операции с номерами и лаврами — по-прежнему только в admin_log."""
 from datetime import datetime, timedelta, timezone
 
 import history_config as hc
@@ -36,9 +39,14 @@ PLATE_BURNED = "plate_burned"       # сожжён в апгрейдере ил�
 PLATE_DELETED = "plate_deleted"     # удалён владельцем со склада (шаг 16), лавров взамен нет
 CAR_BOUGHT = "car_bought"           # машина куплена в магазине
 CAR_SOLD = "car_sold"               # машина продана магазину
+CAR_GRANTED = "car_granted"         # машина выдана админом (шаг 18А), source="admin"
+CAR_REMOVED = "car_removed"         # машина изъята админом (шаг 18А), source="admin"
 
 EVENT_TYPES = (PLATE_RECEIVED, PLATE_MARKET, PLATE_TRADE, PLATE_BURNED, PLATE_DELETED,
-               CAR_BOUGHT, CAR_SOLD)
+               CAR_BOUGHT, CAR_SOLD, CAR_GRANTED, CAR_REMOVED)
+# После этих событий машины (экземпляра uid) больше нет: продана магазину или изъята
+CAR_END_TYPES = (CAR_SOLD, CAR_REMOVED)
+SOURCE_ADMIN = "admin"
 # После этих событий у номера начинается новая «жизнь»: история номера показывается с них
 PLATE_END_TYPES = (PLATE_BURNED, PLATE_DELETED)
 # Типы, которые восстанавливает добор прошлого (scripts/history_backfill.py): только у них dedup_key
@@ -52,10 +60,13 @@ def plate_obj(doc: dict) -> dict:
             "display": doc["display"], "rarity": doc["rarity"], "region": doc.get("region")}
 
 
-def car_obj(car: dict) -> dict:
-    """Модель машины из каталога в событии."""
-    return {"kind": "car", "car_id": car["car_id"], "title": car.get("title"),
-            "tier": car.get("tier")}
+def car_obj(car: dict, uid: str | None = None) -> dict:
+    """Машина в событии: модель из каталога и (шаг 18А) uid экземпляра, если он известен."""
+    obj = {"kind": "car", "car_id": car["car_id"], "title": car.get("title"),
+           "tier": car.get("tier")}
+    if uid:
+        obj["uid"] = uid
+    return obj
 
 
 def plate_key(country: str, key: str) -> str:
@@ -64,6 +75,19 @@ def plate_key(country: str, key: str) -> str:
 
 def car_key(car_id: int) -> str:
     return f"car:{car_id}"
+
+
+def car_item_key(uid: str) -> str:
+    """Ключ экземпляра машины (шаг 18А): история одной машины, а не модели."""
+    return f"car-item:{uid}"
+
+
+def object_keys(obj: dict) -> list[str]:
+    """Ключи объекта для индекса истории: у машины с uid — модель и экземпляр."""
+    keys = [object_key(obj)]
+    if obj["kind"] == "car" and obj.get("uid"):
+        keys.append(car_item_key(obj["uid"]))
+    return keys
 
 
 def object_key(obj: dict) -> str:
@@ -96,7 +120,7 @@ def build_event(etype: str, objects: list[dict], *, from_id: int | None, to_id: 
     doc = {
         "type": etype,
         "objects": [dict(o) for o in objects],
-        "object_keys": [object_key(o) for o in objects],
+        "object_keys": [k for o in objects for k in object_keys(o)],
         "from_id": from_id,
         "to_id": to_id,
         "actors": sorted({a for a in (from_id, to_id) if a is not None}),
@@ -129,7 +153,10 @@ def public_object(obj: dict) -> dict:
     if obj["kind"] == "plate":
         return {"kind": "plate", "id": f"{obj['country']}:{obj['key']}", "display": obj["display"],
                 "country": obj["country"], "rarity": obj["rarity"], "region": obj.get("region")}
-    return {"kind": "car", "car_id": obj["car_id"], "title": obj.get("title"), "tier": obj.get("tier")}
+    out = {"kind": "car", "car_id": obj["car_id"], "title": obj.get("title"), "tier": obj.get("tier")}
+    if obj.get("uid"):   # шаг 18А: только добавление поля
+        out["uid"] = obj["uid"]
+    return out
 
 
 def prices_visible(event: dict, viewer_id: int | None, mode: str | None = None) -> bool:
@@ -304,4 +331,49 @@ def plate_periods(events: list[dict], plate: dict | None, viewer_id: int | None,
             periods.append({"owner_id": plate.get("owner_id"), "from": None, "to": None,
                             "how": {"kind": kind, "price": None, "giver_id": None}})
             unknown = True
+    return periods, unknown
+
+
+# ---------- Шаг 18А: периоды владения машиной (экземпляр uid) ----------
+CAR_SHOP = "shop"     # куплена в магазине
+CAR_ADMIN = "admin"   # выдана админом
+
+
+def car_periods(events: list[dict], doc: dict | None, viewer_id: int | None,
+                mode: str | None = None) -> tuple[list[dict], bool]:
+    """Периоды владения машиной по событиям её экземпляра (car-item:uid), по возрастанию времени.
+
+    Возвращает (периоды, ранняя_история_неизвестна). Период: {owner_id, from, to, how},
+    how = {kind, price, giver_id}; kind — shop | admin (позже рынок и подарок, шаг 18Б).
+    Продажа магазину и изъятие админом закрывают последний период. Машина без события
+    начала (старая запись, uid выдан при запуске) — одна запись текущего владельца без даты
+    и способа (kind = None) и ранняя история неизвестна: даты из garage не придумываются."""
+    periods: list[dict] = []
+    unknown = False
+
+    def start(owner_id, at, kind, price=None):
+        if periods and periods[-1]["to"] is None:
+            periods[-1]["to"] = at
+        periods.append({"owner_id": owner_id, "from": at, "to": None,
+                        "how": {"kind": kind, "price": price, "giver_id": None}})
+
+    for e in events:
+        at, etype = e.get("created_at"), e.get("type")
+        if etype == CAR_BOUGHT:
+            amount = (e.get("price") or {}).get("amount") if prices_visible(e, viewer_id, mode) else None
+            start(e.get("to_id"), at, CAR_SHOP, price=amount)
+        elif etype == CAR_GRANTED:
+            start(e.get("to_id"), at, CAR_ADMIN)
+        elif etype in CAR_END_TYPES:
+            if periods and periods[-1]["to"] is None:
+                periods[-1]["to"] = at
+            elif not periods:   # конец без известного начала
+                periods.append({"owner_id": e.get("from_id"), "from": None, "to": at,
+                                "how": {"kind": None, "price": None, "giver_id": None}})
+                unknown = True
+
+    if not periods and doc is not None:
+        periods.append({"owner_id": doc.get("user_id"), "from": None, "to": None,
+                        "how": {"kind": None, "price": None, "giver_id": None}})
+        unknown = True
     return periods, unknown

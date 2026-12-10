@@ -1,5 +1,8 @@
 """Гараж (шаг 6А): GET /api/garage, GET /api/garage/plate-candidates,
 POST /api/garage/plate, POST /api/garage/plate/remove.
+Шаг 18А: POST /api/garage/pin {uid, pinned} — закрепить машину (лимит game_config.GARAGE_PIN_LIMIT);
+закреплённые идут первыми в GET /api/garage и в GET /api/players/{id}/cars. Карточка гаража
+дополнена полями uid, pinned, likes.
 
 Связь машины и номера хранится с двух сторон: garage.plate_id (ObjectId номера или null)
 и plates.installed_on (car_id или поля нет). Обе стороны меняются в ОДНОЙ транзакции.
@@ -12,6 +15,7 @@ import math
 import re
 import time
 from collections import deque
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -19,6 +23,7 @@ from pymongo import ReturnDocument
 
 import car_config as cc
 import cars_data
+import game_config as gc
 import issuing as iss
 import rarity as rr
 from auth import get_current_user
@@ -30,6 +35,7 @@ router = APIRouter(prefix="/api", tags=["garage"])
 
 ERR_NO_PROFILE = "Профиль не найден. Сначала пройдите регистрацию."
 ERR_NOT_OWNED = "Этой машины нет в гараже."
+ERR_PIN_LIMIT = "Можно закрепить не больше {limit} машин. Открепите одну из закреплённых."
 
 _PLATE_FIELDS = {"display": 1, "country": 1, "key": 1, "rarity": 1, "region": 1}
 
@@ -67,6 +73,10 @@ def _garage_item(car: dict, garage_doc: dict, plate: dict | None) -> dict:
         "price_paid": garage_doc["price_paid"],
         "sell_price": cc.sell_payout(garage_doc["price_paid"]),
         "bought_at": garage_doc["bought_at"].isoformat(),
+        # Шаг 18А (только добавления): экземпляр машины, закрепление, лайки
+        "uid": garage_doc.get("uid"),
+        "pinned": garage_doc.get("pinned_at") is not None,
+        "likes": max(0, garage_doc.get("likes") or 0),
     }
 
 
@@ -91,14 +101,20 @@ class PlateRemoveIn(BaseModel):
     car_id: int
 
 
+class CarPinIn(BaseModel):
+    uid: str
+    pinned: bool = True
+
+
 # ---------- Чтение ----------
 @router.get("/garage")
 async def my_garage(tg: dict = Depends(get_current_user)):
     """Мои машины и итоги. collection_value = сумма ТЕКУЩИХ цен каталога по моим машинам."""
     uid = tg["id"]
     user = await _get_user(uid, {"laurels": 1, "profile_car_id": 1, "profile_car_view": 1})
+    # Закреплённые первыми (шаг 18А), затем прежний порядок: новые покупки выше
     docs = await get_garage().find({"user_id": uid}).sort(
-        [("bought_at", -1), ("_id", -1)]).to_list(None)
+        [("pinned_at", -1), ("bought_at", -1), ("_id", -1)]).to_list(None)
 
     plate_ids = [d["plate_id"] for d in docs if d.get("plate_id") is not None]
     plates_by_id: dict = {}
@@ -226,3 +242,36 @@ async def remove_plate(body: PlateRemoveIn, tg: dict = Depends(get_current_user)
 
     await iss.run_tx(tx)
     return {"ok": True, "item": await _item_by_car(uid, car_id)}
+
+
+# ---------- Закрепление машины (шаг 18А) ----------
+@router.post("/garage/pin")
+async def pin_car(body: CarPinIn, tg: dict = Depends(get_current_user)):
+    """Закрепить или открепить свою машину по uid. Лимит — game_config.GARAGE_PIN_LIMIT.
+    Запись в документ игрока сериализует параллельные закрепления: лимит не обходится."""
+    uid = tg["id"]
+    _rate_limit(uid)
+    garage = get_garage()
+    now = datetime.now(timezone.utc)
+
+    async def tx(session):
+        res = await get_users().update_one({"telegram_id": uid}, {"$set": {"garage_touch_at": now}},
+                                           session=session)
+        if res.matched_count != 1:
+            raise HTTPException(404, ERR_NO_PROFILE)
+        doc = await garage.find_one({"user_id": uid, "uid": body.uid}, {"pinned_at": 1},
+                                    session=session)
+        if doc is None:
+            raise HTTPException(404, ERR_NOT_OWNED)
+        pinned_flt = {"user_id": uid, "pinned_at": {"$exists": True}}
+        if body.pinned and doc.get("pinned_at") is None:
+            if await garage.count_documents(pinned_flt, session=session) >= gc.GARAGE_PIN_LIMIT:
+                raise HTTPException(409, ERR_PIN_LIMIT.format(limit=gc.GARAGE_PIN_LIMIT))
+            await garage.update_one({"_id": doc["_id"]}, {"$set": {"pinned_at": now}}, session=session)
+        elif not body.pinned and doc.get("pinned_at") is not None:
+            await garage.update_one({"_id": doc["_id"]}, {"$unset": {"pinned_at": ""}}, session=session)
+        return await garage.count_documents(pinned_flt, session=session)
+
+    count = await iss.run_tx(tx)
+    return {"ok": True, "uid": body.uid, "pinned": body.pinned,
+            "pinned_count": count, "pin_limit": gc.GARAGE_PIN_LIMIT}

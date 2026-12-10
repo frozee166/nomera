@@ -7,7 +7,13 @@ GET  /api/players/{user_id}/plates?country=&q=&rarity=&sort=rarity|likes&page=&p
     likes, liked_by_me. Дат нет: plates.created_at — не дата получения текущим владельцем.
     counts — по всем номерам игрока без фильтров (как на складе). Список открывается всегда,
     даже при блокировке (действия с номером проверяются отдельно).
-POST /api/likes {kind: "player"|"plate", target, liked: true|false} -> {kind, target, liked, likes}
+GET  /api/players/{user_id}/cars (шаг 18А)
+    Все машины игрока: закреплённые первыми, затем новые покупки. Элемент: uid, car_id, title,
+    tier, car (публичный формат машины, как в гараже и топе, с views), plate (установленный
+    номер или null), pinned, likes, liked_by_me, in_profile, profile_car_view (ракурс, только у
+    машины профиля). Цен и дат нет. Открывается всегда, даже при блокировке.
+POST /api/likes {kind: "player"|"plate"|"car", target, liked: true|false} -> {kind, target, liked, likes}
+    kind="car" (шаг 18А): target — uid машины; свои машины лайкать нельзя.
     Клиент передаёт нужное состояние (повторное нажатие на сердце = liked:false), поэтому
     двойной тап безопасен. Свой профиль и свои номера лайкать нельзя. Новый лайк при блокировке
     в любую сторону запрещён (403 с причиной); снять уже поставленный можно всегда.
@@ -21,13 +27,14 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+import cars_data
 import game_config as gc
 import issuing as iss
 import rarity as rr
 import region_rules
 from auth import get_current_user
-from db import get_plates, get_users
-from services import blocks, likes
+from db import get_garage, get_plates, get_users
+from services import blocks, car_items, likes
 
 router = APIRouter(prefix="/api", tags=["players"])
 
@@ -36,11 +43,14 @@ ERR_PLAYER = "Игрок не найден."
 ERR_PLATE = "Номер не найден."
 ERR_SELF_PLAYER = "Свой профиль лайкать нельзя."
 ERR_SELF_PLATE = "Свои номера лайкать нельзя."
+ERR_CAR = "Машина не найдена."
+ERR_SELF_CAR = "Свои машины лайкать нельзя."
+_ERR_SELF = {likes.PLAYER: ERR_SELF_PLAYER, likes.PLATE: ERR_SELF_PLATE, likes.CAR: ERR_SELF_CAR}
 ERR_BLOCKED_BY_THEM = "Лайк недоступен: этот игрок вас заблокировал"
 ERR_BLOCKED_BY_ME = "Лайк недоступен: вы заблокировали этого игрока"
 SORTS = ("rarity", "likes")
 
-_hits: dict[str, dict[int, deque]] = {"plates": {}, "likes": {}}
+_hits: dict[str, dict[int, deque]] = {"plates": {}, "cars": {}, "likes": {}}
 
 
 def _rate_limit(bucket: str, user_id: int, per_second: int) -> None:
@@ -135,6 +145,50 @@ async def player_plates(
             "is_me": user_id == uid}
 
 
+# ---------- Машины игрока (шаг 18А) ----------
+_PLATE_FIELDS = {"display": 1, "country": 1, "key": 1, "rarity": 1, "region": 1}
+
+
+@router.get("/players/{user_id}/cars")
+async def player_cars(user_id: int, tg: dict = Depends(get_current_user)):
+    uid = tg["id"]
+    _rate_limit("cars", uid, gc.PROFILE_RATE_LIMIT_PER_SECOND)
+    user = await get_users().find_one({"telegram_id": user_id},
+                                      {"profile_car_id": 1, "profile_car_view": 1})
+    if user is None:
+        raise HTTPException(404, ERR_PLAYER)
+    docs = await (get_garage().find({"user_id": user_id},
+                                    {"car_id": 1, "uid": 1, "plate_id": 1, "pinned_at": 1, "likes": 1})
+                  .sort([("pinned_at", -1), ("bought_at", -1), ("_id", -1)]).to_list(None))
+    plate_ids = [d["plate_id"] for d in docs if d.get("plate_id") is not None]
+    plates_by_id: dict = {}
+    if plate_ids:
+        async for p in get_plates().find({"_id": {"$in": plate_ids}, "owner_id": user_id}, _PLATE_FIELDS):
+            plates_by_id[p["_id"]] = p
+    uids = [d["uid"] for d in docs if d.get("uid")]
+    mine = set() if user_id == uid else await likes.liked_set(uid, likes.CAR, uids)
+    profile_id = user.get("profile_car_id")
+    items = []
+    for d in docs:
+        car = cars_data.get_car(d["car_id"])
+        if car is None:   # машину убрали из каталога: не ломаем весь список
+            continue
+        plate = plates_by_id.get(d.get("plate_id"))
+        in_profile = d["car_id"] == profile_id
+        items.append({
+            "uid": d.get("uid"), "car_id": d["car_id"], "title": car["title"], "tier": car["tier"],
+            "car": cars_data.public_car(car),
+            "plate": iss.public_plate(plate) if plate else None,
+            "pinned": d.get("pinned_at") is not None,
+            "likes": max(0, d.get("likes") or 0),
+            "liked_by_me": d.get("uid") in mine,
+            "in_profile": in_profile,
+            "profile_car_view": (user.get("profile_car_view") or "front") if in_profile else None,
+        })
+    return {"items": items, "total": len(items), "is_me": user_id == uid,
+            "pin_limit": gc.GARAGE_PIN_LIMIT}
+
+
 # ---------- Лайки ----------
 class LikeIn(BaseModel):
     kind: str
@@ -148,6 +202,10 @@ def _norm_target(kind: str, target) -> str:
             return str(int(str(target).strip()))
         except ValueError:
             raise HTTPException(400, "Некорректный игрок.")
+    if kind == likes.CAR:
+        if not car_items.is_uid(str(target).strip()):
+            raise HTTPException(400, "Некорректная машина.")
+        return str(target).strip()
     try:
         country, key = iss.parse_public_plate_id(str(target))
     except ValueError:
@@ -160,7 +218,7 @@ async def set_like(body: LikeIn, tg: dict = Depends(get_current_user)):
     uid = tg["id"]
     _rate_limit("likes", uid, gc.LIKES_RATE_LIMIT_PER_SECOND)
     if body.kind not in likes.KINDS:
-        raise HTTPException(400, "Неизвестный тип лайка. Доступны: player, plate.")
+        raise HTTPException(400, "Неизвестный тип лайка. Доступны: player, plate, car.")
     target = _norm_target(body.kind, body.target)
     now = datetime.now(timezone.utc)
 
@@ -172,6 +230,11 @@ async def set_like(body: LikeIn, tg: dict = Depends(get_current_user)):
             if await get_users().find_one({"telegram_id": owner}, {"_id": 1},
                                           session=session) is None:
                 raise HTTPException(404, ERR_PLAYER)
+        elif body.kind == likes.CAR:
+            car = await get_garage().find_one({"uid": target}, {"user_id": 1}, session=session)
+            if car is None:
+                raise HTTPException(404, ERR_CAR)
+            owner = car["user_id"]
         else:
             country, _, key = target.partition(":")
             plate = await get_plates().find_one({"country": country, "key": key},
@@ -181,8 +244,7 @@ async def set_like(body: LikeIn, tg: dict = Depends(get_current_user)):
             owner = plate["owner_id"]
         if body.liked:   # ограничения только на новый лайк; снять можно всегда
             if owner == uid:
-                raise HTTPException(400, ERR_SELF_PLAYER if body.kind == likes.PLAYER
-                                    else ERR_SELF_PLATE)
+                raise HTTPException(400, _ERR_SELF[body.kind])
             by_them, by_me = await blocks.block_flags(uid, owner, session=session)
             if by_them:
                 raise HTTPException(403, ERR_BLOCKED_BY_THEM)
