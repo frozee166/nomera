@@ -196,6 +196,7 @@ const PER = 20;
 const DEF = { q: '', region: '', country: '', rarity: '', sort: 'new', min: '', max: '' };
 const TABS = [['all', 'Все объявления'], ['hist', 'История продаж'], ['my', 'Мои объявления'], ['fav', 'Избранное']];
 const S = {
+  kind: 'plates',   // шаг 18В: раздел рынка — номера или машины (машины рисует car-market.js в #mk-cars)
   tab: 'all', f: { ...DEF }, hf: { country: '', rarity: '' }, fopen: false,
   items: [], byId: new Map(), page: 0, pages: 1, total: 0, loading: false, req: 0, dirty: true, mounted: false,
 };
@@ -204,6 +205,7 @@ let ft;   // таймер задержки перед автозапросом �
 document.addEventListener('market:changed', () => { S.dirty = true; });
 document.addEventListener('market:tab', (e) => {   // например, после выставления номера: «Мои объявления»
   if (!S.mounted) return;
+  setKind('plates');
   S.tab = e.detail; renderTabs(); renderFilters();
   if ($('#tab-market').classList.contains('active')) { S.dirty = false; loadTab(); } else S.dirty = true;
 });
@@ -214,17 +216,27 @@ export function syncBal(n) {
 }
 
 export function mountMarket() {
-  $('#tab-market').innerHTML = `<h1 class="h1">Рынок номеров</h1>
-    <div class="mk-intro"><p class="sub-p">Найдите нужный номер или выставьте свой на продажу.</p>
-      <button class="btn" id="mk-sell">+ Продать номер</button></div>
+  $('#tab-market').innerHTML = `<h1 class="h1">Рынок</h1>
+    <div class="pp-seg mk-kind" id="mk-kind" role="tablist"></div>
+    <div class="mk-intro"><p class="sub-p" id="mk-intro"></p>
+      <button class="btn" id="mk-sell"></button></div>
     <div class="mk-summary"><div class="card mk-bal"><span>Ваши лавры</span><b>${LAU} <span id="mk-lau">0</span></b><small>Баланс для покупок и расчётов на рынке</small></div>
     <div class="card mk-find"><b>Ищете владельца конкретного номера?</b><button class="btn ghost" id="mk-find">Поиск</button></div>
     </div>
-    <div class="chips" id="mk-tabs"></div>
-    <div id="mk-filters"></div>
-    <div id="mk-body"></div>`;
-  renderTabs(); renderFilters(); syncBal();
-  $('#mk-sell').onclick = () => document.dispatchEvent(new CustomEvent('sell'));
+    <div id="mk-plates">
+      <div class="chips" id="mk-tabs"></div>
+      <div id="mk-filters"></div>
+      <div id="mk-body"></div>
+    </div>
+    <div id="mk-cars" hidden></div>`;
+  renderTabs(); renderFilters(); syncBal(); paintKind();
+  $('#mk-kind').onclick = (e) => {
+    const b = e.target.closest('[data-kind]'); if (!b || b.dataset.kind === S.kind) return;
+    haptic.sel(); setKind(b.dataset.kind); showMarket();
+  };
+  $('#mk-sell').onclick = () => (S.kind === 'cars'
+    ? document.dispatchEvent(new CustomEvent('carmarket', { detail: { action: 'sell' } }))
+    : document.dispatchEvent(new CustomEvent('sell')));
   $('#mk-find').onclick = () => document.dispatchEvent(new CustomEvent('lookup'));
   $('#mk-tabs').onclick = (e) => {
     if (e.target.closest('[data-open-trades]')) {
@@ -249,7 +261,25 @@ export function mountMarket() {
 }
 export function showMarket() {
   syncBal();
+  if (S.kind === 'cars') { document.dispatchEvent(new CustomEvent('carmarket', { detail: { action: 'show' } })); return; }
   if (S.dirty) { S.dirty = false; loadTab(); }
+}
+
+/* ---------- Раздел: номера или машины (шаг 18В) ---------- */
+function paintKind() {
+  const seg = (k, label) => `<button class="pp-tab${S.kind === k ? ' on' : ''}" role="tab" aria-selected="${S.kind === k}" data-kind="${k}">${label}</button>`;
+  $('#mk-kind').innerHTML = seg('plates', 'Номера') + seg('cars', 'Машины');
+  const cars = S.kind === 'cars';
+  $('#mk-intro').textContent = cars ? 'Купите машину у другого игрока или выставьте свою на продажу.'
+    : 'Найдите нужный номер или выставьте свой на продажу.';
+  $('#mk-sell').textContent = cars ? '+ Продать машину' : '+ Продать номер';
+  $('#mk-plates').hidden = cars; $('#mk-cars').hidden = !cars;
+  $('.mk-find').hidden = cars;
+}
+function setKind(kind) {
+  if (S.kind === kind) return;
+  S.kind = kind; paintKind();
+  if (kind === 'plates') document.dispatchEvent(new CustomEvent('carmarket', { detail: { action: 'hide' } }));
 }
 
 /* ---------- Вкладки ---------- */
@@ -377,8 +407,12 @@ async function loadPaged(reset) {
     list.insertAdjacentHTML('beforeend', d.items.map((it) => (tab === 'all' ? card(it) : saleRow(it))).join(''));
     if (d.laurels !== undefined) syncBal(d.laurels);
     paintCount(); paintEmpty();
-  } catch (e) { if (id === S.req) fail(e); }
-  finally {
+  } catch (e) {
+    if (id === S.req) {
+      S.pages = S.page;   // ошибка: автоподгрузка останавливается, иначе checkMore повторял бы запрос без конца
+      if (first) fail(e); else toast(e.message);
+    }
+  } finally {
     if (id === S.req) { S.loading = false; const l = $('#mk-loader'); if (l) l.hidden = true; setTimeout(checkMore, 0); }
   }
 }
@@ -442,7 +476,7 @@ async function loadFav() {
 }
 
 function checkMore() {   // подгрузка следующей страницы, когда низ страницы близко
-  if (!S.mounted || S.loading || S.page >= S.pages || !$('#tab-market').classList.contains('active')) return;
+  if (!S.mounted || S.kind !== 'plates' || S.loading || S.page >= S.pages || !$('#tab-market').classList.contains('active')) return;
   if (S.tab !== 'all' && S.tab !== 'hist') return;
   if (innerHeight + scrollY >= document.documentElement.scrollHeight - 500) loadPaged(false);
 }

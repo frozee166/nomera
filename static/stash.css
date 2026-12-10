@@ -79,3 +79,10 @@
 
 /* Пустой склад: кнопка «Крутить» отдельной строкой под текстом */
 #inv-empty .empty .btn{display:block;margin:16px auto 0}
+/* История владения машиной (шаг 18В) и нажимаемый аватар в истории */
+button.ph-ava{padding:0;cursor:pointer}
+button.ph-ava:active{transform:scale(.94)}
+.ph-car{margin:0 -4px 4px}
+.ph-cartitle{flex-wrap:wrap;gap:8px}
+.ph-cartitle b{font-size:16px;color:var(--text)}
+.ph-gone{color:#e3958c}

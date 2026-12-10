@@ -7,7 +7,9 @@
    Лайк обновляется сразу и откатывается при ошибке.
    Свой профиль (шаг 17Б, openMyProfile; вход — карточка «Мой профиль» на «Ещё»): лайки только числом,
    «Изменить профиль» (окно ника и аватара из profile.js), «Сменить машину» / «Мой гараж» (гараж, «Назад»
-   возвращает сюда), у номеров «Закрепить / Открепить» (POST /api/inventory/pin), «История», «На складе». */
+   возвращает сюда), у номеров «Закрепить / Открепить» (POST /api/inventory/pin), «История», «На складе».
+   Шаг 18В: переключатель «Номера N | Машины M»; машины — GET /api/players/{id}/cars (закреплённые первыми),
+   карточка открывает общее окно машины (car-item.js): лайк чужой машины, закрепление своей, история владения. */
 import { api, esc, haptic } from './api.js';
 import { openStashFor } from './inventory.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate, renderLargePlate, updatePlateSnow } from './plate.js';
@@ -16,6 +18,10 @@ import { openModal, openStacked, closeAllModals, renderCarViewer } from './car-v
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
 import { openPlateHistory } from './plate-history.js';
 import { fmtNum } from './market.js';
+import { icon, infoDialog, likeBtn, likeCount, toggleLike } from './likes.js';
+import { carCard, openCarWindow } from './car-item.js';
+
+export { infoDialog };
 
 const PER_PAGE = 30;
 const KIND_LABEL = { score: 'очкам', laurels: 'лаврам', spins: 'прокруткам', duels: 'дуэлям' };
@@ -32,52 +38,14 @@ function plural(n, [one, few, many]) {
   const a = Math.abs(n) % 100, b = a % 10;
   return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many;
 }
-const icon = (id) => `<svg aria-hidden="true"><use href="#${id}"></use></svg>`;
 const placeText = (it) => {
   const name = COUNTRIES[it.country]?.name ?? it.country;
   const region = it.region_name || (it.region ? `регион ${it.region}` : '');
   return region ? `${name} · ${region}` : name;
 };
 
-/* Небольшой диалог с причиной поверх окон (toast оказался бы под затемнением) */
-export function infoDialog(text) {
-  const d = openModal(`<div class="mcard pp-dlg"><p class="pc-why">${esc(text)}</p><button class="btn" data-x>Понятно</button></div>`, { top: true });
-  return d;
-}
 const tradeBlockedWhy = (c) => (c.blocked_by_them ? 'Обмен недоступен: этот игрок вас заблокировал'
   : c.blocked_by_me ? 'Обмен недоступен: вы заблокировали этого игрока' : '');
-const likeBlockedWhy = (c) => (c.blocked_by_them ? 'Лайк недоступен: этот игрок вас заблокировал'
-  : c.blocked_by_me ? 'Лайк недоступен: вы заблокировали этого игрока' : '');
-
-function likeBtn(st, attrs) {
-  return `<button class="pp-like${st.liked ? ' on' : ''}" ${attrs} aria-pressed="${st.liked}" aria-label="${st.liked ? 'Убрать лайк' : 'Поставить лайк'}">${icon('i-heart')}<b>${fmtNum(st.likes)}</b></button>`;
-}
-function paintLike(btn, st) {
-  if (!btn) return;
-  btn.classList.toggle('on', st.liked);
-  btn.setAttribute('aria-pressed', String(st.liked));
-  btn.setAttribute('aria-label', st.liked ? 'Убрать лайк' : 'Поставить лайк');
-  btn.querySelector('b').textContent = fmtNum(st.likes);
-}
-
-/* Лайк: сразу меняем вид, запрос несёт нужное состояние; ответ последнего нажатия — правда сервера,
-   ошибка — откат и диалог с причиной */
-async function toggleLike(card, kind, target, st, getBtn) {
-  const want = !st.liked;
-  if (want && likeBlockedWhy(card)) { infoDialog(likeBlockedWhy(card)); return; }
-  haptic.tap?.();
-  const before = { liked: st.liked, likes: st.likes };
-  st.liked = want; st.likes = Math.max(0, st.likes + (want ? 1 : -1));
-  paintLike(getBtn(), st);
-  const my = st.seq = (st.seq || 0) + 1;
-  try {
-    const d = await api('/api/likes', { method: 'POST', body: { kind, target, liked: want } });
-    if (my === st.seq) { st.liked = d.liked; st.likes = d.likes; paintLike(getBtn(), st); }
-  } catch (e) {
-    if (my === st.seq) { st.liked = before.liked; st.likes = before.likes; paintLike(getBtn(), st); }
-    infoDialog(e.message);
-  }
-}
 
 function openTrade(card, want) {
   closeAllModals();
@@ -90,9 +58,6 @@ function openTrade(card, want) {
 export function openMyProfile() {
   return openPlayerProfile(profileState.profile?.telegram_id);
 }
-
-// Лайки в своём профиле: только число, нажать нельзя
-const likeCount = (n) => `<span class="pp-like ro" aria-label="Лайков: ${fmtNum(n || 0)}">${icon('i-heart')}<b>${fmtNum(n || 0)}</b></span>`;
 
 function goGarage() {   // гараж — экран «Ещё»; «Назад» из него снова откроет свой профиль (app.js, back)
   closeAllModals();
@@ -112,7 +77,8 @@ function build(id, kind) {
     <div class="pp-body"><div class="ph-sk"><i></i><i></i><i></i></div></div></div>`, { cls: 'full' });
   const body = m.el.querySelector('.pp-body'), scroller = m.el.querySelector('.mcard');
   const S = { card: null, country: '', sort: 'rarity', rarity: '', q: '', page: 0, pages: 1, total: 0,
-    items: [], counts: null, likes: new Map(), loading: false, req: 0 };
+    items: [], counts: null, likes: new Map(), loading: false, req: 0,
+    tab: 'plates', cars: null, carLikes: new Map(), carsReq: 0 };
 
   async function loadCard() {
     body.innerHTML = '<div class="ph-sk"><i></i><i></i><i></i></div>';
@@ -166,21 +132,96 @@ function build(id, kind) {
       valueHtml: S.country ? `${flag(S.country)}<span>${esc(COUNTRIES[S.country]?.name ?? S.country)}</span>` : '<span>Все страны</span>',
       options: [{ value: '', label: 'Все страны' }, ...Object.entries(COUNTRIES).map(([code, item]) => ({ value: code, label: item.name, leadingHtml: flag(code) }))] });
     body.innerHTML = `${heroHtml(c)}
-      ${carSection(c)}
-      <section class="pp-sec pp-plates"><h2 class="pp-h">${S.me ? 'Мои номера' : 'Номера игрока'}</h2>
+      <div class="pp-carsec">${carSection(c)}</div>
+      <div class="pp-seg" role="tablist">${segBtn('plates', 'Номера', c.plates_count)}${segBtn('cars', 'Машины', c.cars_count)}</div>
+      <section class="pp-sec pp-cars"${S.tab === 'cars' ? '' : ' hidden'}><div class="pp-carlist"></div></section>
+      <section class="pp-sec pp-plates"${S.tab === 'plates' ? '' : ' hidden'}>
         <div class="pp-flt"><div data-row="country">${countryRow}</div><div data-row="sort">${sortRow}</div></div>
         <div class="stash-search"><label><svg aria-hidden="true"><use href="#i-search"></use></svg><input class="search" data-q placeholder="Поиск по номеру" autocomplete="off" spellcheck="false" value="${esc(S.q)}"></label></div>
         <div class="chips pp-chips"></div>
         <div class="inv-found pp-found" hidden></div>
         <div class="ifeed pp-feed"></div><div class="pp-tail"></div></section>`;
     updatePlateSnow(body);
-    if (c.car) body.querySelector('.pp-car').append(renderCarViewer(c.car, c.car_plate || null, { view: c.profile_car_view || undefined }));
+    mountCar(c);
     renderChips();
+    if (S.tab === 'cars') paintCars();
     let t;
     body.querySelector('[data-q]').addEventListener('input', (e) => {
       clearTimeout(t); const v = e.target.value; t = setTimeout(() => { S.q = v; loadPlates(true); }, 400);
     });
   }
+
+  function mountCar(c) {
+    if (c.car) body.querySelector('.pp-car')?.append(renderCarViewer(c.car, c.car_plate || null, { view: c.profile_car_view || undefined }));
+  }
+  // Свой профиль: машину профиля сменили в окне машины — перечитать только блок машины
+  async function refreshCarSection() {
+    try {
+      const c = await api(`/api/top/player/${encodeURIComponent(id)}?kind=${kind}`);
+      if (!m.el.isConnected || !S.card) return;
+      S.card = { ...S.card, car: c.car, car_plate: c.car_plate, profile_car_view: c.profile_car_view, cars_count: c.cars_count };
+      const box = body.querySelector('.pp-carsec'); if (!box) return;
+      box.innerHTML = carSection(S.card);
+      mountCar(S.card);
+    } catch { /* блок машины останется прежним */ }
+  }
+
+  /* ---------- Номера | Машины (шаг 18В) ---------- */
+  function segBtn(tab, label, count) {
+    return `<button class="pp-tab${S.tab === tab ? ' on' : ''}" role="tab" aria-selected="${S.tab === tab}" data-tab="${tab}">${label}<b>${fmtNum(count || 0)}</b></button>`;
+  }
+  function setTab(tab) {
+    if (S.tab === tab) return;
+    S.tab = tab;
+    body.querySelectorAll('.pp-tab').forEach((b) => { const on = b.dataset.tab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+    body.querySelector('.pp-cars').hidden = tab !== 'cars';
+    body.querySelector('.pp-plates').hidden = tab !== 'plates';
+    if (tab === 'cars') { if (S.cars) paintCars(); else loadCars(); }
+    else setTimeout(more, 0);
+  }
+
+  function carLike(it) {
+    if (!S.carLikes.has(it.uid)) S.carLikes.set(it.uid, { liked: !!it.liked_by_me, likes: it.likes || 0 });
+    return S.carLikes.get(it.uid);
+  }
+  async function loadCars() {
+    const box = body.querySelector('.pp-carlist'); if (!box) return;
+    const my = ++S.carsReq;
+    if (!S.cars) box.innerHTML = '<div class="ph-sk"><i></i><i></i></div>';
+    try {
+      const d = await api(`/api/players/${encodeURIComponent(id)}/cars`);
+      if (my !== S.carsReq || !m.el.isConnected) return;
+      S.cars = d.items || [];
+      // свежие лайки с сервера, кроме тех, что сейчас в полёте
+      for (const it of S.cars) { const st = S.carLikes.get(it.uid); if (st && !st.seq) S.carLikes.delete(it.uid); }
+      const tab = body.querySelector('.pp-tab[data-tab="cars"] b'); if (tab) tab.textContent = fmtNum(S.cars.length);
+      if (S.tab === 'cars') paintCars();
+    } catch (e) {
+      if (my === S.carsReq && m.el.isConnected) box.innerHTML = `<div class="tr-empty">${esc(e.message)}<button class="btn ghost" data-cars-retry>Повторить</button></div>`;
+    }
+  }
+  function paintCars() {
+    const box = body.querySelector('.pp-carlist'); if (!box || !S.cars) return;
+    if (!S.cars.length) {
+      box.innerHTML = S.me
+        ? '<div class="tr-empty">У вас пока нет машин.<button class="btn ghost" data-carshop>Магазин авто</button></div>'
+        : '<div class="tr-empty">У игрока пока нет машин.</div>';
+      return;
+    }
+    const y = scroller.scrollTop;
+    box.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    S.cars.forEach((it) => frag.append(carCard(it, { me: S.me, like: carLike(it) })));
+    box.append(frag);
+    scroller.scrollTop = y;
+  }
+  // окно машины изменило гараж (закрепление, номер, профиль, продажа): список и карточка перечитываются
+  const onCars = () => {
+    if (!m.el.isConnected) { document.removeEventListener('cars:changed', onCars); return; }
+    if (S.cars) loadCars();
+    if (S.card) refreshCarSection();
+  };
+  if (id === profileState.profile?.telegram_id) document.addEventListener('cars:changed', onCars);
 
   function rerenderRow(which) {   // строка-селектор после выбора: перерисовать только её
     const box = body.querySelector(`[data-row="${which}"]`); if (!box) return;
@@ -306,7 +347,7 @@ function build(id, kind) {
     }
   }
   function more() {   // подгрузка, когда низ ленты близко
-    if (S.loading || S.page >= S.pages || !m.el.isConnected) return;
+    if (S.tab !== 'plates' || S.loading || S.page >= S.pages || !m.el.isConnected) return;
     if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 600) loadPlates(false);
   }
   scroller.addEventListener('scroll', more, { passive: true });
@@ -315,6 +356,20 @@ function build(id, kind) {
     if (e.target.closest('[data-retry]')) { loadCard(); return; }
     if (e.target.closest('[data-more]')) { S.loading = false; loadPlates(false); return; }
     const c = S.card; if (!c) return;
+    const tabBtn = e.target.closest('[data-tab]');
+    if (tabBtn) { setTab(tabBtn.dataset.tab); return; }
+    if (e.target.closest('[data-cars-retry]')) { loadCars(); return; }
+    if (e.target.closest('[data-carshop]')) { closeAllModals(); document.dispatchEvent(new CustomEvent('screen', { detail: 'carshop' })); return; }
+    const ci = e.target.closest('.ci');
+    if (ci) {
+      const it = S.cars?.find((x) => x.uid === ci.dataset.uid); if (!it) return;
+      if (e.target.closest('[data-like]')) {
+        toggleLike(c, 'car', it.uid, carLike(it), () => body.ownerDocument.querySelectorAll(`[data-like-car="${CSS.escape(it.uid)}"]`));
+        return;
+      }
+      openCarWindow(S.me ? { uid: it.uid, mine: true } : { uid: it.uid, mine: false, item: it, owner: c, like: carLike(it) });
+      return;
+    }
     const chip = e.target.closest('.pp-chips [data-r]');
     if (chip) { S.rarity = S.rarity === chip.dataset.r ? '' : chip.dataset.r; renderChips(); loadPlates(true); return; }
     if (e.target.closest('[data-like-player]')) {

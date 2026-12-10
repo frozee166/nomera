@@ -24,6 +24,8 @@ import { lightsGarlandSVG } from './festive.js';
 import { sfx } from './sound.js';
 import { refreshProfileCar } from './profile-car.js';
 import { openPlayerProfile, openMyProfile } from './player-profile.js';
+import './car-market.js';   // рынок машин: слушает событие 'carmarket' (шаг 18В)
+import { startRealtime } from './realtime.js';
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -164,6 +166,7 @@ function start() {
   initSnowflake();     // золотая снежинка
   initAdmin();         // один запрос GET /api/admin/me; не админ (404) — молча игнорируем
   initTradeBadge();
+  startRealtime();     // /ws: баланс и «ваш лот продан»; без него всё работает как раньше
 }
 
 async function loadProfile() {

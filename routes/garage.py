@@ -27,7 +27,7 @@ import game_config as gc
 import issuing as iss
 import rarity as rr
 from auth import get_current_user
-from db import get_garage, get_plates, get_users
+from db import get_car_listings, get_garage, get_plates, get_users
 from plate_rules import free_plate_filter
 
 log = logging.getLogger("nomer-club.garage")
@@ -65,8 +65,18 @@ async def _get_user(uid: int, projection: dict | None = None) -> dict:
     return doc
 
 
-def _garage_item(car: dict, garage_doc: dict, plate: dict | None) -> dict:
-    """Одна машина гаража: данные каталога, установленный номер (или null), цена покупки."""
+async def _lots(uid: int, docs: list[dict]) -> dict:
+    """Активные лоты рынка машин (шаг 18Б) по garage.listing_id: {listing_id: лот}."""
+    ids = [d["listing_id"] for d in docs if d.get("listing_id") is not None]
+    if not ids:
+        return {}
+    return {lot["_id"]: lot async for lot in get_car_listings().find(
+        {"_id": {"$in": ids}, "seller_id": uid, "status": "active"}, {"price": 1})}
+
+
+def _garage_item(car: dict, garage_doc: dict, plate: dict | None, lot: dict | None = None) -> dict:
+    """Одна машина гаража: данные каталога, установленный номер (или null), цена покупки.
+    lot — активный лот рынка машин этой машины (или None)."""
     return {
         "car": cars_data.public_car(car, owned=True),
         "plate": iss.public_plate(plate) if plate else None,
@@ -77,6 +87,10 @@ def _garage_item(car: dict, garage_doc: dict, plate: dict | None) -> dict:
         "uid": garage_doc.get("uid"),
         "pinned": garage_doc.get("pinned_at") is not None,
         "likes": max(0, garage_doc.get("likes") or 0),
+        # Шаг 18В (только добавления): машина на рынке, как в /api/players/{id}/cars
+        "on_market": lot is not None,
+        "market_price": lot["price"] if lot else None,
+        "market_listing_id": str(lot["_id"]) if lot else None,
     }
 
 
@@ -89,7 +103,8 @@ async def _item_by_car(uid: int, car_id: int) -> dict:
     plate = None
     if doc.get("plate_id") is not None:
         plate = await get_plates().find_one({"_id": doc["plate_id"], "owner_id": uid}, _PLATE_FIELDS)
-    return _garage_item(car, doc, plate)
+    lots = await _lots(uid, [doc])
+    return _garage_item(car, doc, plate, lots.get(doc.get("listing_id")))
 
 
 class PlateSetIn(BaseModel):
@@ -122,13 +137,14 @@ async def my_garage(tg: dict = Depends(get_current_user)):
         async for p in get_plates().find({"_id": {"$in": plate_ids}, "owner_id": uid}, _PLATE_FIELDS):
             plates_by_id[p["_id"]] = p
 
+    lots = await _lots(uid, docs)
     items, value = [], 0
     for d in docs:
         car = cars_data.get_car(d["car_id"])
         if car is None:   # машину убрали из каталога: не ломаем весь гараж
             log.warning("В гараже игрока %s машина %s, которой нет в каталоге", uid, d["car_id"])
             continue
-        items.append(_garage_item(car, d, plates_by_id.get(d.get("plate_id"))))
+        items.append(_garage_item(car, d, plates_by_id.get(d.get("plate_id")), lots.get(d.get("listing_id"))))
         value += car["price"]
     # Машина профиля (шаг 13А): id выбранной машины и её ракурс, null если ничего не выбрано
     owned_ids = {it["car"]["car_id"] for it in items}

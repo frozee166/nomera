@@ -4,7 +4,7 @@
 откат транзакции; два покупателя одного лота; покупатель с такой же моделью; своя машина;
 запрет продажи магазину выставленной машины; изъятие админом закрывает лот.
 Фаза 3 — эндпоинты /api/market/cars/*, фильтры списка, «мои», уведомления продавцу (WS и бот),
-отметка рынка в /api/players/{id}/cars."""
+отметка рынка в /api/players/{id}/cars и (шаг 18В) в GET /api/garage."""
 import asyncio
 from datetime import datetime, timezone
 
@@ -19,6 +19,7 @@ from history_fakes import FakeDB
 from routes import admin as admin_route
 from routes import car_market
 from routes import cars as cars_route
+from routes import garage as garage_route
 from routes import history as history_route
 from routes import market as market_route
 from routes import players as players_route
@@ -50,7 +51,7 @@ def db(monkeypatch, cars):
     fake.users.docs = [{"_id": ObjectId(), "telegram_id": uid, "nickname": f"P{uid}",
                         "laurels": 100_000, "xp": 0} for uid in (SELLER, BUYER, THIRD)]
     fake.patch(monkeypatch, issuing, history, cars_route, admin_route, car_items, likes_service,
-               car_market, history_route, market_route, players_route)
+               car_market, history_route, market_route, players_route, garage_route)
     monkeypatch.setattr(cars_route, "_rate_limit", lambda *a: None)
     monkeypatch.setattr(history_route, "_rate_limit", lambda *a: None)
     monkeypatch.setattr(cars_route, "publish_balance", _noop)
@@ -522,3 +523,20 @@ def test_error_body_has_code():
     assert json.loads(resp.body) == {"error": "текст", "code": "same_model"}
     plain = run(main.http_error_handler(None, HTTPException(404, "нет")))
     assert json.loads(plain.body) == {"error": "нет"}   # прежние ответы не меняются
+
+
+def test_garage_market_flag(db, equipped, cars):
+    """Шаг 18В: GET /api/garage — те же поля рынка, что и в /api/players/{id}/cars."""
+    g, _ = equipped
+    shop_buy(cars[1]["car_id"])
+    lid = api_list(g["uid"], 900)["listing"]["id"]
+    items = {x["uid"]: x for x in run(garage_route.my_garage({"id": SELLER}))["items"]}
+    lot = items[g["uid"]]
+    assert lot["on_market"] is True and lot["market_price"] == 900 and lot["market_listing_id"] == lid
+    other = items[_car(db, cars[1]["car_id"], SELLER)["uid"]]
+    assert (other["on_market"], other["market_price"], other["market_listing_id"]) == (False, None, None)
+    # прежние поля на месте
+    assert {"car", "plate", "price_paid", "sell_price", "bought_at", "uid", "pinned", "likes"} <= set(lot)
+    run(car_market.market_cars_cancel(car_market.CarListingIdIn(listing_id=lid), {"id": SELLER}))
+    items = {x["uid"]: x for x in run(garage_route.my_garage({"id": SELLER}))["items"]}
+    assert items[g["uid"]]["on_market"] is False

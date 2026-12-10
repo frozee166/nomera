@@ -78,3 +78,13 @@
 .my-prof .profile-caption{display:flex;align-items:center;gap:3px;color:var(--gold-2)}
 .my-prof-go svg{width:13px;height:13px;display:block}
 .my-prof-meta{margin-top:7px;font-size:12px;font-weight:700;color:var(--text)}
+
+/* Номера | Машины (шаг 18В) */
+.pp-seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:22px;padding:4px;border-radius:var(--radius-control);background:var(--bg-2);border:1px solid var(--border)}
+.pp-tab{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;border-radius:var(--radius-sm);font-size:14px;font-weight:800;color:var(--text-dim)}
+.pp-tab b{padding:1px 7px;border-radius:var(--radius-sm);background:var(--card);font-size:12px;font-variant-numeric:tabular-nums}
+.pp-tab.on{color:var(--gold);background:var(--card-2);box-shadow:inset 0 0 0 1px var(--gold-dark)}
+.pp-tab.on b{color:var(--gold)}
+.pp-seg + .pp-sec{margin-top:14px}
+.pp-seg ~ .pp-plates{margin-top:14px}
+.pp-cars .tr-empty .btn{display:block;width:auto;margin:14px auto 0;padding:11px 26px}

@@ -44,3 +44,27 @@
 @media(min-width:430px){.mk-summary{grid-template-columns:1fr 1fr}}
 @media(max-width:359px){.mk-intro{align-items:flex-start}.mk-intro #mk-sell{padding:10px;font-size:12px}.mk-select-grid{gap:5px}.mk-select-grid .select-row-trigger{padding:8px}#tab-market .lb{padding:9px 14px}}
 @media(prefers-reduced-motion:reduce){#mk-tabs{scroll-behavior:auto}#tab-market .fbtn svg{transition:none}}
+
+/* Шаг 18В: раздел «Номера | Машины» и рынок машин (car-market.js) */
+#tab-market .mk-kind{margin:4px 0 14px}
+#tab-market .ccard{border:1px solid rgba(var(--rc-rgb),.45)}
+.ccard .cm-img,.cm-buy .cm-img,#cm-sell-card .cm-img{position:relative;width:100%;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.ccard .cm-img>*,.cm-buy .cm-img>*,#cm-sell-card .cm-img>*{width:100%;height:100%}
+.cm-name{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.cm-name b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
+.cm-name .cw-tier{flex:none;padding:2px 8px;font-size:11px}
+.cm-row .hr-l{display:flex;align-items:center;gap:8px;min-width:0}
+.cm-row .hr-l b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cm-row .cw-tier{flex:none;padding:1px 7px;font-size:11px}
+.cm-note{margin:8px 0 0;font-size:12px;line-height:1.4;color:var(--text-dim)}
+.cm-lbl{display:block;margin:14px 0 6px;font-size:12px;font-weight:700;color:var(--text-dim)}
+.cm-calc{min-height:52px;margin-top:8px}
+.cm-err{font-size:12px;color:#ff9d94;font-weight:700}
+.cm-chips{flex-wrap:wrap}
+.cm-pick{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.cm-pi{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0;padding:8px;border-radius:var(--radius-sm);border:1px solid rgba(var(--rc-rgb),.45);background:var(--card-2);text-align:left;color:var(--text)}
+.cm-pi b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.cm-pi .cw-tier{padding:1px 7px;font-size:10px}
+.cm-pimg{width:100%;aspect-ratio:16/10;display:flex;overflow:hidden}
+.cm-pimg>*{width:100%;height:100%}
+#cm-sell-card .mb2 .btn,.cm-buy .mb2 .btn{margin:0}

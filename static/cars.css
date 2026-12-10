@@ -133,3 +133,40 @@
   70%{opacity:1}
   100%{opacity:0;transform:translate(var(--x),calc(var(--y) + 140px)) rotate(var(--r)) scale(1)}}
 @media (prefers-reduced-motion:reduce){.cburst{display:none}.cv::before{animation:none}.cv.flash::after,.cv.flash .cv-plate,.cv.flash .cv-q{animation:none}.cv2 .cv-scene{transition:none}}
+
+/* ---------- Машина как предмет (шаг 18В): карточка в профиле, окно машины, отметки ---------- */
+.ci{position:relative;display:flex;flex-direction:column;gap:8px;margin-bottom:10px;padding:12px 12px 12px;border-radius:var(--radius-panel);cursor:pointer;
+  background:linear-gradient(160deg,var(--card-2),var(--card));border:1px solid rgba(var(--rc-rgb),.45);border-bottom:2px solid var(--rc)}
+.ci:active{transform:scale(.99)}
+.ci.in-prof{border-color:rgba(220,192,128,.7)}
+.ci.pinned,.g-card.pinned{box-shadow:inset 3px 0 0 var(--gold)}
+.ci-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.ci-name{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;min-width:0}
+.ci-name b{max-width:100%;font-size:16px;font-weight:800;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ci .cw-tier{padding:2px 8px;font-size:11px}
+.ci-marks{display:flex;align-items:center;gap:6px;flex:none}
+.ci-pin{display:grid;place-items:center;width:26px;height:26px;border-radius:var(--radius-sm);color:var(--gold);background:rgba(220,192,128,.12);border:1px solid var(--gold-dark)}
+.ci-pin svg{width:14px;height:14px;fill:currentColor}
+.g-card .ci-pin{position:absolute;top:10px;right:10px;z-index:2}
+.ci-img{display:block}
+.ci-mk{display:flex}
+.ci-onmk{font-size:11.5px}
+.ci-bot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.ci-bot .g-plate{padding:0;min-width:0}
+.ci-bot .pp-like{flex:none}
+.g-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px;min-height:26px}
+.g-foot .pp-like.ro{padding:0;min-height:24px}
+.ci-tag{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border:1px solid var(--gold-dark);border-radius:var(--radius-sm);font-size:11px;font-weight:800;color:var(--gold-2)}
+.ci-tag svg{width:12px;height:12px;fill:currentColor}
+/* Окно машины: полноэкранное, как история номера и профиль */
+.cwin .cw-img{margin:0 -4px 6px}
+.cwin .cw-title b{padding-right:0}
+.cwin-marks{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
+.cwin-marks[hidden]{display:none}
+.cwin-acts{flex-wrap:wrap;margin-top:10px}
+.pp-act.on{color:var(--gold)}
+.pp-act.on svg{fill:currentColor}
+.pp-act:disabled{opacity:.5}
+.btn.off{opacity:.5}
+.cwin-why{margin:8px 4px 0;font-size:12px;line-height:1.4;color:var(--text-dim)}
+.cwin-specs{margin-top:14px}

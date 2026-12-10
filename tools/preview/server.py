@@ -38,7 +38,34 @@ RARITY_NAMES = dict(zip(RARITIES, ["Обычный", "Редкий", "Эпиче
 RARITY_WEIGHTS = [78.5, 16, 4.2, 1.1, 0.2]
 SCENARIOS = {"full", "empty", "long", "error"}
 CAR_TIER_PRICES = {1: 300, 2: 1000, 3: 3000, 4: 10000, 5: 30000}
-INITIAL_OWNED_CAR_IDS = {1, 5, 8}
+INITIAL_OWNED_CAR_IDS = {1, 5, 8, 12, 19, 21}
+# Шаг 18В: свои машины стенда (по порядку car_id): закреплённые, лайки, на рынке, «старая» без событий,
+# купленная на рынке. Номер стоит на каждой второй (1, 8, 19), без номера — 5, 12, 21.
+OWN_CAR_PINNED = {1: 1, 12: 2}
+OWN_CAR_LIKES = {1: 3, 8: 7, 12: 12, 21: 1}
+OWN_CAR_MARKET = {21: 2400}
+OWN_CAR_OLD = {5}          # uid выдан при запуске: начала владения не знаем
+OWN_CAR_FROM_MARKET = {19: 3100}
+GARAGE_PIN_LIMIT = 5
+B32 = "abcdefghijklmnopqrstuvwxyz234567"
+
+
+def b32(n: int) -> str:
+    """uid машины стенда: 10 символов base32, как car_items.new_uid; число восстанавливается un_b32."""
+    out = ""
+    for _ in range(10):
+        out = B32[n % 32] + out
+        n //= 32
+    return out
+
+
+def un_b32(s: str) -> int | None:
+    if len(s) != 10 or any(ch not in B32 for ch in s):
+        return None
+    n = 0
+    for ch in s:
+        n = n * 32 + B32.index(ch)
+    return n
 SCENARIO_STATES: dict[str, dict] = {}
 SCENARIO_STATE_LOCK = RLock()
 
@@ -195,6 +222,8 @@ def scenario_state(scenario: str) -> dict:
                         "price_paid": CAR_TIER_PRICES[car["tier"]],
                         "plate": public_plate(plates(20)[index * 2]) if index % 2 == 0 else None,
                         "bought_at": f"2026-12-01T10:{index:02d}:00+00:00",
+                        "uid": b32(car_id), "pinned_at": OWN_CAR_PINNED.get(car_id),
+                        "likes": OWN_CAR_LIKES.get(car_id, 0), "market_price": OWN_CAR_MARKET.get(car_id),
                     }
             SCENARIO_STATES[scenario] = {
                 "laurels": 0 if empty else 4280,
@@ -214,6 +243,15 @@ def scenario_state(scenario: str) -> dict:
                 "deleted_plates": set(),
                 "likes": {},             # профиль (шаг 17): (kind, target) -> лайк текущего игрока
                 "market_purchases": [],
+                "car_bought_lots": set(),   # рынок машин (шаг 18В): купленные лоты, свои продажи и покупки
+                "car_sales": [] if empty else [
+                    {"uid": "carsold01a", "car_id": 3, "title": next((c["title"] for c in CATALOG if c["car_id"] == 3), "Машина"),
+                     "tier": next((c["tier"] for c in CATALOG if c["car_id"] == 3), 1), "price": 2600, "fee": 130, "payout": 2470,
+                     "sold_at": "2026-12-07T16:20:00+00:00", "buyer_id": PLAYER_ID + 5, "buyer_nickname": "Покупатель"}],
+                "car_purchases": [] if empty else [
+                    {"uid": b32(19), "car_id": 19, "title": next((c["title"] for c in CATALOG if c["car_id"] == 19), "Машина"),
+                     "tier": next((c["tier"] for c in CATALOG if c["car_id"] == 19), 1), "price": 3100,
+                     "sold_at": "2026-12-05T11:05:00+00:00", "seller_id": PLAYER_ID + 7, "seller_nickname": "Продавец"}],
                 "purchased_listing_ids": set(),
                 "duel_starts": 0,
                 "duel_wins": 14,
@@ -231,7 +269,139 @@ def garage_item(car: dict, entry: dict) -> dict:
         "price_paid": price_paid,
         "sell_price": math.floor(price_paid * 0.5 + 1e-9),
         "bought_at": entry["bought_at"],
+        # шаг 18А/18В: экземпляр, закрепление, лайки, рынок
+        "uid": entry.get("uid"), "pinned": entry.get("pinned_at") is not None,
+        "likes": entry.get("likes", 0), "on_market": entry.get("market_price") is not None,
+        "market_price": entry.get("market_price"),
+        "market_listing_id": f"carlot-{entry['uid']}" if entry.get("market_price") is not None else None,
     }
+
+
+def garage_order(entries) -> list[dict]:
+    """Как GET /api/garage: закреплённые первыми (позже закреплённые выше), затем новые покупки."""
+    return sorted(entries, key=lambda e: (e.get("pinned_at") or 0, e["bought_at"], e["car_id"]), reverse=True)
+
+
+def person(pid: int, own: dict | None = None) -> dict:
+    """Игрок в истории: {id, nickname, avatar, level, is_me}."""
+    if pid == PLAYER_ID and own is not None:
+        return {"id": PLAYER_ID, "nickname": own["nickname"], "avatar": own["avatar"], "level": own["level"], "is_me": True}
+    found = next((p for p in players(200) if p["id"] == pid), None)
+    if found is None:
+        return {"id": pid, "nickname": f"Driver_{pid % 1000:03d}", "avatar": "car", "level": 7, "is_me": False}
+    return {"id": pid, "nickname": found["nickname"], "avatar": found["avatar"], "level": found["level"], "is_me": False}
+
+
+def other_cars(found: dict, likes_state: dict) -> list[dict]:
+    """Машины чужого игрока (шаг 18В): первая — машина профиля, закреплены первые две, на рынке вторая и
+    четвёртая, третья без номера. Число: 0 без машины профиля, иначе 5, 2 или 3."""
+    if found["car"] is None:
+        return []
+    pid, i = found["id"], found["place"] - 1
+    n = [5, 2, 3][i % 3]
+    pool = plates(80)
+    rows = []
+    for k in range(n):
+        car = found["car"] if k == 0 else car_public(CATALOG[(i * 7 + k * 5) % len(CATALOG)])
+        cid = car["car_id"]
+        if k and any(r["car_id"] == cid for r in rows):   # одна модель на игрока
+            car = car_public(CATALOG[(cid + k) % len(CATALOG)])
+            cid = car["car_id"]
+        uid = b32(pid * 10 + k)
+        base = (pid + k * 11) % 23
+        liked = likes_state.get(("car", uid), False)
+        plate = found.get("car_plate") if k == 0 else (None if k == 2 else public_plate(pool[(i + k * 9) % len(pool)]))
+        lot = k in (1, 3)
+        rows.append({"uid": uid, "car_id": cid, "title": car["title"], "tier": car["tier"],
+                     "car": {**car, "owned": False}, "plate": plate, "pinned": k < 2 and n > 2,
+                     "likes": base + (1 if liked else 0), "liked_by_me": bool(liked),
+                     "in_profile": k == 0, "profile_car_view": found.get("profile_car_view") or "front" if k == 0 else None,
+                     "on_market": lot, "market_price": 1500 + k * 700 + (pid % 5) * 1100 if lot else None,
+                     "market_listing_id": f"carlot-{uid}" if lot else None})
+    return rows
+
+
+CAR_MARKET_LIMIT = 20
+CAR_FEE_PERCENT, CAR_MIN_FEE, CAR_MIN_PRICE, CAR_MAX_PRICE = 5, 1, 1, 100000
+
+
+def car_fee(price: int) -> int:
+    """Как market_rules.calc_fee: 5 % вниз, не меньше 1."""
+    return max(CAR_MIN_FEE, price * CAR_FEE_PERCENT // 100)
+
+
+def car_lots(state: dict, own: dict, n_players: int) -> list[dict]:
+    """Активные лоты рынка машин стенда (шаг 18В): чужие машины на рынке из other_cars и свои из гаража."""
+    lots = []
+    for p in players(n_players):
+        if p["is_me"]:
+            continue
+        for r in other_cars(p, {}):
+            lot_id = r["market_listing_id"]
+            if not r["on_market"] or lot_id in state["car_bought_lots"]:
+                continue
+            lots.append({"id": lot_id, "uid": r["uid"], "car_id": r["car_id"], "title": r["title"], "tier": r["tier"],
+                         "car": {k: v for k, v in r["car"].items() if k != "owned"}, "price": r["market_price"],
+                         "seller_id": p["id"], "seller_nickname": p["nickname"], "is_mine": False, "status": "active",
+                         "created_at": f"2026-12-{9 - p['place'] % 8:02d}T{p['place'] % 24:02d}:{(p['place'] * 7) % 60:02d}:00+00:00"})
+    for entry in state["garage"].values():
+        if entry.get("market_price") is None:
+            continue
+        car = next((c for c in CATALOG if c["car_id"] == entry["car_id"]), None)
+        if car is None:
+            continue
+        lots.append({"id": f"carlot-{entry['uid']}", "uid": entry["uid"], "car_id": car["car_id"], "title": car["title"],
+                     "tier": car["tier"], "car": car_public(car), "price": entry["market_price"],
+                     "seller_id": PLAYER_ID, "seller_nickname": own["nickname"], "is_mine": True, "status": "active",
+                     "created_at": entry.get("listed_at") or "2026-12-09T20:00:00+00:00"})
+    return lots
+
+
+def car_owner_periods(n: int, own: dict, state: dict) -> tuple[dict, list[dict], bool]:
+    """Периоды владения машиной стенда по числу из uid. Возвращает (current, items новые сверху, earlier_unknown).
+    k = 9 у чужого uid — машины больше нет (продана магазину)."""
+    if n < 10 ** 6:   # своя машина: car_id
+        entry = state["garage"].get(n)
+        me = person(PLAYER_ID, own)
+        if entry is None:
+            return {"state": "gone", "owner": None}, [
+                {"owner": me, "from": "2026-11-20T09:15:00+00:00", "to": "2026-12-08T18:40:00+00:00",
+                 "how": {"kind": "shop", "price": 2000, "giver": None}}], False
+        cur = {"state": "garage", "owner": me}
+        if n in OWN_CAR_OLD:
+            return cur, [{"owner": me, "from": None, "to": None, "how": {"kind": None, "price": None, "giver": None}}], True
+        if n in OWN_CAR_FROM_MARKET:
+            seller = person(PLAYER_ID + 3)
+            return cur, [
+                {"owner": me, "from": "2026-12-04T21:07:00+00:00", "to": None,
+                 "how": {"kind": "market", "price": OWN_CAR_FROM_MARKET[n], "giver": None}},
+                {"owner": seller, "from": "2026-11-02T08:30:00+00:00", "to": "2026-12-04T21:07:00+00:00",
+                 "how": {"kind": "shop", "price": 4000, "giver": None}}], False
+        return cur, [{"owner": me, "from": entry["bought_at"], "to": None,
+                      "how": {"kind": "shop", "price": entry["price_paid"], "giver": None}}], False
+    pid, k = divmod(n, 10)
+    owner = person(pid, own)
+    if k == 9:
+        return {"state": "gone", "owner": None}, [
+            {"owner": owner, "from": "2026-10-11T12:00:00+00:00", "to": "2026-12-07T16:20:00+00:00",
+             "how": {"kind": "market", "price": 2700, "giver": None}},
+            {"owner": person(PLAYER_ID + 2), "from": "2026-09-01T10:00:00+00:00", "to": "2026-10-11T12:00:00+00:00",
+             "how": {"kind": "shop", "price": 4000, "giver": None}}], False
+    cur = {"state": "garage", "owner": owner}
+    if k == 1:
+        return cur, [{"owner": owner, "from": "2026-11-28T14:02:00+00:00", "to": None,
+                      "how": {"kind": "admin", "price": None, "giver": None}}], False
+    if k == 2:
+        a, b = person(PLAYER_ID + 2), person(PLAYER_ID, own)
+        return cur, [
+            {"owner": owner, "from": "2026-12-06T19:45:00+00:00", "to": None, "how": {"kind": "market", "price": 3300, "giver": None}},
+            {"owner": b, "from": "2026-11-15T11:10:00+00:00", "to": "2026-12-06T19:45:00+00:00", "how": {"kind": "market", "price": 2500, "giver": None}},
+            {"owner": a, "from": "2026-10-03T09:00:00+00:00", "to": "2026-11-15T11:10:00+00:00", "how": {"kind": "shop", "price": 2000, "giver": None}},
+        ], False
+    if k == 3:
+        return cur, [{"owner": owner, "from": None, "to": None, "how": {"kind": None, "price": None, "giver": None}}], True
+    return cur, [{"owner": owner, "from": "2026-11-21T07:55:00+00:00", "to": None,
+                  "how": {"kind": "shop", "price": 2000 + k * 1000, "giver": None}}], False
 
 
 def rarity_data() -> list[dict]:
@@ -637,6 +807,99 @@ class PreviewHandler(BaseHTTPRequestHandler):
             content_type += "; charset=utf-8"
         self._send(200, path.read_bytes(), content_type)
 
+    def _car_market(self, path: str, q: dict, body: dict, state: dict, own: dict, empty: bool, scenario: str) -> None:
+        """Рынок машин стенда (шаг 18В): те же поля и коды ошибок, что routes/car_market.py."""
+        n_players = 0 if empty else (200 if scenario == "long" else 60)
+        coded = lambda status, code, text: self._json({"error": text, "code": code}, status)
+        rules = {"fee_percent": CAR_FEE_PERCENT, "min_fee": CAR_MIN_FEE, "min_price": CAR_MIN_PRICE, "max_price": CAR_MAX_PRICE}
+        with SCENARIO_STATE_LOCK:
+            lots = car_lots(state, own, n_players)
+            if path == "market/cars/listings":
+                try:
+                    page, per_page = max(1, int(q.get("page") or 1)), min(50, max(1, int(q.get("per_page") or 20)))
+                    tier = int(q["tier"]) if q.get("tier") else None
+                    lo = int(q["min_price"]) if q.get("min_price") else None
+                    hi = int(q["max_price"]) if q.get("max_price") else None
+                except ValueError:
+                    return self._json({"error": "Некорректный параметр."}, 400)
+                sort = q.get("sort") or "new"
+                if sort not in {"new", "price_asc", "price_desc", "tier"}:
+                    return self._json({"error": "Неизвестная сортировка. Доступно: new, price_asc, price_desc, tier."}, 400)
+                if lo is not None and hi is not None and lo > hi:
+                    return self._json({"error": "Минимальная цена больше максимальной."}, 400)
+                text = (q.get("q") or "").strip().lower()[:40]
+                items = [l for l in lots if (tier is None or l["tier"] == tier) and (not text or text in l["title"].lower())
+                         and (lo is None or l["price"] >= lo) and (hi is None or l["price"] <= hi)]
+                items.sort(key=lambda l: l["created_at"], reverse=True)
+                if sort == "price_asc":
+                    items.sort(key=lambda l: l["price"])
+                elif sort == "price_desc":
+                    items.sort(key=lambda l: -l["price"])
+                elif sort == "tier":
+                    items.sort(key=lambda l: (-l["tier"], l["price"]))
+                total = len(items)
+                return self._json({"items": items[(page - 1) * per_page: page * per_page], "page": page, "per_page": per_page,
+                                   "total": total, "pages": max(1, math.ceil(total / per_page)), "laurels": state["laurels"]})
+            if path == "market/cars/my":
+                mine = [{**l, "fee": car_fee(l["price"]), "payout": l["price"] - car_fee(l["price"])} for l in lots if l["is_mine"]]
+                return self._json({"listings": mine, "active_count": len(mine), "limit": CAR_MARKET_LIMIT,
+                                   "sales": state["car_sales"], "purchases": state["car_purchases"], "rules": rules,
+                                   "laurels": state["laurels"]})
+            if path == "market/cars/list":
+                uid, price = body.get("uid"), body.get("price")
+                entry = next((e for e in state["garage"].values() if e.get("uid") == uid), None)
+                if entry is None:
+                    return self._json({"error": "Этой машины нет в вашем гараже."}, 404)
+                if entry.get("market_price") is not None:
+                    return coded(409, "already_listed", "Эта машина уже выставлена на рынок.")
+                if isinstance(price, bool) or not isinstance(price, int) or not CAR_MIN_PRICE <= price <= CAR_MAX_PRICE:
+                    return self._json({"error": f"Цена — целое число от {CAR_MIN_PRICE} до {CAR_MAX_PRICE} лавров."}, 400)
+                if sum(1 for l in lots if l["is_mine"]) >= CAR_MARKET_LIMIT:
+                    return self._json({"error": f"Достигнут лимит активных объявлений машин: {CAR_MARKET_LIMIT}."}, 400)
+                entry["market_price"] = price
+                entry["listed_at"] = datetime.now(timezone.utc).isoformat()
+                listing = next(l for l in car_lots(state, own, 0) if l["uid"] == uid)
+                return self._json({"listing": listing, "fee": car_fee(price), "payout": price - car_fee(price),
+                                   "laurels": state["laurels"]})
+            if path == "market/cars/cancel":
+                lid = body.get("listing_id")
+                entry = next((e for e in state["garage"].values() if f"carlot-{e.get('uid')}" == lid), None)
+                if entry is None and not any(l["id"] == lid for l in lots):
+                    return self._json({"error": "Объявление не найдено."}, 404)
+                if entry is None:
+                    return self._json({"error": "Это объявление не ваше."}, 403)
+                if entry.get("market_price") is None:
+                    return self._json({"error": "Объявление уже закрыто: машина продана или снята с продажи."}, 409)
+                entry["market_price"] = None
+                entry.pop("listed_at", None)
+                return self._json({"ok": True, "listing_id": lid, "uid": entry["uid"]})
+            # market/cars/buy
+            lid = body.get("listing_id")
+            lot = next((l for l in lots if l["id"] == lid), None)
+            if lot is not None and lot["is_mine"]:
+                return coded(400, "own_listing", "Нельзя купить свою машину.")
+            if lot is None:
+                return coded(409, "gone", "Эта машина уже продана или снята с продажи.")
+            if lot["car_id"] in state["garage"]:
+                return coded(409, "same_model", "У вас уже есть такая модель. В гараже может быть только одна машина каждой модели.")
+            if state["laurels"] < lot["price"]:
+                return coded(400, "not_enough_laurels",
+                             f"Не хватает лавров: нужно {lot['price']}, у вас {state['laurels']}. Ничего не списано.")
+            state["laurels"] -= lot["price"]
+            state["car_bought_lots"].add(lid)
+            car_id = lot["car_id"]
+            if not state["garage"] and state["profile_car_id"] is None:
+                state["profile_car_id"], state["profile_car_view"] = car_id, "front"
+            now = datetime.now(timezone.utc).isoformat()
+            # Стенд: uid своей машины — из car_id (история владения стенда так различает свои машины)
+            state["garage"][car_id] = {"car_id": car_id, "price_paid": CAR_TIER_PRICES[lot["tier"]], "plate": None,
+                                       "bought_at": now, "uid": b32(car_id), "pinned_at": None, "likes": 0, "market_price": None}
+            state["car_purchases"].insert(0, {"uid": lot["uid"], "car_id": car_id, "title": lot["title"], "tier": lot["tier"],
+                                              "price": lot["price"], "sold_at": now, "seller_id": lot["seller_id"],
+                                              "seller_nickname": lot["seller_nickname"]})
+            return self._json({"ok": True, "car": {"uid": lot["uid"], "car_id": car_id, "title": lot["title"], "tier": lot["tier"]},
+                               "price": lot["price"], "laurels": state["laurels"]})
+
     def _api(self, path: str, query: dict[str, list[str]], body: dict) -> None:
         method = self.command
         scenario = self._cookie_scenario()
@@ -659,12 +922,13 @@ class PreviewHandler(BaseHTTPRequestHandler):
                      "market/favorites", "plates/lookup", "spin/regions", "top", "top/me", "top/search", "top/featured", "top/plates",
                      "cars", "garage", "duels/config", "duels/state", "duels/history", "trades/config", "trades/summary",
                      "trades/incoming", "trades/outgoing", "dm/summary", "dm/threads", "friends", "bonus/daily", "tasks",
-                     "snowflake/status", "admin/me"}
+                     "snowflake/status", "admin/me", "market/cars/listings", "market/cars/my"}
         post_paths = {"spin", "spin/claim", "antiskip", "antiskip/preview", "antiskip/remove",
                       "profile", "register", "top/featured", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
                       "garage/plate", "garage/plate/remove", "profile/car", "duels/preview", "duels/defense", "duels/start", "trades/create",
                       "trades/notify", "dm/send", "dm/hide", "dm/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch",
-                      "workshop/craft", "upgrader/preview", "upgrader/run", "inventory/pin", "inventory/delete", "likes"}
+                      "workshop/craft", "upgrader/preview", "upgrader/run", "inventory/pin", "inventory/delete", "likes",
+                      "garage/pin", "market/cars/list", "market/cars/cancel", "market/cars/buy"}
         get_paths.update({"garage/plate-candidates", "workshop/recipes", "upgrader/config"})
         parts = path.split("/")
         car_detail_id = None
@@ -681,11 +945,18 @@ class PreviewHandler(BaseHTTPRequestHandler):
         profile_plates_id = None   # шаг 17: номера игрока в профиле
         if len(parts) == 3 and parts[0] == "players" and parts[2] == "plates" and parts[1].isascii() and parts[1].isdecimal():
             profile_plates_id = int(parts[1])
+        player_cars_id = None      # шаг 18В: машины игрока в профиле
+        if len(parts) == 3 and parts[0] == "players" and parts[2] == "cars" and parts[1].isascii() and parts[1].isdecimal():
+            player_cars_id = int(parts[1])
+        owners_car_uid = None      # шаг 18В: история владения машиной
+        if len(parts) == 4 and parts[:2] == ["history", "car-item"] and parts[3] == "owners":
+            owners_car_uid = unquote(parts[2])
         trade_action = (len(parts) == 3 and parts[0] == "trades" and bool(parts[1])
                         and parts[2] in {"accept", "decline", "cancel"})
         allowed = set()
         if (path in get_paths or car_detail_id is not None or trade_player_plates or top_player_id is not None
-                or owners_plate_id is not None or profile_plates_id is not None):
+                or owners_plate_id is not None or profile_plates_id is not None
+                or player_cars_id is not None or owners_car_uid is not None):
             allowed.add("GET")
         if path in post_paths or trade_action:
             allowed.add("POST")
@@ -698,6 +969,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return
 
         if path == "admin/me": return self._json({"error": "Недоступно в стенде"}, 404)
+        if path.startswith("market/cars/"):   # шаг 18В: рынок машин
+            return self._car_market(path, q, body, preview_state, own, empty, scenario)
         if path == "me": return self._json({"needs_registration": False, "profile": own})
         if path in {"profile", "register"}:
             updated = {**own, "nickname": body.get("nickname", own["nickname"]),
@@ -988,7 +1261,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                                "blocked_by_me": top_player_id == PLAYER_ID + 4,
                                # шаг 17: лайки профиля и число машин
                                "likes": (12 if found["is_me"] else (top_player_id * 7) % 40) + (1 if liked else 0),
-                               "liked_by_me": bool(liked), "cars_count": 0 if found["car"] is None else 1 + i % 3})
+                               "liked_by_me": bool(liked), "cars_count": len(other_cars(found, {}))})
         if profile_plates_id is not None:   # шаг 17: номера игрока (фильтры, сортировка, закреплённые первыми)
             found = next((p for p in players(200) if p["id"] == profile_plates_id), None)
             if found is None:
@@ -1022,10 +1295,83 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 if found["is_me"]: x["liked_by_me"] = False
             out = page([{k: v for k, v in x.items() if not k.startswith("_") and k != "rarity_rank"} for x in rows], query, 30, 50)
             return self._json({**out, "counts": counts, "is_me": found["is_me"]})
+        if player_cars_id is not None:   # шаг 18В: машины игрока
+            found = next((p for p in players(200) if p["id"] == player_cars_id), None)
+            if found is None:
+                return self._json({"error": "Игрок не найден."}, 404)
+            if found["is_me"]:
+                with SCENARIO_STATE_LOCK:
+                    pcid = preview_state["profile_car_id"]
+                    items = []
+                    for entry in garage_order(preview_state["garage"].values()):
+                        car = next((c for c in CATALOG if c["car_id"] == entry["car_id"]), None)
+                        if car is None:
+                            continue
+                        g = garage_item(car, entry)
+                        items.append({"uid": g["uid"], "car_id": car["car_id"], "title": car["title"], "tier": car["tier"],
+                                      "car": car_public(car), "plate": g["plate"], "pinned": g["pinned"], "likes": g["likes"],
+                                      "liked_by_me": False, "in_profile": car["car_id"] == pcid,
+                                      "profile_car_view": profile_view(car, preview_state["profile_car_view"]) if car["car_id"] == pcid else None,
+                                      "on_market": g["on_market"], "market_price": g["market_price"],
+                                      "market_listing_id": g["market_listing_id"]})
+            else:
+                items = [] if empty else other_cars(found, preview_state["likes"])
+            return self._json({"items": items, "total": len(items), "is_me": found["is_me"], "pin_limit": GARAGE_PIN_LIMIT})
+        if owners_car_uid is not None:   # шаг 18В: история владения машиной
+            n = un_b32(owners_car_uid)
+            if n is None:
+                return self._json({"error": "Некорректный идентификатор машины."}, 400)
+            with SCENARIO_STATE_LOCK:
+                current, periods, unknown = car_owner_periods(n, own, preview_state)
+                entry = preview_state["garage"].get(n) if n < 10 ** 6 else None
+            car_id = n if n < 10 ** 6 else CATALOG[(n // 10 + n % 10) % len(CATALOG)]["car_id"]
+            car = next((c for c in CATALOG if c["car_id"] == car_id), CATALOG[0])
+            try:
+                offset, limit = int(q.get("cursor") or 0), int(q.get("limit") or 20)
+            except ValueError:
+                return self._json({"error": "Некорректный курсор."}, 400)
+            more = offset + limit < len(periods)
+            return self._json({
+                "car": {"uid": owners_car_uid, "car_id": car["car_id"], "title": car["title"], "tier": car["tier"]},
+                "current": current, "owners_count": len({x["owner"]["id"] for x in periods}), "periods_count": len(periods),
+                "items": periods[offset:offset + limit], "earlier_unknown": unknown and not more,
+                "next_cursor": str(offset + limit) if more else None})
+        if path == "garage/pin":   # шаг 18А: закрепить свою машину
+            uid, want = body.get("uid"), bool(body.get("pinned", True))
+            with SCENARIO_STATE_LOCK:
+                entry = next((e for e in preview_state["garage"].values() if e.get("uid") == uid), None)
+                if entry is None:
+                    return self._json({"error": "Этой машины нет в гараже."}, 404)
+                pinned = [e for e in preview_state["garage"].values() if e.get("pinned_at") is not None]
+                if want and entry.get("pinned_at") is None:
+                    if len(pinned) >= GARAGE_PIN_LIMIT:
+                        return self._json({"error": f"Можно закрепить не больше {GARAGE_PIN_LIMIT} машин. "
+                                                    "Открепите одну из закреплённых."}, 409)
+                    entry["pinned_at"] = max((e["pinned_at"] for e in pinned), default=0) + 1
+                elif not want:
+                    entry["pinned_at"] = None
+                count = sum(1 for e in preview_state["garage"].values() if e.get("pinned_at") is not None)
+            return self._json({"ok": True, "uid": uid, "pinned": want, "pinned_count": count, "pin_limit": GARAGE_PIN_LIMIT})
         if path == "likes":   # шаг 17: лайк игроку или номеру
             kind, target, want = body.get("kind"), str(body.get("target")), bool(body.get("liked", True))
-            if kind not in ("player", "plate"):
+            if kind not in ("player", "plate", "car"):
                 return self._json({"error": "Неизвестный тип лайка."}, 400)
+            if kind == "car":   # шаг 18В: target — uid; свои машины — car_id, чужие — id игрока * 10 + k
+                n = un_b32(target)
+                if n is None:
+                    return self._json({"error": "Некорректный идентификатор машины."}, 400)
+                owner = PLAYER_ID if n < 10 ** 6 else n // 10
+                if want and owner == PLAYER_ID:
+                    return self._json({"error": "Свои машины лайкать нельзя."}, 400)
+                if want and owner == PLAYER_ID + 3:
+                    return self._json({"error": "Лайк недоступен: этот игрок вас заблокировал"}, 403)
+                if want and owner == PLAYER_ID + 4:
+                    return self._json({"error": "Лайк недоступен: вы заблокировали этого игрока"}, 403)
+                with SCENARIO_STATE_LOCK:
+                    if want: preview_state["likes"][(kind, target)] = True
+                    else: preview_state["likes"].pop((kind, target), None)
+                return self._json({"kind": kind, "target": target, "liked": want,
+                                   "likes": (owner + n % 10 * 11) % 23 + (1 if want else 0)})
             owner = int(target) if kind == "player" else None
             if kind == "plate":
                 try:
@@ -1164,12 +1510,15 @@ class PreviewHandler(BaseHTTPRequestHandler):
                         "price_paid": price,
                         "plate": None,
                         "bought_at": datetime.now(timezone.utc).isoformat(),
+                        "uid": b32(car_id), "pinned_at": None, "likes": 0, "market_price": None,
                     }
                     return self._json({"ok": True, "car": car_public(car, owned=True),
                                        "price": price, "laurels": preview_state["laurels"]})
 
                 if entry is None:
                     return self._json({"error": "Этой машины нет в гараже."}, 404)
+                if entry.get("market_price") is not None:   # шаг 18Б: выставленную машину магазину не продать
+                    return self._json({"error": "Машина выставлена на рынок. Сначала снимите её с продажи."}, 409)
                 payout = math.floor(entry["price_paid"] * 0.5 + 1e-9)
                 preview_state["laurels"] += payout
                 preview_state["garage"].pop(car_id)
@@ -1234,8 +1583,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return self._json({"car": car_public(car, owned), "laurels": laurels})
         if path == "garage":
             with SCENARIO_STATE_LOCK:
-                entries = sorted(preview_state["garage"].values(),
-                                 key=lambda entry: (entry["bought_at"], entry["car_id"]), reverse=True)
+                entries = garage_order(preview_state["garage"].values())
                 items = []
                 for entry in entries:
                     car = next((item for item in CATALOG if item["car_id"] == entry["car_id"]), None)
