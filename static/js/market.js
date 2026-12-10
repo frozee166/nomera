@@ -2,14 +2,15 @@
    Здесь же общие функции рынка, которые импортируют market-sell.js, lookup.js и inventory.js.
    Сам market.js ничего не импортирует из них: открытие окон идёт через события
    'sell' и 'lookup' (их слушает app.js), поэтому циклических импортов нет. */
-import { $, api, esc, nickLink, toast, haptic, soon } from './api.js';
+import { $, api, esc, laurel, nickLink, toast, haptic, soon } from './api.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate } from './plate.js';
 import { state, applySpin } from './profile.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
 import { sfx } from './sound.js';
 
 /* ---------- Общие мелочи ---------- */
-export const LAU = '🌿';
+export const LAU = laurel();        // значок для HTML (шаг 18Д)
+export const LAU_TEXT = '🌿';       // простой текст: toast, диалог
 export const fmtNum = (n) => Number(n).toLocaleString('ru-RU');
 export const fmtDate = (iso) => iso
   ? new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';

@@ -1,5 +1,5 @@
 /* Экран обменов: список, история, предложения и выбор номеров. */
-import { $, api, esc, nickLink, toast, haptic } from './api.js';
+import { $, api, esc, laurel, nickLink, toast, haptic } from './api.js';
 import { RARITY, RARITY_ORDER, badge, renderPlate } from './plate.js';
 import { avatarSvg, state as profile, setTradeCount, applySpin } from './profile.js';
 import { openPlatePicker } from './plate-picker.js';
@@ -184,7 +184,7 @@ function miniPlates(items) {
 function cardHtml(it) {
   return `<button class="tr-card" data-trade="${esc(it.id)}">
     <div class="tr-card-top"><span class="tr-ava">${avatar(it.other?.avatar)}</span><span class="tr-person"><b>${nickLink(it.other?.id, it.other?.nickname || 'Игрок')}</b><small>Уровень ${esc(it.other?.level ?? '—')}</small></span>${statusHtml(it)}</div>
-    <div class="tr-pair"><span><small>Отдаёт</small>${miniPlates(it.give)}${it.give_laurels ? `<b class="tr-lau">🌿 ${esc(it.give_laurels)}</b>` : ''}</span><span><small>Получает</small>${miniPlates(it.want)}${it.want_laurels ? `<b class="tr-lau">🌿 ${esc(it.want_laurels)}</b>` : ''}</span></div>
+    <div class="tr-pair"><span><small>Отдаёт</small>${miniPlates(it.give)}${it.give_laurels ? `<b class="tr-lau">${laurel()} ${esc(it.give_laurels)}</b>` : ''}</span><span><small>Получает</small>${miniPlates(it.want)}${it.want_laurels ? `<b class="tr-lau">${laurel()} ${esc(it.want_laurels)}</b>` : ''}</span></div>
     <div class="tr-card-foot"><small>${esc(dateText(it.created_at))}</small>${it.status === 'pending' ? `<small>Осталось ${esc(expText(it.expires_in))}</small>` : ''}</div>
   </button>`;
 }
@@ -198,8 +198,8 @@ function showTrade(ctx, it) {
     : '<div class="tr-actions"><button class="btn ghost" data-do="cancel">Отозвать</button></div>') : '';
   const m = openModal(`<div class="mcard big tr-modal"><button class="mx" data-x aria-label="Закрыть">×</button><div class="mt">Предложение обмена</div>
     <div class="tr-detail-person"><span class="tr-ava">${avatar(it.other?.avatar)}</span><span><b>${nickLink(it.other?.id, it.other?.nickname || 'Игрок')}</b><small>Уровень ${esc(it.other?.level ?? '—')}</small></span>${statusHtml(it)}</div>
-    <div class="tr-detail-side"><h3>${role ? 'Вы получите' : 'Вы отдаёте'}</h3><div class="tr-plates">${plates(it.give)}</div><p>🌿 Лавры: <b>${esc(it.give_laurels)}</b></p></div>
-    <div class="tr-detail-side"><h3>${role ? 'Вы отдаёте' : 'Вы получите'}</h3><div class="tr-plates">${plates(it.want)}</div><p>🌿 Лавры: <b>${esc(it.want_laurels)}</b></p></div>
+    <div class="tr-detail-side"><h3>${role ? 'Вы получите' : 'Вы отдаёте'}</h3><div class="tr-plates">${plates(it.give)}</div><p>${laurel()} Лавры: <b>${esc(it.give_laurels)}</b></p></div>
+    <div class="tr-detail-side"><h3>${role ? 'Вы отдаёте' : 'Вы получите'}</h3><div class="tr-plates">${plates(it.want)}</div><p>${laurel()} Лавры: <b>${esc(it.want_laurels)}</b></p></div>
     <p class="tr-exp">Создано ${esc(dateText(it.created_at))}${it.status === 'pending' ? ` · истекает ${esc(dateText(it.expires_at))}` : ''}</p>
     ${it.status === 'failed' && it.fail_reason ? `<p class="tr-fail">${esc(it.fail_reason)}</p>` : ''}${actions}</div>`);
   m.el.addEventListener('click', async (e) => {
@@ -307,7 +307,7 @@ function renderCreate(ctx, step) {
     const invalid = (!c.give.size && !c.want.size) ||
       c.give.size > nMax || c.want.size > nMax || gl == null || wl == null || gl > maxL || wl > maxL ||
       (c.player.id === profile.profile?.telegram_id);
-    body.innerHTML = `<div class="tr-create"><button class="tr-back" data-step="own">‹ Назад</button><h2>Подтверждение</h2><div class="tr-selected-player">${avatar(c.player.avatar)}<span><b>${esc(c.player.nickname)}</b></span></div><div class="tr-review-grid"><section><h3>Вы отдаёте</h3>${summaryPlates([...c.give.values()])}<p>🌿 ${esc(gl ?? (c.giveLaurels || 0))}</p></section><section><h3>Вы получите</h3>${summaryPlates([...c.want.values()])}<p>🌿 ${esc(wl ?? (c.wantLaurels || 0))}</p></section></div><div class="tr-client-error" id="tr-create-error">${invalid ? 'Проверьте игрока, номера и суммы лавров.' : ''}</div><button class="btn" id="tr-send" ${invalid ? 'disabled' : ''}>Отправить предложение</button></div>`;
+    body.innerHTML = `<div class="tr-create"><button class="tr-back" data-step="own">‹ Назад</button><h2>Подтверждение</h2><div class="tr-selected-player">${avatar(c.player.avatar)}<span><b>${esc(c.player.nickname)}</b></span></div><div class="tr-review-grid"><section><h3>Вы отдаёте</h3>${summaryPlates([...c.give.values()])}<p>${laurel()} ${esc(gl ?? (c.giveLaurels || 0))}</p></section><section><h3>Вы получите</h3>${summaryPlates([...c.want.values()])}<p>${laurel()} ${esc(wl ?? (c.wantLaurels || 0))}</p></section></div><div class="tr-client-error" id="tr-create-error">${invalid ? 'Проверьте игрока, номера и суммы лавров.' : ''}</div><button class="btn" id="tr-send" ${invalid ? 'disabled' : ''}>Отправить предложение</button></div>`;
     $('#tr-send', body).onclick = () => sendOffer(ctx);
     body.onclick = (e) => { if (e.target.closest('[data-step="own"]')) renderCreate(ctx, 3); };
   }

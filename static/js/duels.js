@@ -1,7 +1,7 @@
 /* Экран «Дуэли» (шаг 7Б.1). Открывается внутри «Ещё»: openDuels(box) / closeDuels().
    API: GET /api/duels/config, GET /api/duels/state, GET /api/garage, POST /api/duels/preview,
         POST /api/duels/defense, POST /api/duels/start, GET /api/duels/history?page= */
-import { $, api, esc, nickLink, toast, haptic } from './api.js';
+import { $, api, esc, laurel, nickLink, toast, haptic } from './api.js';
 import { applySpin, avatarSvg } from './profile.js';
 import { RARITY } from './plate.js';
 import { renderCar, openModal, closeAllModals, cid } from './car-view.js';
@@ -260,7 +260,7 @@ function histRow(it) {
     <div class="dl-h-cars">${esc(it.my_car?.title || '—')} <span>vs</span> ${esc(it.opponent_car?.title || '—')}</div>
     <div class="dl-h-res"><b class="${win ? 'ok' : 'bad'}">Победитель: ${esc(winner)}</b>
       <small>Вы ${esc(sec(it.my_time))} · соперник ${esc(sec(it.opponent_time))}</small></div>
-    ${att ? `<div class="dl-h-rw">+${esc(it.laurels)} 🌿 · +${esc(it.xp)} XP</div>` : ''}</div>`;
+    ${att ? `<div class="dl-h-rw">+${esc(it.laurels)} ${laurel()} · +${esc(it.xp)} XP</div>` : ''}</div>`;
 }
 
 async function loadHist(reset) {

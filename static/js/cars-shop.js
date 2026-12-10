@@ -1,12 +1,12 @@
 /* Магазин авто (шаг 6Б). Открывается как экран внутри «Ещё»: openCarShop(box) / closeCarShop().
    API: GET /api/cars?q=&tier=&sort=&page=, GET /api/cars/{id}, POST /api/cars/buy. */
-import { $, api, esc, toast, haptic } from './api.js';
+import { $, api, esc, laurel, toast, haptic } from './api.js';
 import { applySpin, state } from './profile.js';
 import { renderCar, renderCarViewer, openModal, closeAllModals, specsHtml, catalogStats, carBurst, cid, TIER_ROMAN } from './car-view.js';
 import { sfx } from './sound.js';
 
 const PER = 12;
-const LAU = '🌿';
+const LAU = laurel();
 const SORTS = [['price', 'Цена'], ['power', 'Мощность'], ['name', 'Название']];
 const bal = () => state.profile?.laurels ?? 0;
 

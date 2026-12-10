@@ -7,7 +7,7 @@
    window.__nomeraWs — только на локальном адресе (стенд): состояние и emit(msg) для проверки. */
 import { tg, toast, haptic } from './api.js';
 import { applySpin } from './profile.js';
-import { emitChanged, fmtNum, LAU, syncBal } from './market.js';
+import { emitChanged, fmtNum, LAU_TEXT, syncBal } from './market.js';
 import { carsChanged } from './car-item.js';
 import { infoDialog } from './likes.js';
 import { sfx } from './sound.js';
@@ -75,7 +75,7 @@ function handle(msg) {
 }
 
 function sold(msg) {
-  const price = `${fmtNum(msg.price ?? 0)} ${LAU}`;
+  const price = `${fmtNum(msg.price ?? 0)} ${LAU_TEXT}`;   // простой текст: диалог или тост
   const isCar = msg.kind === 'car';
   const text = isCar
     ? `💰 Ваша машина ${msg.car?.title ?? ''} продана за ${price}`.replace('  ', ' ')

@@ -3,7 +3,7 @@
    Шаг 7Б.1: вкладка «По дуэлям» (победы, мелко: винрейт).
    Шаг 13А: у игрока машина профиля (car, ракурс profile_car_view) и номер, установленный на неё (car_plate).
    Отдельного выбора номера для топа больше нет. */
-import { $, api, esc, toast, haptic, soon } from './api.js';
+import { $, api, esc, laurel, toast, haptic, soon } from './api.js';
 import { avatarSvg } from './profile.js';
 import { renderPlate, badge } from './plate.js';
 import { renderCar, openModal as cvOpenModal } from './car-view.js';
@@ -14,11 +14,13 @@ const LIMIT = 200;          // длина топа игроков
 const CIVIL_LIMIT = 50;     // длина топа номеров
 const PAGE = 20;            // сколько строк списка дорисовывать за раз при прокрутке
 
+// title — заголовок колонки над списком, icon — значок рядом со значением в строке (шаг 18Д)
+const ico = (id) => `<svg class="tp-ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#${id}"/></svg>`;
 const KINDS = {
-  score: { label: 'очкам', unit: (n) => plural(n, ['очко', 'очка', 'очков']) },
-  laurels: { label: 'лаврам', unit: () => '🌿' },
-  spins: { label: 'прокруткам', unit: (n) => plural(n, ['прокрутка', 'прокрутки', 'прокруток']) },
-  duels: { label: 'дуэлям', unit: (n) => plural(n, ['победа', 'победы', 'побед']) },
+  score: { label: 'очкам', title: 'Очки коллекции', icon: () => ico('i-crown'), unit: (n) => plural(n, ['очко', 'очка', 'очков']) },
+  laurels: { label: 'лаврам', title: 'Лавры', icon: () => laurel('tp-ico'), unit: () => laurel() },
+  spins: { label: 'прокруткам', title: 'Прокрутки', icon: () => ico('i-spin'), unit: (n) => plural(n, ['прокрутка', 'прокрутки', 'прокруток']) },
+  duels: { label: 'дуэлям', title: 'Победы в дуэлях', icon: () => ico('i-duel'), unit: (n) => plural(n, ['победа', 'победы', 'побед']) },
 };
 
 const S = { mounted: false, tab: 'players', kind: 'score', shown: PAGE, items: [], civil: [], odds: null, oddsOpen: false };
@@ -196,7 +198,10 @@ function paint() {
       : '<div class="empty"><b>Пока пусто</b>Игроки появятся здесь, как только наберут очки.</div>';
     return;
   }
-  body.innerHTML = `${podium(items)}<div class="tp-list" id="tp-list"></div><div id="tp-more"></div>`;
+  // Строка заголовков над списком с 4-го места (шаг 18Д): слева «Место / игрок», справа метрика вкладки
+  const head = items.length > 3
+    ? `<div class="tp-list-head"><span>Место / игрок</span><span>${esc(KINDS[S.kind].title)}</span></div>` : '';
+  body.innerHTML = `${podium(items)}${head}<div class="tp-list" id="tp-list"></div><div id="tp-more"></div>`;
   renderList();
   mountCarViews(body.querySelector('.podium'));
   paintMe();
@@ -245,21 +250,23 @@ function podium(items) {
 
 function rowHtml(it, i) {
   const n = it.plates_count || 0, s = it.total_spins || 0;
-  // Карточка во всю ширину (шаг 18Г): сверху место, аватар, ник, VIP, счётчики и результат;
-  // ниже во всю ширину машина с номером слева, крупный номер и название машины справа. Без машины — только верх.
-  const car = it.car
-    ? `<span class="tp-row-car">${carVisual(it.car, 'tp-row-car-img')}
-        <span class="tp-row-pl">${bigPlate(it)}<small>${esc(it.car.title)}</small></span></span>` : '';
-  return `<button class="tp-row ${it.is_me ? 'me' : ''} ${it.car ? '' : 'nocar'}" data-i="${i}" ${it.is_me ? 'data-me="1"' : ''}>
+  // Карточка во всю ширину (шаг 18Д): сверху место, аватар, ник, VIP, счётчики; справа значение и значок вкладки.
+  // Ниже всегда блок одной высоты: машина слева (рамка постоянных пропорций), справа крупный номер и модель.
+  // Без машины блок остаётся пустым — высота карточки та же.
+  const car = `<span class="tp-row-car${it.car ? '' : ' nocar'}"><span class="tp-row-cv">${carVisual(it.car, 'tp-row-car-img')}</span>
+        <span class="tp-row-pl">${it.car ? `${bigPlate(it)}<small>${esc(it.car.title)}</small>` : ''}</span></span>`;
+  const wrs = S.kind === 'duels' && wr(it) != null ? `<small>винрейт ${wr(it)}%</small>` : '';
+  const value = `<span class="tp-val"><b>${fmt(it.value)}${KINDS[S.kind].icon()}</b>${wrs}</span>`;
+  return `<button class="tp-row ${it.is_me ? 'me' : ''}" data-i="${i}" ${it.is_me ? 'data-me="1"' : ''}>
     <span class="tp-row-in">
       <span class="tp-row-head">
         <span class="tp-pos">${it.place}</span>
         <span class="tp-ava">${avatarSvg(it.avatar)}</span>
         <span class="tp-main">
           <span class="tp-nick"><span class="tp-nm">${esc(it.nickname)}</span>${vip(it)}${it.is_me ? '<em class="mine">Вы</em>' : ''}</span>
-          <small class="tp-sub">${fmt(n)} ${plural(n, ['номер', 'номера', 'номеров'])} · ${fmt(s)} ${plural(s, ['прокрутка', 'прокрутки', 'прокруток'])}</small>
+          <small class="tp-sub"><span>${fmt(n)} ${plural(n, ['номер', 'номера', 'номеров'])} ·</span> <span>${fmt(s)} ${plural(s, ['прокрутка', 'прокрутки', 'прокруток'])}</span></small>
         </span>
-        <span class="tp-val">${val(it.value, S.kind, it)}</span>
+        ${value}
       </span>${car}
     </span></button>`;
 }
@@ -288,7 +295,7 @@ function paintMe() {
   const d = get(`me:${S.kind}`);
   if (S.tab !== 'players' || !d || d.coming_soon || d.place == null) { bar.hidden = true; return; }
   bar.hidden = false;
-  bar.innerHTML = `<span>Ваше место: <b>${fmt(d.place)}</b> · ${fmt(d.value)} ${esc(KINDS[S.kind].unit(d.value))}</span>
+  bar.innerHTML = `<span>Ваше место: <b>${fmt(d.place)}</b> · ${fmt(d.value)} ${S.kind === 'laurels' ? laurel() : esc(KINDS[S.kind].unit(d.value))}</span>
     <svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>`;
 }
 

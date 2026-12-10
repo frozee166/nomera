@@ -7,7 +7,7 @@
    Ошибки с кодом (already_listed, same_model, own_listing, gone) показываются понятным текстом. */
 import { $, api, esc, nickLink, toast, haptic } from './api.js';
 import { applySpin } from './profile.js';
-import { LAU, busy, fmtDate, fmtNum, hideModal, myLaurels, showModal, syncBal } from './market.js';
+import { LAU, LAU_TEXT, busy, fmtDate, fmtNum, hideModal, myLaurels, showModal, syncBal } from './market.js';
 import { renderCar, carBurst, TIER_ROMAN } from './car-view.js';
 import { openCarHistory } from './plate-history.js';
 import { carsChanged } from './car-item.js';
@@ -371,7 +371,7 @@ function render() {
       try {
         const res = await api('/api/market/cars/list', { method: 'POST', body: { uid: W.car.uid, price: p } });
         hideModal(W.m); sfx.play('success'); haptic.ok();
-        toast(`Машина ${carTitle(W.car)} выставлена за ${fmtNum(res.listing?.price ?? p)} ${LAU}`);
+        toast(`Машина ${carTitle(W.car)} выставлена за ${fmtNum(res.listing?.price ?? p)} ${LAU_TEXT}`);
         carsChanged();
         if (C.mounted) { C.tab = 'my'; C.dirty = true; paintTabs(); paintFilters(); if (C.shown && $('#tab-market')?.classList.contains('active')) { C.dirty = false; load(); } }
         W.onDone?.(res);

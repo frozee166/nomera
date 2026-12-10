@@ -8,6 +8,9 @@ export const $ = (s, r = document) => r.querySelector(s);
 export const nickLink = (id, nick) => (id
   ? `<span class="nick-link" role="button" tabindex="0" data-player-id="${esc(id)}">${esc(nick)}</span>`
   : esc(nick));
+/* Значок лавра (шаг 18Д): та же графика, что в шапке (#i-laurel в index.html). Размер — от размера
+   текста (.lr в style.css), цвет золотой. В простом тексте (toast, диалог, бот) остаётся эмодзи 🌿. */
+export const laurel = (cls = '') => `<svg class="lr${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" aria-label="лавров" role="img"><use href="#i-laurel"/></svg>`;
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const hf = tg?.HapticFeedback;

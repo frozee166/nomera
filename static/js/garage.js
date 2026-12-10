@@ -1,13 +1,13 @@
 /* Мой гараж (шаг 6Б). Экран внутри «Ещё»: openGarage(box) / closeGarage().
    API: GET /api/garage. Окно машины (профиль, номер, закрепление, история, продажа магазину) — общее
    с профилем игрока: car-item.js openCarWindow (шаг 18В). Карточка: лайки числом, закрепление, «На рынке». */
-import { $, api, esc, haptic } from './api.js';
+import { $, api, esc, haptic, laurel } from './api.js';
 import { applySpin } from './profile.js';
 import { renderCar, closeAllModals, keyStatsHtml, cid } from './car-view.js';
 import { openCarWindow, plateLine, PROF_MARK, pinMark, marketMark } from './car-item.js';
 import { likeCount } from './likes.js';
 
-const LAU = '🌿';
+const LAU = laurel();
 const G = { box: null, items: [], busy: false, req: 0, profileId: null };
 const idOf = (it) => it.id ?? it.plate_id;
 const find = (id) => G.items.find((x) => cid(x.car) === id);

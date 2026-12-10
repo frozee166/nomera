@@ -1,5 +1,5 @@
 /* Раздел «Друзья»: ссылка-приглашение, награды, статистика, список приглашённых */
-import { $, api, esc, nickLink, tg, toast, haptic } from './api.js';
+import { $, api, esc, laurel, nickLink, tg, toast, haptic } from './api.js';
 import { avatarSvg } from './profile.js';
 import { plural } from './bonuses.js';
 
@@ -44,14 +44,14 @@ function render(root, d) {
       <div class="inv-btns"><button class="btn ghost" id="fr-copy">Скопировать</button><button class="btn" id="fr-share">Пригласить</button></div>
       <ul class="rew">
         <li><span>🎁</span><div>Другу: <b>+${lau(r.invited)}</b> при входе по вашей ссылке</div></li>
-        <li><span>🌿</span><div>Вам: <b>+${lau(r.signup)}</b> за каждого друга</div></li>
+        <li><span>${laurel()}</span><div>Вам: <b>+${lau(r.signup)}</b> за каждого друга</div></li>
         <li><span>⭐</span><div>И ещё <b>+${lau(r.activity)}</b>, когда друг сделает ${r.activity_spins} прокруток</div></li>
       </ul>
     </div>
     <div class="stats3">
       <div class="st"><b>${d.total}</b><small>приглашено</small></div>
       <div class="st"><b>${d.paid_count}</b><small>активных</small></div>
-      <div class="st"><b>🌿 ${d.earned_laurels}</b><small>заработано</small></div>
+      <div class="st"><b>${laurel()} ${d.earned_laurels}</b><small>заработано</small></div>
     </div>
     <h2 class="sec">Ваши друзья</h2>
     ${d.friends.length ? d.friends.map(friendRow).join('') : '<div class="empty"><b>Пока никого.</b>Пригласите первого друга</div>'}

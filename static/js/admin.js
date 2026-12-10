@@ -1,12 +1,12 @@
 /* Тестовая админка. Экран внутри «Ещё»: openAdmin(box) / closeAdmin(). Только для владельца (ADMIN_TG_IDS).
    API: GET /api/admin/me, POST /api/admin/laurels, POST /api/admin/car/grant, POST /api/admin/car/remove,
         POST /api/admin/duels/reset, GET /api/cars?page= */
-import { $, api, esc, toast, haptic } from './api.js';
+import { $, api, esc, laurel, toast, haptic } from './api.js';
 import { applySpin, setAdmin, state } from './profile.js';
 import { emitChanged } from './market.js';
 import { openModal, closeAllModals, cid, TIER_ROMAN } from './car-view.js';
 
-const LAU = '🌿';
+const LAU = laurel();
 const fmt = (n) => Number(n || 0).toLocaleString('ru-RU');
 const A = { box: null, items: [], page: 0, pages: 1, loading: false, busy: false, req: 0, obs: null };
 

@@ -1,5 +1,5 @@
 /* Вкладка «Крутить»: только ручной claim, одна прокрутка, состояние сервера — источник истины. */
-import { $, api, esc, toast, haptic } from './api.js';
+import { $, api, esc, laurel, toast, haptic } from './api.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, flag, rank, renderLargePlate, updatePlateSnow, randomPlate } from './plate.js';
 import { state, applySpin } from './profile.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
@@ -83,7 +83,7 @@ function placeFreeLine(hasPending) {
 }
 
 // Сначала используется бесплатный запас, затем лавры — по серверным значениям статуса.
-const cost = () => (st.free > 0 ? 'Бесплатно' : '−1 🌿');
+const cost = () => (st.free > 0 ? 'Бесплатно' : `−1 ${laurel()}`);   // HTML: значок лавра
 function renderStats() {
   $('#free-txt').textContent = `${st.free} / ${st.max}`;
   const main = $('#spin-main');
@@ -143,7 +143,7 @@ function renderPendingActions() {
   if (!actions || !st.pending) return;
   const locked = Boolean(st.pending.protected && remainingLock() > 0);
   actions.innerHTML = `<button class="btn spin-claim" data-action="claim" ${st.busy ? 'disabled' : ''}>${stashIcon}<span>На склад</span></button>
-    <button class="btn ghost spin-next" data-action="spin" ${st.busy || locked ? 'disabled' : ''}>${spinIcon}<span>Крутить дальше${locked ? ` · ${remainingLock()}` : ''}<small>${esc(cost())}</small></span></button>
+    <button class="btn ghost spin-next" data-action="spin" ${st.busy || locked ? 'disabled' : ''}>${spinIcon}<span>Крутить дальше${locked ? ` · ${remainingLock()}` : ''}<small>${cost()}</small></span></button>
     <button class="spin-lock" data-action="antiskip" aria-label="Антискип" title="Антискип" ${st.busy ? 'disabled' : ''}>${lockIcon}</button>`;
 }
 
@@ -271,8 +271,7 @@ async function spinOne(confirmSkip) {
       applySpin(result); await loadStatus(true);
       throw new Error('В ответе сервера отсутствует новый номер.');
     }
-    stopPrespin();
-    setStatus(result); applySpin(result); renderStats(); renderPending(result.pending);
+    setStatus(result); applySpin(result); renderStats();   // карточку номера — после остановки барабана
     await playSymbols(result.pending.plate);
     holdUntil = Date.now() + 2600;
     sfx.play(`spin_result_${RARITY_ORDER.includes(result.pending.plate.rarity) ? result.pending.plate.rarity : 'common'}`);
@@ -282,7 +281,7 @@ async function spinOne(confirmSkip) {
     if (region && result.region_applied === false) toast(`Регион ${region} не подходит этой редкости, выдан случайный`);
     if (result.level > previousLevel) setTimeout(() => toast(`Новый уровень: ${result.level} 🎉`), 900);
   } catch (error) {
-    if (stopPrespin()) renderPending(st.pending);   // барабан останавливается: прежний номер или заставка
+    if (cancelReel()) renderPending(st.pending);   // барабан останавливается: прежний номер или заставка
     sfx.play('fail'); haptic.err();
     if (error.code === 'spin_locked') {
       setServerLock(error.retry_after); toast(error.message || 'Подождите перед следующей прокруткой.');
@@ -300,59 +299,139 @@ async function spinOne(confirmSkip) {
   } finally { setBusy(false); }
 }
 
-// Декоративный перебор до ответа сервера (шаг 18Г): случайный номер выбранной страны,
-// ленты символов крутятся по кругу (.pl.prespin в style.css). Результат он не определяет:
-// настоящий номер подставляет playSymbols, когда придёт ответ. При reduce motion — нет.
-let prespinTicks = 0, prespinOn = false;
+/* Барабан (шаг 18Д): одна непрерывная анимация на requestAnimationFrame.
+   По нажатию крутится случайный номер страны (результат он не определяет). Положение каждой ленты
+   считается от общего времени старта: x = SPEED·t + фаза, в «знаках» ленты. Когда приходит ответ,
+   на месте случайного номера рисуется настоящий, и его ленты продолжают с той же долей шага
+   (дробной частью x), то есть без скачка; затем каждая лента, слева направо со сдвигом, тормозит
+   ease-out (кубическая) до своего настоящего символа. Начальная скорость торможения равна скорости
+   вращения: путь D подбирается так, что 3·D/T = SPEED, T около SPIN_DECEL_MS.
+   Ответ быстрее SPIN_MIN_MS — барабан всё равно крутится не меньше SPIN_MIN_MS; ответ поздно —
+   крутится с той же скоростью, пока не придёт. При ошибке — cancelReel и прежний номер.
+   При prefers-reduced-motion анимации нет. */
+const SPIN_SPEED = 13;            // знаков ленты в секунду
+const SPIN_MIN_MS = 500;
+const SPIN_DECEL_MS = 1220;
+const SPIN_STAGGER_MS = 45;       // сдвиг начала торможения соседних символов (слева направо)
+const SPIN_STAGGER_MAX = 320;
+let reelRun = null;
+
+function reelStrips(track) {
+  return [...track.querySelectorAll('.pgs')].map((g, k) => {
+    const n = g.children.length;
+    const roll = Number.parseFloat(g.style.getPropertyValue('--roll')) || 0;
+    return { g, k, n, pitch: n > 1 ? -roll / (n - 1) : 0, stop: null };
+  });
+}
+
+function reelMount(track, plate) {
+  track.style.cssText = '';
+  track.innerHTML = `<div class="row">${renderLargePlate(plate, { rolling: true })}</div>`;
+  updatePlateSnow(track);
+  track.querySelector('.pl')?.classList.add('jsroll');
+  return reelStrips(track);
+}
+
+const reelX = (run, s, now) => SPIN_SPEED * (now - run.t0) / 1000 + s.k * 0.37;
+
+function reelStop(s, x, now) {
+  const span = s.n - 1, frac = x - Math.floor(x);
+  const ideal = SPIN_SPEED * SPIN_DECEL_MS / 1000 / 3;
+  const j = Math.max(0, Math.round(span - frac - ideal));
+  const D = Math.max(0, span - frac - j);
+  s.stop = { t: now, o0: span - D, D, T: D > 0 ? 3 * D / SPIN_SPEED * 1000 : 0 };
+}
+
+function reelFrame(now) {
+  const run = reelRun;
+  if (!run) return;
+  run.last = now;
+  let moving = false;
+  for (const s of run.strips) {
+    if (s.n < 2) continue;
+    if (!s.stop && run.landAt != null && now >= run.landAt + Math.min(s.k * SPIN_STAGGER_MS, SPIN_STAGGER_MAX)) {
+      reelStop(s, reelX(run, s, now), now);
+    }
+    let off;
+    if (s.stop) {
+      const u = s.stop.T > 0 ? Math.min(1, (now - s.stop.t) / s.stop.T) : 1;
+      off = s.stop.o0 + s.stop.D * (1 - (1 - u) ** 3);
+      if (u < 1) moving = true;
+    } else {
+      off = reelX(run, s, now) % (s.n - 1);
+      moving = true;
+    }
+    s.g.style.transform = `translateY(${(-off * s.pitch).toFixed(3)}px)`;
+  }
+  if (run.landAt != null && !moving) { reelFinish(); return; }
+  run.raf = requestAnimationFrame(reelFrame);
+}
+
+function reelTicks(on) {
+  clearInterval(prespinTicks); prespinTicks = 0;
+  if (on) { sfx.play('spin_tick'); prespinTicks = setInterval(() => sfx.play('spin_tick'), 180); }
+}
+let prespinTicks = 0;
+
+function reelFinish() {
+  const run = reelRun;
+  if (!run) return;
+  cancelAnimationFrame(run.raf); reelRun = null;
+  reelTicks(false);
+  $('#res')?.classList.remove('spin-res-wait');
+  run.resolve?.();
+}
+
+// Барабан крутится сразу по нажатию, пока сервер решает результат
 function startPrespin() {
   if (motionReduced()) return;
   const reel = $('#reel'), track = $('#track');
   if (!reel || !track) return;
+  cancelReel();
   reel.className = 'reel spinning';
-  track.style.cssText = '';
-  track.innerHTML = `<div class="row">${renderLargePlate(randomPlate(country), { rolling: true })}</div>`;
-  updatePlateSnow(track);
-  track.querySelector('.pl')?.classList.add('prespin');
+  const plate = randomPlate(country);
+  const region = getRegion();   // выбранный регион РФ — та же длина, что у будущего номера
+  if (country === 'RU' && region && /^\d{2,3}$/.test(region)) plate.display = plate.display.replace(/\d+$/, region);
+  const now = performance.now();
+  reelRun = { t0: now, strips: reelMount(track, plate), landAt: null, raf: 0, resolve: null };
   $('#res')?.classList.add('spin-res-wait');   // прежняя строка редкости не должна выглядеть как результат
-  prespinOn = true;
-  sfx.play('spin_tick');
-  clearInterval(prespinTicks);
-  prespinTicks = setInterval(() => sfx.play('spin_tick'), 180);
+  reelTicks(true);
+  reelRun.raf = requestAnimationFrame(reelFrame);
 }
 
-// Останавливает перебор; true — если он шёл (тогда барабан нужно перерисовать).
-function stopPrespin() {
-  clearInterval(prespinTicks); prespinTicks = 0;
+// Останавливает барабан без результата (ошибка); true — если он крутился.
+function cancelReel() {
+  const run = reelRun;
+  if (!run) return false;
+  cancelAnimationFrame(run.raf); reelRun = null;
+  reelTicks(false);
   $('#res')?.classList.remove('spin-res-wait');
-  const was = prespinOn; prespinOn = false;
-  return was;
+  run.resolve?.();
+  return true;
 }
 
+// Настоящий номер: ленты продолжают с текущей фазы и тормозят до своих символов.
 function playSymbols(plate) {
   const reel = $('#reel'), track = $('#track');
-  const canAnimate = !motionReduced();
-  reel.className = `reel ${rarityClass(plate.rarity)} ${canAnimate ? 'spinning' : 'pending'}`;
-  track.style.cssText = '';
-  track.innerHTML = `<div class="row">${renderLargePlate(plate, { rolling: canAnimate })}</div>`;
-  updatePlateSnow(track);
-  if (!canAnimate) return Promise.resolve();
-
-  const plateNode = track.querySelector('.pl');
-  const slots = [...track.querySelectorAll('.pgs')];
-  const longestDelay = slots.reduce((n, slot) => Math.max(n, Number.parseFloat(getComputedStyle(slot).getPropertyValue('--spin-delay')) || 0), 0);
-  const duration = 1220;
-  plateNode?.getBoundingClientRect();  // фиксируем исходное положение перед CSS transition
-  sfx.play('spin_tick');
-  const tickTimer = setInterval(() => sfx.play('spin_tick'), 180);
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true; clearInterval(tickTimer); plateNode?.classList.remove('rolling'); resolve();
-    };
-    requestAnimationFrame(() => plateNode?.classList.add('rolling'));
-    setTimeout(finish, duration + longestDelay + 60);
-  });
+  if (motionReduced() || !reel || !track) {
+    cancelReel();
+    if (reel) reel.className = `reel ${rarityClass(plate.rarity)} pending`;
+    if (track) { track.style.cssText = ''; track.innerHTML = `<div class="row">${renderLargePlate(plate)}</div>`; updatePlateSnow(track); }
+    return Promise.resolve();
+  }
+  const now = performance.now();
+  if (!reelRun) {   // перебора не было (например, он отменён): крутим с этого момента
+    reelRun = { t0: now, strips: [], landAt: null, raf: 0, resolve: null };
+    reelTicks(true);
+  }
+  const run = reelRun;
+  reel.className = `reel ${rarityClass(plate.rarity)} spinning`;
+  run.strips = reelMount(track, plate);
+  run.landAt = Math.max(now, run.t0 + SPIN_MIN_MS);
+  // новый номер ставится ровно в положение, показанное в последнем кадре (по его времени), без пустого кадра
+  cancelAnimationFrame(run.raf);
+  reelFrame(run.last ?? now);
+  return new Promise((resolve) => { run.resolve = resolve; });
 }
 
 async function claimPending() {

@@ -124,7 +124,20 @@
 [data-car-class="tp-row-car-img"]{width:100%}
 .tp-row-pl{display:flex;flex-direction:column;align-items:stretch;gap:7px;min-width:0}
 .tp-row-pl small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-dim);font-size:11.5px;font-weight:700}
-.tp-row.nocar{padding:10px 12px}
+/* Шаг 18Д: блок машины у всех строк одной высоты — рамка машины постоянных пропорций (машина по рамке
+   content меньше её по высоте), без машины блок пустой. Значение вкладки справа сверху с её значком. */
+.tp-row-car{align-items:center}
+.tp-row-cv{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:9/7;overflow:hidden;min-width:0}
+.tp-row-cv>[data-car-view]{width:100%}
+.tp-row-car.nocar{background:var(--bg-2);opacity:.55}
+.tp-row-head .tp-val b{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.tp-ico{width:16px;height:16px;flex:none;color:var(--gold);stroke-width:2}
+svg.lr.tp-ico{width:16px;height:16px;vertical-align:0}
+/* Счётчики переносятся только целиком (по «·»); место под две строки есть всегда — высота карточек одна */
+.tp-row-head .tp-main{align-self:flex-start;min-height:53px}   /* ник 19 + 3 + две строки по 15,5 */
+.tp-row-head .tp-sub{display:block;line-height:1.35}
+.tp-row-head .tp-sub>span{white-space:nowrap}
+.tp-list-head{display:flex;justify-content:space-between;gap:12px;margin:14px 4px 8px;font-size:11.5px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.04em}
 
 /* Подиум (шаг 18Г): одна структура у трёх колонок, рамка машины и место под номер одной высоты */
 .podium{grid-template-columns:1fr 1.1fr 1fr;gap:6px}

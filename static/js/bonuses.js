@@ -1,5 +1,5 @@
 /* Раздел «Бонусы»: уровень, ежедневный бонус, задания дня + индикатор-точка на «Ещё» */
-import { $, api, esc, toast, haptic } from './api.js';
+import { $, api, esc, laurel, toast, haptic } from './api.js';
 import { state, applySpin, setBadge } from './profile.js';
 import { sfx } from './sound.js';
 
@@ -77,7 +77,7 @@ function dailyCard() {
   const d = B.daily;
   const cells = d.rewards.map((r, i) => {
     const n = i + 1, done = n <= d.completed_days, cur = d.can_claim && n === d.day;
-    return `<div class="day ${done ? 'done' : ''} ${cur ? 'cur' : ''}"><small>${n}</small><b>${done ? '✓' : '🌿'}</b><span>+${r}</span></div>`;
+    return `<div class="day ${done ? 'done' : ''} ${cur ? 'cur' : ''}"><small>${n}</small><b>${done ? '✓' : laurel()}</b><span>+${r}</span></div>`;
   }).join('');
   const btn = d.can_claim
     ? `<button class="btn" id="daily-claim">Забрать +${lau(d.reward)}</button>`
