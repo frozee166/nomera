@@ -105,7 +105,8 @@ def plate_owner_periods(idx: int, me: dict) -> tuple[list[dict], bool]:
         return me if i is None else {"id": PLAYER_ID + i + 2, "nickname": NAMES[(i + 1) % len(NAMES)],
                                      "avatar": ["gentleman", "helmet", "crown", "car"][i % 4],
                                      "level": 5 + i, "is_me": False}
-    day = lambda d: f"2026-{11 if d < 30 else 12}-{(d % 30) + 1:02d}T12:00:00+00:00"  # noqa: E731
+    # шаг 17В: у событий есть время (UTC), клиент показывает его в поясе устройства
+    day = lambda d: f"2026-{11 if d < 30 else 12}-{(d % 30) + 1:02d}T{(d * 7) % 24:02d}:{(d * 13) % 60:02d}:00+00:00"  # noqa: E731
     none = {"price": None, "giver": None}
     if idx % 3 == 0:
         return [{"owner": who(None), "from": day(30), "to": None, "how": {"kind": "spin", **none}}], False

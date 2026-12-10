@@ -10,7 +10,14 @@ import { openModal, openStacked } from './car-view.js';
 import { fmtNum } from './market.js';
 
 const PAGE = 20;
-const fmtDay = (iso) => new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' }).replace(' г.', '');
+/* Дата и время периода (шаг 17В): «7 дек. 2026, 13:34» в часовом поясе устройства (timeZone — только для проверки) */
+export function fmtDateTime(iso, timeZone) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const day = d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric', timeZone }).replace(' г.', '');
+  const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone });
+  return `${day}, ${time}`.replace(/ /g, '\u00a0');   // неразрывно: строка переносится только у «—»
+}
 function plural(n, [one, few, many]) {
   const a = Math.abs(n) % 100, b = a % 10;
   return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many;
@@ -29,7 +36,7 @@ function howText(how) {
     default: return 'Получен в обмене';
   }
 }
-const datesText = (it) => `${it.from ? fmtDay(it.from) : 'Дата неизвестна'} — ${it.to ? fmtDay(it.to) : 'по настоящее время'}`;
+const datesText = (it) => `${it.from ? fmtDateTime(it.from) : 'Дата неизвестна'} — ${it.to ? fmtDateTime(it.to) : 'по настоящее время'}`;
 
 function rowHtml(it) {
   return `<li class="ph-row${it.to ? '' : ' now'}">

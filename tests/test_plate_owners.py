@@ -174,3 +174,25 @@ def test_errors(db):
     with pytest.raises(HTTPException) as e:
         run(history_route.plate_owners("garbage", limit=20, cursor=None, tg={"id": A}))
     assert e.value.status_code == 400
+
+
+# ---------- шаг 17В: точное время периодов ----------
+def test_periods_have_full_timestamp_with_time_and_zone(db):
+    db.plates.docs.append(_plate(owner=B))
+    _add(db, history.PLATE_RECEIVED, 34, to_id=A, source="spin")            # 12:34 UTC
+    _add(db, history.PLATE_MARKET, 21 * 60 + 12, from_id=A, to_id=B, price={"amount": 5, "currency": "laurels", "fee": 0})
+    items = owners()["items"]
+    closed, opened = items[1], items[0]
+    assert closed["from"] == "2026-12-01T12:34:00+00:00" and closed["to"] == "2026-12-02T09:12:00+00:00"
+    assert opened["from"] == "2026-12-02T09:12:00+00:00" and opened["to"] is None
+    for value in (closed["from"], closed["to"], opened["from"]):   # не обрезанная дата
+        parsed = datetime.fromisoformat(value)
+        assert parsed.tzinfo is not None and (parsed.hour, parsed.minute) != (0, 0)
+
+
+def test_naive_datetime_is_sent_as_utc():
+    naive = datetime(2026, 12, 7, 10, 34, 5)
+    assert history_route._iso(naive) == "2026-12-07T10:34:05+00:00"
+    assert history_route._iso(None) is None
+    msk = timezone(timedelta(hours=3))
+    assert history_route._iso(datetime(2026, 12, 7, 13, 34, tzinfo=msk)) == "2026-12-07T13:34:00+03:00"

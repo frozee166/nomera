@@ -14,6 +14,7 @@ GET /api/history/player/{user_id}   — события, где игрок уча
 history_config.PRICE_VISIBILITY, комиссия рынка — только участникам сделки."""
 import time
 from collections import deque
+from datetime import timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -111,7 +112,13 @@ async def _people(ids: set) -> dict:
 
 
 def _iso(dt):
-    return dt.isoformat() if dt else None
+    """Полный момент времени с часовым поясом (клиент показывает дату и время в поясе устройства).
+    Дата без пояса считается UTC: так её пишет приложение, а без «+00:00» браузер принял бы её за местную."""
+    if not dt:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.isoformat()
 
 
 @router.get("/history/plate/{plate_id}/owners")
