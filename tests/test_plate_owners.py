@@ -67,6 +67,7 @@ def test_single_owner_from_spin(db):
     _add(db, history.PLATE_RECEIVED, 0, to_id=A, source="spin")
     out = owners()
     assert out["plate"]["id"] == PID and out["plate"]["region_name"] == "Москва"
+    assert out["plate"]["note"] == "Три семёрки — во многих культурах символ удачи."   # шаг 18З
     assert out["current"]["state"] == "stash" and out["current"]["owner"]["id"] == A
     assert out["current"]["owner"]["is_me"] is True
     assert out["owners_count"] == 1 and out["periods_count"] == 1

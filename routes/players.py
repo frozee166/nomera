@@ -32,7 +32,7 @@ import issuing as iss
 import region_rules
 from auth import get_current_user
 from db import get_car_listings, get_garage, get_plates, get_users
-from services import blocks, car_items, likes, plate_filters
+from services import blocks, car_items, likes, plate_filters, plate_notes
 
 router = APIRouter(prefix="/api", tags=["players"])
 
@@ -112,14 +112,14 @@ async def player_plates(
 
     ids = [iss.public_plate_id(d) for d in docs]
     mine = set() if user_id == uid else await likes.liked_set(uid, likes.PLATE, ids)
-    items = [{
+    items = [plate_notes.with_note({   # note — описание номера (шаг 18З), если есть
         **iss.public_plate(d),
         "region_name": region_rules.region_name(d["country"], d.get("region")),
         "pinned": d.get("pinned_at") is not None,
         "state": _state(d),
         "likes": max(0, d.get("likes") or 0),
         "liked_by_me": pid in mine,
-    } for d, pid in zip(docs, ids)]
+    }, d["country"], d["key"]) for d, pid in zip(docs, ids)]
 
     counts = await plate_filters.rarity_counts(plates, user_id)
 

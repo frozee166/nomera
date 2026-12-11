@@ -22,7 +22,7 @@ from db import get_listings, get_plate_reservations, get_plates, get_users, log_
 from issuing import generate_pending_plate, public_plate, run_tx
 from services.antiskip_rules import (make_pending, parse_plate, pending_for_claim,
                                      pending_status, replacement_error, request_mode)
-from services import history, plate_filters
+from services import history, plate_filters, plate_notes
 from services.score import recalc_score
 from services.timing import Stages
 from routes import tasks
@@ -578,8 +578,9 @@ async def inventory(
     items = []
     for d in docs:
         lst = listing_by_plate.get(d["_id"])
-        items.append({
+        items.append(plate_notes.with_note({
             # шаг 16: публичный id, происхождение, закрепление, «на машине», название региона
+            # шаг 18З: note — описание номера, если есть
             "id": f"{d['country']}:{d['key']}",
             "source": d.get("source"),
             "pinned": d.get("pinned_at") is not None,
@@ -590,7 +591,7 @@ async def inventory(
             "listed": bool(d.get("listed")),
             "price": lst["price"] if lst else None,
             "listing_id": str(lst["_id"]) if lst else None,  # нужен для «Снять с продажи»
-        })
+        }, d["country"], d["key"]))
 
     # Счётчики по всему складу (без учёта фильтров), чтобы вкладки показывали числа
     counts = await plate_filters.rarity_counts(plates, tg["id"])

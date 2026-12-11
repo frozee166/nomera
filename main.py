@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import cars_data
 import cosmetics_data
+import plate_notes_data
 import config
 import db
 from services import car_items, race, realtime
@@ -44,6 +45,7 @@ async def lifespan(app: FastAPI):
     config.validate()
     cars_data.load()  # каталог машин: при ошибке сервис не стартует, причина в сообщении
     cosmetics_data.load()  # каталог косметики (шаг 20): то же правило
+    plate_notes_data.load()  # описания номеров (шаг 18З): то же правило
     await db.connect()
     # Шаг 18А: старым записям гаража — uid. Ошибка не роняет запуск (функция логирует сама)
     try:

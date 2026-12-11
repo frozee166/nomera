@@ -27,7 +27,7 @@ import region_rules
 from auth import get_current_user
 from db import get_garage, get_history_events, get_plates, get_users
 from routes.profile import level_info
-from services import car_items, cosmetics, history
+from services import car_items, cosmetics, history, plate_notes
 
 router = APIRouter(prefix="/api", tags=["history"])
 
@@ -168,9 +168,11 @@ async def plate_owners(plate_id: str, limit: int = _LIMIT, cursor: str | None = 
     card = lambda uid: history.player_card(uid, people, viewer, _level)  # noqa: E731
     more = offset + limit < len(periods)
     return {
-        "plate": {"id": f"{country}:{key}", "display": plate["display"], "country": country,
-                  "rarity": plate["rarity"], "region": plate.get("region"),
-                  "region_name": region_rules.region_name(country, plate.get("region"))},
+        "plate": plate_notes.with_note(   # note — описание номера (шаг 18З), если есть
+            {"id": f"{country}:{key}", "display": plate["display"], "country": country,
+             "rarity": plate["rarity"], "region": plate.get("region"),
+             "region_name": region_rules.region_name(country, plate.get("region"))},
+            country, key),
         "current": {"state": "market" if plate.get("listed") else "stash",
                     "owner": card(plate.get("owner_id"))},
         "owners_count": len({p["owner_id"] for p in periods}),

@@ -144,6 +144,17 @@ def test_inventory_order_pinned_first_newest_pin_on_top(db, monkeypatch):
     assert first["source"] == "spin" and first["installed"] is False
     assert first["region_name"] == "Ульяновская область"
     assert out["counts"]["total"] == 4
+    # шаг 18З: у 009, 001, 002, 003 описания нет — поля note нет
+    assert all("note" not in it for it in out["items"])
+
+
+def test_inventory_item_has_note_when_plate_is_interesting(db):
+    nice, ladder, plain = _plate(777), _plate(123), _plate(5)
+    db.plates.docs += [nice, ladder, plain]
+    by = {it["id"]: it for it in _inventory()["items"]}
+    assert by[_pid(nice)]["note"] == "Три семёрки — во многих культурах символ удачи."
+    assert by[_pid(ladder)]["note"] == "Цифры идут по порядку."
+    assert "note" not in by[_pid(plain)]
 
 
 def test_ownership_change_on_market_clears_pin(db):

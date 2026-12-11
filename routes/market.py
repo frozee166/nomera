@@ -39,7 +39,7 @@ import market_rules as mr
 import rarity as rr
 from auth import get_current_user
 from plate_rules import BUSY_INSTALLED, busy_reason, free_plate_filter
-from services import cosmetics, history
+from services import cosmetics, history, plate_notes
 from services.score import safe_recalc_score
 from services.realtime import publish_balance, publish_market_sold
 from db import (
@@ -117,8 +117,9 @@ async def _get_user(uid: int, projection: dict | None = None) -> dict:
 
 def public_listing(doc: dict, uid: int, fav_keys: set, people: dict | None = None) -> dict:
     """Объявление для клиента. Внутренние _id номеров не раскрываем.
-    people — продавцы с видом (cosmetics.load_people): актуальный ник и тег (шаг 20)."""
-    return {
+    people — продавцы с видом (cosmetics.load_people): актуальный ник и тег (шаг 20).
+    note — описание номера (шаг 18З), если есть."""
+    return plate_notes.with_note({
         "id": str(doc["_id"]),
         "seller_id": doc["seller_id"],
         "display": doc["display"],
@@ -130,7 +131,7 @@ def public_listing(doc: dict, uid: int, fav_keys: set, people: dict | None = Non
         "is_mine": doc["seller_id"] == uid,
         "is_favorite": (doc["country"], doc["key"]) in fav_keys,
         "created_at": _iso(doc["created_at"]),
-    }
+    }, doc["country"], doc["key"])
 
 
 def _public_plate(doc: dict) -> dict:
@@ -139,8 +140,9 @@ def _public_plate(doc: dict) -> dict:
 
 
 def _public_lookup(plate: dict, owner: dict | None, listing: dict | None) -> dict:
-    """Публичный результат поиска номера с Telegram ID владельца, если профиль есть."""
-    return {
+    """Публичный результат поиска номера с Telegram ID владельца, если профиль есть.
+    note — описание номера (шаг 18З), если есть."""
+    return plate_notes.with_note({
         "exists": True,
         "display": plate["display"],
         "country": plate["country"],
@@ -151,7 +153,7 @@ def _public_lookup(plate: dict, owner: dict | None, listing: dict | None) -> dic
         "listed": bool(plate.get("listed")),
         "price": listing["price"] if listing else None,
         "listing_id": str(listing["_id"]) if listing else None,
-    }
+    }, plate["country"], plate["key"])
 
 
 async def _fav_keys(uid: int, docs: list[dict]) -> set:

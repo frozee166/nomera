@@ -34,6 +34,7 @@ services/                             общие расчёты и чистые 
 *_config.py, *_rules.py               игровые настройки и чистые правила
 data/cars_catalog.json                каталог машин (виды, характеристики, разметка номера)
 data/cosmetics.json, cosmetics_data.py  каталог косметики и его проверка при старте (шаг 20)
+data/plate_notes.json, plate_notes_data.py  описания номеров и их проверка при старте (шаг 18З)
 static/index.html, static/js/, *.css  Mini App: оболочка, ES modules, стили
 static/cars/, cars_src/               картинки машин; исходники rear/angle для утилиты
 tests/                                pytest (pytest.ini: testpaths=tests)
@@ -53,7 +54,7 @@ flowchart LR
   TG -->|Webhook + secret| MAIN[main.py] --> BOT[bot.py] --> REF[referral.py] --> DB
 ```
 
-Старт `main.py`: проверка окружения, каталогов машин и косметики, подключение MongoDB (`db.connect()` создаёт индексы), `car_items.fill_missing_uids()`, фоновая калибровка физики, webhook; затем routers, `/static/cars`, `/static`; главная — `static/index.html`.
+Старт `main.py`: проверка окружения, каталогов машин и косметики, описаний номеров, подключение MongoDB (`db.connect()` создаёт индексы), `car_items.fill_missing_uids()`, фоновая калибровка физики, webhook; затем routers, `/static/cars`, `/static`; главная — `static/index.html`.
 
 ## Backend
 
@@ -72,7 +73,7 @@ flowchart LR
 - `referral.py`, `timeutil.py` (день по Москве).
 - Конфиги: `game_config.py` (мастерская, апгрейдер, топ, склад, профиль, гараж), `market_rules.py`, `car_config.py`, `cars_data.py` (загрузка и проверка каталога), `duel_config.py`, `race_config.py`, `trade_config.py`, `dm_config.py`, `history_config.py` (видимость цен в истории).
 
-`services/`: `cosmetics.py` (вид игрока `public_look`/`LOOK_FIELDS`, доступ и надевание косметики), `vip.py` (`is_vip_active` — единая проверка VIP), `score.py` (очки коллекции), `race.py` (физика), `duel_rules.py`, `trade_rules.py`, `antiskip_rules.py`, `dm_rules.py`, `moderation.py`, `blocks.py` (`is_blocked`, `block_flags`), `likes.py`, `history.py` (`record` внутри транзакции, периоды владения), `car_items.py` (`uid`, `end_car`, `transfer_car`, `fill_missing_uids`), `top_car.py` (машина профиля/топа), `plate_filters.py` (фильтры склада и профиля, шаг 19), `timing.py` (замер этапов spin/claim), `realtime.py` (`/ws` в памяти одного процесса).
+`services/`: `cosmetics.py` (вид игрока `public_look`/`LOOK_FIELDS`, доступ и надевание косметики), `vip.py` (`is_vip_active` — единая проверка VIP), `score.py` (очки коллекции), `race.py` (физика), `duel_rules.py`, `trade_rules.py`, `antiskip_rules.py`, `dm_rules.py`, `moderation.py`, `blocks.py` (`is_blocked`, `block_flags`), `likes.py`, `history.py` (`record` внутри транзакции, периоды владения), `car_items.py` (`uid`, `end_car`, `transfer_car`, `fill_missing_uids`), `top_car.py` (машина профиля/топа), `plate_filters.py` (фильтры склада и профиля, шаг 19), `plate_notes.py` (`note_for` — описание номера, шаг 18З), `timing.py` (замер этапов spin/claim), `realtime.py` (`/ws` в памяти одного процесса).
 
 `routes/` (префикс `/api`):
 
@@ -119,6 +120,7 @@ WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_da
 
 - MongoDB: основные коллекции `users`, `plates`, `plate_reservations`, `transactions`, `listings`, `sales`, `favorites`, `garage`, `car_listings`, `trades`, `blocks`, `dm_threads`, `dm_messages`, `reports`, `likes`, `history_events`, `user_cosmetics`, `daily_tasks`, `pending_refs`, `duels`, `upgrade_log`, `admin_log`. Фактический список индексов — `db.py`. Подробнее: docs/mongodb.md.
 - Номер: уникален по `(country, key)`, публичный id `страна:ключ`, `owner_id` — Telegram ID; `source`, `listed`, `installed_on`, `pinned_at`, `likes`. Прокрутка кладёт pending в `users.pending_spin`, в склад номер попадает только через claim. Подробнее: docs/spin.md, docs/economy.md.
+- Описание номера (шаг 18З): поле `note` считает сервер на лету (`services/plate_notes.note_for`, тексты — только `data/plate_notes.json`) и кладёт только в склад, номера игрока, рынок номеров, поиск номера и историю номера; в выборе номеров и компактных видах его нет. Подробнее: docs/economy.md.
 - Машина: запись `garage` с постоянным `uid`; одна модель на игрока; смена владельца — только `car_items.transfer_car`, конец «жизни» — `car_items.end_car`. Подробнее: docs/cars.md.
 - Журнал: каждая выдача/сжигание/удаление/передача номера или машины пишет одно событие `history_events` в той же транзакции. Подробнее: docs/history.md.
 - Топ и профиль: машина профиля `users.profile_car_id`/`profile_car_view`, номер в топе — номер на этой машине (`car_plate`). Подробнее: docs/top.md, docs/likes.md.

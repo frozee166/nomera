@@ -169,3 +169,21 @@ def test_preview_admin_cosmetic_targets_player():
     assert st == 404
     st, _ = _call(srv, "_admin", "admin/cosmetic/remove", {"item_id": "tag_founder"}, state)
     assert st == 200 and "tag_founder" not in state["cos_owned"]
+
+
+# ---------- Шаг 18З: описания номеров ----------
+def test_preview_plate_note_matches_service():
+    from services import plate_notes
+    srv = _server()
+    st = {"garage": {}, "deleted_plates": set(), "pinned": {}}
+    rows = srv.inventory_rows(srv.plates(60), st) + srv.listing_rows(30) + srv.player_plate_rows(5, 60, {})
+    with_note = [r for r in rows if "note" in r]
+    assert with_note and len(with_note) < len(rows)   # описание есть не у всех
+    for r in rows:
+        assert r.get("note") == plate_notes.note_for(r["country"], r["display"])
+
+
+def test_preview_pickers_have_no_note():
+    srv = _server()
+    assert all("note" not in p for p in srv.plates(60))
+    assert "note" not in srv.public_plate(srv.with_note({**srv.plates(366)[365]}))

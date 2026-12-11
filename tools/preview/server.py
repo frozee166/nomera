@@ -26,6 +26,13 @@ import rarity as rr  # noqa: E402
 import region_rules  # noqa: E402
 import regions_data  # noqa: E402  (названия регионов для склада, чистый справочник)
 from cars_data import public_views  # noqa: E402  (тот же формат views, что у боевого API)
+from services import plate_notes  # noqa: E402  (шаг 18З: описание номера, чистая функция и data-файл)
+
+
+def with_note(row: dict) -> dict:
+    """Шаг 18З: поле note, как у боевого API (склад, номера игрока, рынок, поиск, история).
+    Ключи стенда синтетические, поэтому описание считается по display."""
+    return plate_notes.with_note(row, row["country"], row["display"])
 
 # Project data files read by this isolated server: car catalog and (step 20) cosmetics catalog.
 CATALOG = json.loads((ROOT / "data" / "cars_catalog.json").read_text(encoding="utf-8"))["cars"]
@@ -181,11 +188,11 @@ def inventory_rows(base: list[dict], st: dict) -> list[dict]:
         if plate["id"] in st["deleted_plates"]:
             continue
         listed = i % 11 == 5
-        rows.append({**plate, "source": plate.get("source") or INV_SOURCES[i % len(INV_SOURCES)],
+        rows.append(with_note({**plate, "source": plate.get("source") or INV_SOURCES[i % len(INV_SOURCES)],
                      "pinned": plate["id"] in st["pinned"], "installed": plate["id"] in installed,
                      "region_name": REGION_NAMES.get((plate["country"], plate.get("region"))),
                      "listed": listed, "price": 300 + i * 25 if listed else None,
-                     "listing_id": f"inv-listing-{i}" if listed else None})
+                     "listing_id": f"inv-listing-{i}" if listed else None}))
     return sorted(rows, key=lambda r: -st["pinned"].get(r["id"], 0))
 
 
@@ -228,12 +235,12 @@ def player_plate_rows(pid: int, n: int, likes_state: dict) -> list[dict]:
         liked = likes_state.get(("plate", pid_), None)
         base_likes = (i * 13) % 17 if i % 4 else 0
         likes = base_likes + (1 if liked else 0)
-        rows.append({**public_plate({**base, "id": pid_}),
+        rows.append(with_note({**public_plate({**base, "id": pid_}),
                      "region_name": REGION_NAMES.get((base["country"], base.get("region"))),
                      "pinned": i in (4, 9), "_pin_order": {4: 2, 9: 1}.get(i, 0), "_i": i,
                      "state": "market" if i % 11 == 5 else "car" if i % 9 == 4 else "free",
                      "likes": likes, "liked_by_me": bool(liked),
-                     "rarity_rank": RARITIES.index(base["rarity"]) if base["rarity"] in RARITIES else 0})
+                     "rarity_rank": RARITIES.index(base["rarity"]) if base["rarity"] in RARITIES else 0}))
     return rows
 
 
@@ -552,14 +559,14 @@ def listing_rows(n: int, mine: bool = False) -> list[dict]:
     for i in range(n):
         p = ps[i]
         listing_id = f"{'my-' if mine else ''}listing-{i+1}"
-        result.append({**p, "id": listing_id, "listing_id": listing_id,
+        result.append(with_note({**p, "id": listing_id, "listing_id": listing_id,
                        "seller_id": PLAYER_ID if mine else PLAYER_ID + 2 + i % 5,
                        "seller_nickname": "Demo_Racer" if mine else NAMES[1 + i % 5],
                        "seller_avatar": "car", "seller_level": 5 + i % 20,
                        "seller_tag": None if mine or i % 3 else ("tag_collector", "tag_driver")[i // 3 % 2],
                         "price": 250 + (i % 30) * 125, "is_mine": mine,
                         "is_favorite": i % 4 == 0,
-                       "created_at": "2026-12-05T12:00:00+00:00", "status": "active"})
+                       "created_at": "2026-12-05T12:00:00+00:00", "status": "active"}))
     return result
 
 
@@ -1535,7 +1542,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if path == "market/cancel": return self._json({"ok": True, "listing_id": body.get("listing_id"), "plate": plates(1)[0]})
         if path == "market/favorite": return self._json({"is_favorite": True})
         if path == "market/list": return self._json({"ok": True, "listing": listing_rows(1)[0], "price": body.get("price", 500), "fee": 25, "payout": 475})
-        if path == "plates/lookup": return self._json({"exists": True, "owner_id": PLAYER_ID + 2, "owner_nickname": "GoldDriver", "owner_level": 15, **plates(1)[0]})
+        if path == "plates/lookup": return self._json(with_note({"exists": True, "owner_id": PLAYER_ID + 2, "owner_nickname": "GoldDriver", "owner_level": 15, **plates(366)[365]}))   # А365ВС 77: ручное описание
 
         if path == "top/me":
             with SCENARIO_STATE_LOCK:
@@ -1605,7 +1612,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
                     inv = inventory_rows([x for x in plates(normal) if x["display"] not in owned_displays] + owned_plates,
                                          preview_state)
                     pin_order = dict(preview_state["pinned"])
-                rows = [{**public_plate(x), "region_name": x["region_name"], "pinned": x["pinned"],
+                rows = [{**public_plate(x), **({"note": x["note"]} if "note" in x else {}),
+                         "region_name": x["region_name"], "pinned": x["pinned"],
                          "_pin_order": pin_order.get(x["id"], 0), "_i": i,
                          "state": "market" if x["listed"] else "car" if x["installed"] else "free",
                          "likes": (i * 13) % 17 if i % 4 else 0, "liked_by_me": False,
@@ -1738,8 +1746,10 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 return self._json({"error": "Некорректный курсор."}, 400)
             more = offset + limit < len(periods)
             country, _, key = owners_plate_id.partition(":")
+            note = plate_notes.note_for(country, _sample_display(country, idx)[0]) if country in rr.COUNTRIES else None
             return self._json({
-                "plate": {"id": owners_plate_id, "country": country, "display": key, "rarity": "rare", "region": None, "region_name": None},
+                "plate": {"id": owners_plate_id, "country": country, "display": key, "rarity": "rare", "region": None,
+                          "region_name": None, **({"note": note} if note else {})},
                 "current": {"state": "market" if idx % 11 == 5 else "stash", "owner": me},
                 "owners_count": len({p["owner"]["id"] for p in periods}), "periods_count": len(periods),
                 "items": periods[offset:offset + limit], "earlier_unknown": unknown and not more,

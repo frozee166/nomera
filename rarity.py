@@ -167,30 +167,42 @@ def _parse(country: str, plate: str):
     return digits, letters, region
 
 
+def parse(country: str, plate: str) -> tuple:
+    """Публичный разбор номера: (цифры, свободные буквы латиницей, регион|None).
+    Неверный формат -> ValueError. Используют описания номеров (шаг 18З)."""
+    return _parse(country, plate)
+
+
 # ============================ ПРАВИЛА ПО ЦИФРАМ ============================
 
 def _has_pair(d: str) -> bool:
     return any(d[i] == d[i + 1] for i in range(len(d) - 1))
 
 
-def _has_triple(d: str) -> bool:
+# has_triple, is_ladder, is_round, is_mirror — публичные: ими же пользуются описания номеров
+# (services/plate_notes.py, шаг 18З), чтобы шаблоны не расходились с правилами редкости.
+def has_triple(d: str) -> bool:
     return any(d[i] == d[i + 1] == d[i + 2] for i in range(len(d) - 2))
 
 
-def _is_ladder(d: str) -> bool:
+def is_ladder(d: str) -> bool:
     steps = {int(d[i + 1]) - int(d[i]) for i in range(len(d) - 1)}
     return steps == {1} or steps == {-1}
 
 
-def _is_round(d: str) -> bool:
+def is_round(d: str) -> bool:
     return d[0] != "0" and set(d[1:]) == {"0"}  # 100, 500, 3000
+
+
+def is_mirror(d: str) -> bool:
+    return d == d[::-1]  # 121, 303, 1221
 
 
 def _digits_rarity(d: str) -> str:
     """Редкость только по цифрам."""
-    if d in LEGENDARY_DIGITS[len(d)] or _is_round(d) or (len(d) == 4 and len(set(d)) == 1):
+    if d in LEGENDARY_DIGITS[len(d)] or is_round(d) or (len(d) == 4 and len(set(d)) == 1):
         return "legendary"
-    if _has_triple(d) or d == d[::-1] or _is_ladder(d):
+    if has_triple(d) or is_mirror(d) or is_ladder(d):
         return "epic"
     if _has_pair(d):
         return "rare"
@@ -239,7 +251,7 @@ def classify(country: str, plate: str) -> str:
     result = digit_r
     if pair or uni or reg in ("beauty", "capital"):
         result = _max_rarity(result, "rare")
-    if uni and (digit_r == "legendary" or (_has_triple(digits) and reg in ("capital", "none"))):
+    if uni and (digit_r == "legendary" or (has_triple(digits) and reg in ("capital", "none"))):
         result = "mythic"
     return result
 
@@ -266,7 +278,7 @@ def _build_digit_pools(n: int) -> dict:
         d = str(i).zfill(n)
         r = _digits_rarity(d)
         pools[r].append(d)
-        if _has_triple(d):
+        if has_triple(d):
             pools["triple_any"].append(d)
             if r == "epic":
                 pools["triple_epic"].append(d)

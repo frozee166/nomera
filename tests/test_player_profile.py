@@ -10,6 +10,7 @@ from fastapi import HTTPException
 import cars_data
 import game_config as gc
 import issuing
+import plate_notes_data
 import rarity as rr
 from history_fakes import FakeDB
 from routes import inventory as inv_route
@@ -219,8 +220,11 @@ def test_player_plates_fields_states_and_pinned_first(db):
     assert by[_pid(free)]["state"] == "free" and by[_pid(market)]["state"] == "market"
     assert by[_pid(car)]["state"] == "car" and by[_pid(pinned)]["pinned"] is True
     item = by[_pid(free)]
+    # шаг 18З: у «010» есть описание (зеркальные цифры) — поле note; у «011» описания нет
     assert set(item) == {"id", "display", "country", "rarity", "region", "region_name", "pinned",
-                         "state", "likes", "liked_by_me"}
+                         "state", "likes", "liked_by_me", "note"}
+    assert item["note"] == plate_notes_data.auto_text("mirror")
+    assert "note" not in by[_pid(market)]
     assert item["region_name"] == "Москва" and "created_at" not in item and "owner_id" not in item
     assert d["total"] == 4 and d["counts"]["total"] == 4 and d["counts"]["rare"] == 2
     assert d["is_me"] is False and plates_of(ME)["is_me"] is True
