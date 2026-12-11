@@ -3,8 +3,6 @@
 """
 from datetime import datetime, timedelta, timezone
 
-import pytest
-
 import rarity as rr
 from routes import bonus, tasks
 from timeutil import moscow_day, next_reset, prev_day, seconds_until_reset

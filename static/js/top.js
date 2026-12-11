@@ -356,11 +356,8 @@ function renderRules() {
 }
 
 /* ---------- Карточка игрока ---------- */
-// Строка блокировки под ником (шаг 16): флаги приходят из GET /api/top/player/{id}
-// Профиль игрока (шаг 17) заменил старую карточку «Место N по очкам». Имена оставлены:
-// их вызывают топ (подиум, строки, поиск) и другие экраны.
-export function openPlayerById(id, kind = 'score') { return openPlayerProfile(id, kind); }
-export function openPlayerCard(it, kind) { return openPlayerProfile(it?.id, kind); }
+// Профиль игрока (шаг 17, player-profile.js) открывается из подиума, строк и поиска топа
+function openPlayerCard(it, kind) { return openPlayerProfile(it?.id, kind); }
 
 /* ---------- Поиск игрока ---------- */
 function openSearch() {

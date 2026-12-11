@@ -1,5 +1,5 @@
 """Топ игроков: GET /api/top, GET /api/top/me, GET /api/top/search,
-GET|POST /api/top/featured (устарело, заглушки), GET /api/top/plates.
+GET /api/top/plates.
 Машина и номер в карточках — машина профиля игрока (шаг 13А, routes/profile.py).
 
 Рейтинги: «По очкам» (users.score, считается services/score.py), «По лаврам» (users.laurels),
@@ -104,9 +104,6 @@ def _card(doc: dict, place: int, field: str) -> dict:
         "duel_wins": doc.get("duel_wins") or 0,
         "duel_losses": doc.get("duel_losses") or 0,
         "duel_winrate": round((doc.get("duel_winrate") or 0) * 100, 1),  # проценты
-        # Устарело (шаг 13А): номер для топа больше не выбирается и не показывается.
-        # Ключ остаётся всегда null, чтобы старые клиенты в кеше телефонов не падали
-        "featured": None,
         "_tid": doc["telegram_id"],
     }
 
@@ -329,26 +326,6 @@ async def top_player(user_id: int, kind: str = "score", tg: dict = Depends(get_c
     out["liked_by_me"] = liked
     out["cars_count"] = await get_garage().count_documents({"user_id": user_id})
     return out
-
-
-# ---------- Номер для показа в топе: устарело (шаг 13А) ----------
-# В топе показывается номер, установленный на машину профиля. Эндпоинты оставлены заглушками
-# для старых клиентов в кеше телефонов. Данные users.featured не удаляются (их по-прежнему
-# сбрасывает services/score.py), но нигде не показываются.
-ERR_FEATURED_GONE = ("Номер для топа больше не выбирается: в топе показывается номер "
-                     "с машины в профиле. Поставьте машину в профиль в гараже.")
-
-
-@router.get("/top/featured")
-async def get_featured(tg: dict = Depends(get_current_user)):
-    """Устарело: всегда {"featured": null}."""
-    return {"featured": None}
-
-
-@router.post("/top/featured")
-async def set_featured(tg: dict = Depends(get_current_user)):
-    """Устарело: выбор номера для топа отключён."""
-    raise HTTPException(410, ERR_FEATURED_GONE)
 
 
 # ---------- Топ номеров ----------

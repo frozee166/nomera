@@ -556,7 +556,7 @@ async def trade_accept(trade_id: str, tg: dict = Depends(get_current_user)):
             publish_balance(uid, tc.TX_TYPE_LAURELS),
         )
     await publish_trade_update(str(tid), "accepted", out["from_id"], uid)
-    # Очки коллекции обоих (после коммита). Заодно сбрасывается users.featured, если номер ушёл
+    # Очки коллекции обоих (после коммита)
     await asyncio.gather(safe_recalc_score(uid), safe_recalc_score(out["from_id"]))
     me = await users.find_one({"telegram_id": uid}, {"laurels": 1})
     return {"ok": True, "status": "accepted", "gave": t["want_plates"], "got": t["give_plates"],

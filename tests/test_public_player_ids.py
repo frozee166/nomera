@@ -80,7 +80,7 @@ def test_preview_top_player_uses_garage_car_and_sibling_public_plate():
     assert player["car"]["plate"] == ns["CATALOG"][1]["plate"]
     assert player["car_plate"] == ns["public_plate"](installed)
     assert set(player["car_plate"]) == {"id", "display", "country", "rarity", "region"}
-    assert player["featured"] is None
+    assert "featured" not in player
     assert player["profile_car_view"] in {"front", "rear", "angle"}
 
 

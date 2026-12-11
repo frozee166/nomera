@@ -64,4 +64,4 @@ TOP_PLATES_LIMIT_DEFAULT = 50
 TOP_PLATES_LIMIT_MAX = 100
 TOP_SEARCH_MIN_LEN = 2
 TOP_SEARCH_LIMIT = 10
-TOP_RATE_LIMIT_PER_SECOND = 5   # запросов /me, /search, /featured в секунду на пользователя
+TOP_RATE_LIMIT_PER_SECOND = 5   # запросов /me, /search в секунду на пользователя

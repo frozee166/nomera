@@ -308,10 +308,11 @@ def test_top_format_matches_profile_endpoint(db):
     assert {k: card[k] for k in out} == out
 
 
-def test_top_public_card_keeps_featured_key_as_null():
+def test_top_public_card_has_no_featured_key():
+    # Шаг 19: устаревшее поле users.featured удалено, в карточке его больше нет
     card = top_route._card({"telegram_id": 5, "nickname": "N", "avatar": "car", "xp": 0,
                             "featured": {"display": "А001АА 77"}}, 1, "score")
-    assert card["featured"] is None
+    assert "featured" not in card
     assert "_duel_car_id" not in card
 
 
@@ -382,8 +383,7 @@ def test_duel_side_has_profile_view_only_for_profile_car(db):
     assert duels_route._side(full["car_id"], None, 0.0, None)["profile_car_view"] is None
 
 
-# ---------- заглушки номера для топа ----------
-def test_featured_endpoints_are_stubs():
-    assert asyncio.run(top_route.get_featured({"id": UID})) == {"featured": None}
-    err = _error(lambda: asyncio.run(top_route.set_featured({"id": UID})))
-    assert err.status_code == 410 and "больше не выбирается" in err.detail
+# ---------- номер для топа удалён (шаг 19) ----------
+def test_featured_endpoints_removed():
+    paths = {getattr(r, "path", "") for r in top_route.router.routes}
+    assert not any(p.endswith("/top/featured") for p in paths)

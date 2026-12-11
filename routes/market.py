@@ -428,8 +428,7 @@ async def market_buy(body: ListingIdIn, request: Request, tg: dict = Depends(get
         await publish_balance(res["seller_id"], "market_sale", res["seller_laurels"])
     await publish_market_sold(res["seller_id"], _public_plate(listing), res["price"])
 
-    # Очки коллекции обоих участников, уже после коммита сделки. Для продавца заодно
-    # сбрасывается users.featured, если проданный номер был «номером для топа»
+    # Очки коллекции обоих участников, уже после коммита сделки
     await asyncio.gather(safe_recalc_score(uid), safe_recalc_score(res["seller_id"]))
 
     bot = getattr(request.app.state, "bot", None)

@@ -9,7 +9,6 @@ import { likeCount } from './likes.js';
 
 const LAU = laurel();
 const G = { box: null, items: [], busy: false, req: 0, profileId: null };
-const idOf = (it) => it.id ?? it.plate_id;
 const find = (id) => G.items.find((x) => cid(x.car) === id);
 
 /* ---------- Вход / выход ---------- */

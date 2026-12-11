@@ -27,7 +27,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pct = (x) => String(+Number(x).toFixed(2)).replace('.', ',');
 const plural = (n, f) => { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? f[2] : b > 1 && b < 5 ? f[1] : b === 1 ? f[0] : f[2]; };
 const nums = (n) => `${n} ${plural(n, ['номер', 'номера', 'номеров'])}`;
-const idOf = (it) => it.id ?? it.plate_id;
 const rname = (r) => RARITY[r]?.name ?? r;
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const maxN = () => U.cfg?.max_plates ?? 50;

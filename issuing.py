@@ -18,7 +18,7 @@ from pymongo.write_concern import WriteConcern
 import game_config as gc
 import rarity as rr
 import region_rules
-from db import get_client, get_plate_reservations, get_plates, get_users
+from db import get_client, get_plate_reservations, get_plates
 
 _rng = random.SystemRandom()
 log = logging.getLogger("nomer-club.issuing")

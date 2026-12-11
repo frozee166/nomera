@@ -19,7 +19,6 @@ POST /api/likes {kind: "player"|"plate"|"car", target, liked: true|false} -> {ki
     в любую сторону запрещён (403 с причиной); снять уже поставленный можно всегда.
 Карточка профиля — GET /api/top/player/{id} (routes/top.py): likes, liked_by_me, cars_count."""
 import math
-import re
 import time
 from collections import deque
 from datetime import datetime, timezone
@@ -30,11 +29,10 @@ from pydantic import BaseModel
 import cars_data
 import game_config as gc
 import issuing as iss
-import rarity as rr
 import region_rules
 from auth import get_current_user
 from db import get_car_listings, get_garage, get_plates, get_users
-from services import blocks, car_items, likes
+from services import blocks, car_items, likes, plate_filters
 
 router = APIRouter(prefix="/api", tags=["players"])
 
@@ -91,24 +89,14 @@ async def player_plates(
     _rate_limit("plates", uid, gc.PROFILE_RATE_LIMIT_PER_SECOND)
     if sort not in SORTS:
         raise HTTPException(400, "Неизвестная сортировка. Доступны: rarity, likes.")
-    if rarity is not None and rarity not in rr.RARITY_RANK:
-        raise HTTPException(400, "Неизвестная редкость.")
-    if country is not None and country not in rr.COUNTRIES:
-        raise HTTPException(400, "Неизвестная страна.")
+    if err := plate_filters.filter_error(rarity, country):
+        raise HTTPException(400, err)
     if await get_users().find_one({"telegram_id": user_id}, {"_id": 1}) is None:
         raise HTTPException(404, ERR_PLAYER)
     page = max(1, page)
     per_page = min(gc.PROFILE_PLATES_PER_PAGE_MAX, max(1, per_page))
 
-    flt: dict = {"owner_id": user_id}
-    if rarity:
-        flt["rarity"] = rarity
-    if country:
-        flt["country"] = country
-    if q:
-        norm = rr.normalize_text(q[:32])  # кириллица/латиница в поиске равнозначны
-        if norm:
-            flt["key"] = {"$regex": re.escape(norm)}
+    flt = plate_filters.owner_filter(user_id, rarity, country, q, q_max=32)
 
     order = [("pinned_at", -1)]
     if sort == "likes":
@@ -133,12 +121,7 @@ async def player_plates(
         "liked_by_me": pid in mine,
     } for d, pid in zip(docs, ids)]
 
-    counts = {r: 0 for r in rr.RARITIES}
-    async for row in plates.aggregate([{"$match": {"owner_id": user_id}},
-                                       {"$group": {"_id": "$rarity", "n": {"$sum": 1}}}]):
-        if row["_id"] in counts:
-            counts[row["_id"]] = row["n"]
-    counts["total"] = sum(counts.values())
+    counts = await plate_filters.rarity_counts(plates, user_id)
 
     return {"items": items, "page": page, "per_page": per_page, "total": total,
             "pages": max(1, math.ceil(total / per_page)), "counts": counts,

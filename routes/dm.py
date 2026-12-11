@@ -13,7 +13,6 @@ import issuing as iss
 from auth import get_current_user
 from db import get_blocks, get_dm_messages, get_dm_threads, get_users
 from services import dm_rules as rules
-from services.moderation import clean_text
 from timeutil import moscow_day
 
 log = logging.getLogger("nomer-club.dm")

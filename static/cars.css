@@ -119,8 +119,6 @@
   color:var(--gold);background:rgba(220,192,128,.12);border:1px solid var(--gold-dark);white-space:nowrap}
 .g-prof svg{width:13px;height:13px;fill:var(--gold);stroke:none}
 .g-card .g-prof{position:absolute;top:10px;left:10px;z-index:2}
-.gw-prof{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
-.gw-prof .btn{margin:0;flex:1}
 .g-note{margin:14px 4px 0;font-size:12px;line-height:1.4;color:var(--text-dim)}
 
 /* ---------- Покупка: вспышка и конфетти из снежинок ---------- */

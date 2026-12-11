@@ -401,8 +401,3 @@ function renderList(ctx) {
   ctx.box.querySelectorAll('.tr-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === 'incoming'));
   loadPage(ctx, true);
 }
-
-export function openTradeFor(player, source = '') {
-  if (!player?.id) { toast('Не удалось определить игрока.'); return; }
-  document.dispatchEvent(new CustomEvent('screen', { detail: { name: 'trades', player: { id: player.id, nickname: player.nickname, avatar: player.avatar, level: player.level }, source } }));
-}

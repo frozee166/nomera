@@ -2,7 +2,6 @@
 import asyncio
 import logging
 import math
-import re
 import time
 import uuid
 from collections import deque
@@ -23,7 +22,7 @@ from db import get_listings, get_plate_reservations, get_plates, get_users, log_
 from issuing import generate_pending_plate, public_plate, run_tx
 from services.antiskip_rules import (make_pending, parse_plate, pending_for_claim,
                                      pending_status, replacement_error, request_mode)
-from services import history
+from services import history, plate_filters
 from services.score import recalc_score
 from services.timing import Stages
 from routes import tasks
@@ -547,19 +546,9 @@ async def inventory(
     listed=true — только выставленные на рынок, listed=false — только не выставленные."""
     page = max(1, page)
     per_page = min(100, max(1, per_page))
-    flt: dict = {"owner_id": tg["id"]}
-    if rarity:
-        if rarity not in rr.RARITY_RANK:
-            raise HTTPException(400, "Неизвестная редкость.")
-        flt["rarity"] = rarity
-    if country:
-        if country not in rr.COUNTRIES:
-            raise HTTPException(400, "Неизвестная страна.")
-        flt["country"] = country
-    if q:
-        norm = rr.normalize_text(q)  # кириллица/латиница в поиске равнозначны
-        if norm:
-            flt["key"] = {"$regex": re.escape(norm)}
+    if err := plate_filters.filter_error(rarity or None, country or None):
+        raise HTTPException(400, err)
+    flt = plate_filters.owner_filter(tg["id"], rarity, country, q)
     if listed is True:
         flt["listed"] = True
     elif listed is False:
@@ -604,12 +593,7 @@ async def inventory(
         })
 
     # Счётчики по всему складу (без учёта фильтров), чтобы вкладки показывали числа
-    counts = {r: 0 for r in rr.RARITIES}
-    async for row in plates.aggregate([{"$match": {"owner_id": tg["id"]}},
-                                       {"$group": {"_id": "$rarity", "n": {"$sum": 1}}}]):
-        if row["_id"] in counts:
-            counts[row["_id"]] = row["n"]
-    counts["total"] = sum(counts.values())
+    counts = await plate_filters.rarity_counts(plates, tg["id"])
 
     return {
         "items": items, "page": page, "per_page": per_page, "total": total,

@@ -472,7 +472,7 @@ def players(n: int) -> list[dict]:
                        "is_vip": i % 3 == 1, "is_me": i == 0, "value": 40000 - i * 113,
                        "score": 40000 - i * 113, "plates_count": max(1, 60 - i % 45),
                        "total_spins": 2000 - i * 7, "duel_wins": max(0, 40 - i), "duel_losses": i % 17,
-                       "duel_winrate": round(max(0, 0.8 - i * .003) * 100, 1), "featured": None,
+                       "duel_winrate": round(max(0, 0.8 - i * .003) * 100, 1),
                        "car": car_public(model, owned=True) if model else None,
                        "car_plate": public_plate(plate) if model else None,
                        "profile_car_view": ("front" if auto else profile_view(model, ("front", "rear", "angle")[i % 3])) if model else None,
@@ -924,12 +924,12 @@ class PreviewHandler(BaseHTTPRequestHandler):
                     own[field] = preview_state[field]
 
         get_paths = {"me", "info/odds", "spin/status", "antiskip", "inventory", "market/listings", "market/my", "market/history",
-                     "market/favorites", "plates/lookup", "spin/regions", "top", "top/me", "top/search", "top/featured", "top/plates",
+                     "market/favorites", "plates/lookup", "spin/regions", "top", "top/me", "top/search", "top/plates",
                      "cars", "garage", "duels/config", "duels/state", "duels/history", "trades/config", "trades/summary",
                      "trades/incoming", "trades/outgoing", "dm/summary", "dm/threads", "friends", "bonus/daily", "tasks",
                      "snowflake/status", "admin/me", "market/cars/listings", "market/cars/my"}
         post_paths = {"spin", "spin/claim", "antiskip", "antiskip/preview", "antiskip/remove",
-                      "profile", "register", "top/featured", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
+                      "profile", "register", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
                       "garage/plate", "garage/plate/remove", "profile/car", "duels/preview", "duels/defense", "duels/start", "trades/create",
                       "trades/notify", "dm/send", "dm/hide", "dm/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch",
                       "workshop/craft", "upgrader/preview", "upgrader/run", "inventory/pin", "inventory/delete", "likes",
@@ -1440,11 +1440,6 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 score, count = preview_state["score"], preview_state["plates_count"]
             return self._json({"ok": True, "id": pid, "uninstalled_car_id": None, "score": score,
                                "plates_count": count})
-        if path == "top/featured":   # устарело (шаг 13А): заглушки, как в routes/top.py
-            if method == "POST":
-                return self._json({"error": "Номер для топа больше не выбирается: в топе показывается номер "
-                                            "с машины в профиле. Поставьте машину в профиль в гараже."}, 410)
-            return self._json({"featured": None})
         if path == "top/plates": return self._json(page([] if empty else plates(180 if scenario == "long" else 50), query, 50))
         if path == "cars":
             with SCENARIO_STATE_LOCK:

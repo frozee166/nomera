@@ -5,10 +5,7 @@ recalc_score(user_id) считает значения заново из колл
 вызывать сколько угодно раз: результат всегда соответствует текущему складу.
 Вызывать ПОСЛЕ изменения склада и лучше ПОСЛЕ фиксации транзакции (не внутри неё):
 прокрутка, покупка/продажа (оба участника), крафт, апгрейд. user_id — telegram_id,
-тот же, что хранится в plates.owner_id.
-
-Заодно функция сбрасывает «номер для топа» (users.featured), если номера больше нет
-у игрока (продан или сожжён)."""
+тот же, что хранится в plates.owner_id."""
 import logging
 
 import game_config as gc
@@ -35,21 +32,16 @@ async def _collection(user_id: int, session=None) -> tuple[int, int]:
 async def recalc_score(user_id: int, session=None) -> dict | None:
     """Пересчитывает и сохраняет score и plates_count. Возвращает
     {"score", "plates_count"} или None, если профиля нет. Бросает исключения БД."""
-    users, plates = get_users(), get_plates()
+    users = get_users()
     result = None
     for _ in range(3):
         score, count = await _collection(user_id, session)
 
-        user = await users.find_one({"telegram_id": user_id}, {"featured": 1}, session=session)
-        if user is None:
+        res = await users.update_one({"telegram_id": user_id},
+                                     {"$set": {"score": score, "plates_count": count}},
+                                     session=session)
+        if res.matched_count == 0:
             return None
-        upd: dict = {"$set": {"score": score, "plates_count": count}}
-        feat = user.get("featured")
-        if feat and not await plates.find_one(
-                {"owner_id": user_id, "country": feat.get("country"), "key": feat.get("key")},
-                {"_id": 1}, session=session):
-            upd["$unset"] = {"featured": ""}  # номер продан или сожжён
-        await users.update_one({"telegram_id": user_id}, upd, session=session)
         result = {"score": score, "plates_count": count}
 
         # Проверка: если склад изменился во время расчёта (параллельная операция),
