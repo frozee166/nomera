@@ -96,6 +96,27 @@
 /* Тема игрока (шаг 20, заготовка): акцент темы (params.accent → --th-accent) подсвечивает рамку шапки */
 .pp-hero[style*="--th-accent"]{border-color:var(--th-accent)}
 
+/* Шаг 22: баннер темы в шапке профиля. Картинка 16:9 сверху во всю ширину, проявляется после load (.on, api.js);
+   затемнение снизу и по краям переходит в фон карточки; ник, тег, уровень и место — на подложке.
+   Отступ сверху (% от ширины) открывает картинку; при ошибке картинки has-banner снимается — нынешний вид. */
+.pp-hero.has-banner{padding-top:30%}
+.pp-banner,.pp-shade{position:absolute;left:0;top:0;width:100%;aspect-ratio:16/9;pointer-events:none}
+.pp-banner{display:block;height:auto;object-fit:cover;opacity:0;transition:opacity .35s ease}
+.pp-banner.on{opacity:1}
+.pp-shade{background:linear-gradient(180deg,rgba(20,24,20,.10) 0,rgba(20,24,20,.28) 38%,rgba(32,36,32,.86) 80%,var(--card) 100%),
+  linear-gradient(90deg,rgba(20,24,20,.6) 0,rgba(20,24,20,0) 24%,rgba(20,24,20,0) 76%,rgba(20,24,20,.6) 100%)}
+.pp-hero:not(.has-banner) .pp-shade{display:none}
+.pp-hero.has-banner>:not(.pp-banner):not(.pp-shade){position:relative;z-index:1}
+.pp-hero.has-banner .pp-who{margin:-7px -8px -8px;padding:7px 8px 8px;border-radius:var(--radius-card);background:rgba(18,21,18,.66);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);box-shadow:0 0 0 1px rgba(255,255,255,.05) inset}
+.pp-hero.has-banner .pp-nm{text-shadow:0 1px 3px rgba(0,0,0,.7)}
+.pp-hero.has-banner .pp-ava{box-shadow:0 0 0 3px rgba(18,21,18,.7),0 0 18px #e8c07a40}
+
+/* Свой мягкий фон темы (applySoftTheme: «Оформление» и свой профиль): картинка сильно приглушена
+   и уходит в фон экрана; не загрузилась — виден обычный фон */
+.th-soft,.modal.full .mcard.th-soft{background:linear-gradient(180deg,rgba(20,24,20,.80) 0,rgba(20,24,20,.90) 35%,var(--bg) 70%) no-repeat,
+  var(--th-img) center top/100% auto no-repeat,var(--bg)}
+
 /* Экран «Оформление» (шаг 20, looks.js) */
 .lk .sub-p{margin-bottom:12px}
 .lk-me{display:flex;align-items:center;gap:12px;padding:12px 14px}
@@ -126,5 +147,27 @@
 .lk-btn{margin:0;padding:9px 6px;font-size:13px}
 .lk-btn.lk-off{color:var(--text-dim);border-color:var(--border)}
 .lk-buy-pv{display:grid;place-items:center;margin-top:12px}
+
+/* Шаг 22: вкладка «Тема». Миниатюра 16:9 — место задано заранее, картинка проявляется после load (.on) */
+.lk-th{position:relative;display:block;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:var(--radius-sm);
+  background:linear-gradient(160deg,var(--card-2),var(--bg-2));border:1px solid rgba(var(--rc-rgb),.45)}
+.lk-th img,.lk-thpv-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s ease}
+.lk-th img.on,.lk-thpv-img.on{opacity:1}
+.lk-item.th{cursor:pointer;padding-top:8px}
+.lk-item.th .lk-pv{height:auto}
+.lk-item.sel{box-shadow:0 0 0 2px var(--gold) inset}
+.lk-buy-pv .lk-th{width:min(260px,100%)}
+/* Предпросмотр выбранной темы: как шапка профиля — полная картинка, затемнение, ваш аватар и ник на подложке */
+.lk-thpv{position:relative;display:block;margin-top:14px;aspect-ratio:16/9;overflow:hidden;border-radius:var(--radius-panel);
+  border:1px solid var(--border);background:radial-gradient(120% 90% at 0 0,#2c3326 0,var(--card) 55%,var(--bg-2) 100%)}
+.lk-thpv .pp-shade{aspect-ratio:auto;height:100%}
+.lk-thpv:not(.has-banner) .pp-shade{display:none}
+.lk-thpv-id{position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:center;gap:10px;min-width:0;padding:7px 10px 7px 7px;
+  border-radius:var(--radius-card);background:rgba(18,21,18,.66);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.lk-thpv-id .lk-me-ava{width:44px;height:44px;padding:8px}
+.lk-thpv-who{display:grid;gap:3px;min-width:0;font-size:16px;font-weight:800}
+.lk-thpv-who .lk-me-nm{text-shadow:0 1px 3px rgba(0,0,0,.7)}
+.lk-thpv-cap{position:absolute;top:8px;left:8px;max-width:calc(100% - 16px);padding:3px 9px;border-radius:var(--radius-sm);
+  background:rgba(18,21,18,.72);font-size:11.5px;font-weight:800;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lk-buy .ask small{display:block;margin-top:6px;font-size:12px;color:var(--text-dim)}
 .lk-short{margin-top:10px;font-size:13px;font-weight:800;color:#ff9d94}

@@ -27,7 +27,7 @@ export const tagChip = (look) => {
 
 /* Тема игрока (шаг 20, заготовка): data-theme = id надетой темы или default; params.accent (#rgb/#rrggbb)
    — переменная --th-accent. Свой вид — на корне документа (applyTheme), чужой профиль — на .pp-hero
-   (themeAttrs в разметке). Картинок нет; оформление тем — в CSS по [data-theme="…"]. */
+   (themeAttrs в разметке). Картинка темы (шаг 22) — themeImg ниже: баннер .pp-banner в шапке профиля. */
 const HEX = /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i;
 const themeOf = (look) => {
   const th = look?.theme;
@@ -44,6 +44,34 @@ export const themeAttrs = (look) => {
   const t = themeOf(look);
   return `data-theme="${esc(t.id)}"${t.accent ? ` style="--th-accent:${t.accent}"` : ''}`;
 };
+
+/* Шаг 22: картинка темы. Путь строится по id (static/cosmetics/themes, README.txt там же):
+   <id>.webp 1280×720 — шапка профиля и предпросмотр, <id>_thumb.webp 480×270 — карточка «Оформления».
+   params.v (если есть) — версия для кеша. Нет темы — пустая строка (нынешний градиент). */
+const verQ = (v) => (v != null && /^[\w.-]{1,16}$/.test(String(v)) ? `?v=${encodeURIComponent(v)}` : '');
+export const themeImg = (theme, thumb = false) => (theme?.id
+  ? `/static/cosmetics/themes/${encodeURIComponent(theme.id)}${thumb ? '_thumb' : ''}.webp${verQ(theme.params?.v)}` : '');
+export const imgVer = verQ;
+
+/* Свой мягкий фон (--th-img, класс th-soft в profile.css): только «Оформление» и экран своего профиля */
+export function applySoftTheme(el, look) {
+  if (!el) return;
+  const src = themeImg(look?.theme);
+  el.classList.toggle('th-soft', !!src);
+  if (src) el.style.setProperty('--th-img', `url("${src}")`); else el.style.removeProperty('--th-img');
+}
+
+/* Картинки тем (класс th-fade): проявляются после load; битая убирается, у шапки снимается has-banner —
+   остаётся нынешний градиент. Фаза захвата: load и error картинок не всплывают. */
+document.addEventListener('load', (e) => {
+  if (e.target instanceof HTMLImageElement && e.target.classList.contains('th-fade')) e.target.classList.add('on');
+}, true);
+document.addEventListener('error', (e) => {
+  const t = e.target;
+  if (!(t instanceof HTMLImageElement) || !t.classList.contains('th-fade')) return;
+  t.closest('.has-banner')?.classList.remove('has-banner');
+  t.remove();
+}, true);
 
 const hf = tg?.HapticFeedback;
 export const haptic = {

@@ -109,7 +109,7 @@ WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_da
 - `spin.js`, `region.js`, `select-row.js`, `antiskip.js`, `festive.js`, `snowflake.js` — «Крутить» (барабан на rAF, раскладка без сдвигов), регион, строка-селектор, антискип, украшения.
 - `inventory.js`, `plate-history.js`, `plate-picker.js` — склад-лента, история номера, общий выбор номеров.
 - `player-profile.js`, `likes.js`, `top.js`, `odds.js` — профиль игрока (свой и чужой), лайки и `infoDialog`, топ, правила/шансы.
-- `looks.js` — экран «Оформление» (косметика: аватар, тег); тег у ника — `tagChip(look)`, тема — `applyTheme`/`themeAttrs` из `api.js`.
+- `looks.js` — экран «Оформление» (косметика: аватар, тема, тег); тег у ника — `tagChip(look)`, тема — `applyTheme`/`themeAttrs`, картинка темы `themeImg` (баннер `.pp-banner` в шапке профиля) и свой мягкий фон `applySoftTheme` из `api.js` (шаг 22). Аватар — `avatarSvg(id, size)` из `profile.js`: SVG или картинка `.ava-img` (битая → SVG «car»).
 - `market.js`, `market-sell.js`, `lookup.js`, `car-market.js`, `car-item.js` — рынок номеров и машин, карточка и окно машины.
 - `cars-shop.js`, `garage.js`, `car-view.js` (`renderCar`, `renderCarViewer`, `openModal`, `openStacked`), `quad.js` — машины и окна.
 - `plate.js`, `plate-svg.js` — `renderPlate` (SVG-модель знака в мм), размеры `lg`/`md`/`sm`, `compact`, `rolling`; `plateNote` — описание номера `.pl-note`.

@@ -41,6 +41,12 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 .ib.off{color:var(--text-dim)}
 .ava{border-radius:var(--radius-circle);border-color:var(--gold-dark);background:var(--card-2);padding:5px}
 .ava svg{width:100%;height:100%}
+/* Шаг 22: аватар-картинка (avatarSvg → img.ava-img) — одна круглая маска для всех мест показа:
+   рамка места остаётся, отступ под SVG снимается, картинка заполняет круг. Битая — SVG «car» (profile.js).
+   .tr-selected-player — строка, а не рамка: картинке свой размер, отступы строки не трогаем. */
+.ava-img{display:block;width:100%;height:100%;border-radius:var(--radius-circle);object-fit:cover;background:var(--bg-2)}
+:has(>img.ava-img):not(.tr-selected-player){padding:0!important}
+.tr-selected-player>.ava-img{width:38px;height:38px;flex:none}
 .shop{height:34px;padding:0 10px;border-radius:var(--radius-pill);background:var(--card);border:1px solid var(--gold-dark);
   display:flex;align-items:center;gap:5px;font-weight:800;font-size:13px;color:var(--gold);font-variant-numeric:tabular-nums}
 .shop svg{width:17px;height:17px;color:var(--gold)}

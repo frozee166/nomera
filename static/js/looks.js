@@ -4,19 +4,24 @@
    items[] = {id, type, title, rarity, price {kind, amount?}, available, for_car, owned, lock, equipped},
    lock — почему нельзя надеть (null — можно). Клиент ничего не считает, кроме подписи «не хватает лавров»
    в окне покупки (цена и баланс — оба из того же ответа).
-   Вкладки: только типы, где у игрока есть что показать. Тема и анимация номера — пока только слоты
-   (заготовка): на экране их нет. admin_only и снятые с выдачи предметы показываются, только если уже есть.
+   Вкладки: только типы, где у игрока есть что показать (Аватар, Тема, Тег). Анимация номера — пока только
+   слот (заготовка): на экране её нет. admin_only и снятые с выдачи предметы показываются, только если уже есть.
+   Шаг 22: аватары-картинки — через avatarSvg (profile.js). Вкладка «Тема»: сверху предпросмотр полной картинки
+   выбранной темы (нажатие на карточку; сначала — надетая) с вашим аватаром и ником, ниже карточки с миниатюрой
+   16:9 (lazy, место под картинку задано — раскладка не прыгает). Миниатюры остальных тем догружаются
+   в requestIdleCallback после первого показа экрана. Свой мягкий фон темы — на экране (applySoftTheme).
    API: GET /api/cosmetics, POST /api/cosmetics/buy {item_id}, POST /api/cosmetics/equip {type, item_id|null}.
    Ответ действий — то же состояние целиком; вид и баланс уходят в профиль (applyLook: шапка, «Мой профиль»). */
-import { api, esc, haptic, laurel, tagChip, toast } from './api.js';
-import { applyLook, avatarSvg, state as profileState } from './profile.js';
+import { api, applySoftTheme, esc, haptic, laurel, tagChip, themeImg, toast } from './api.js';
+import { applyLook, avatarSvg, setAvatarVersions, state as profileState } from './profile.js';
 import { RARITY } from './plate.js';
 import { openModal, closeAllModals } from './car-view.js';
 import { infoDialog } from './likes.js';
 import { sfx } from './sound.js';
 
-// Вкладки экрана по порядку. theme и plate_anim — слоты без показа (заготовка шага 20)
-const TABS = [['avatar', 'Аватар'], ['tag', 'Тег']];
+// Вкладки экрана по порядку. plate_anim — слот без показа (заготовка шага 20); тема — шаг 22
+const TABS = [['avatar', 'Аватар'], ['theme', 'Тема'], ['tag', 'Тег']];
+const idle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 400));
 const fmt = (n) => Number(n || 0).toLocaleString('ru-RU');
 
 /* Тексты ошибок по машинным кодам сервера (services/cosmetics.py); неизвестный код — текст сервера */
@@ -35,10 +40,10 @@ const CODE_TEXT = {
 const STALE = new Set(['already_owned', 'not_owned', 'need_vip', 'need_level', 'unavailable', 'not_found', 'not_for_sale', 'not_enough_laurels']);
 const errText = (e) => (e.code && CODE_TEXT[e.code]) || e.message;
 
-const L = { box: null, data: null, tab: null, busy: false, req: 0 };
+const L = { box: null, data: null, tab: null, busy: false, req: 0, sel: undefined, warmed: false };
 
 export function openLooks(box) {
-  Object.assign(L, { box, data: null, tab: null, busy: false });
+  Object.assign(L, { box, data: null, tab: null, busy: false, sel: undefined, warmed: false });
   box.innerHTML = `<div class="lk">
     <h1 class="h1 sm">Оформление</h1>
     <p class="sub-p">Так вас видят другие игроки: в профиле, топе, на рынке и в истории номеров.</p>
@@ -48,6 +53,7 @@ export function openLooks(box) {
 }
 
 export function closeLooks() {
+  applySoftTheme(L.box, null);   // контейнер общий для экранов «Ещё»: фон темы уходит вместе с экраном
   L.box = null; L.req++;
   closeAllModals();
 }
@@ -68,8 +74,35 @@ const body = () => L.box.querySelector('.lk-body');
 
 function setData(d) {
   L.data = d;
+  setAvatarVersions(d.items);   // params.v аватаров-картинок → ?v= в адресе
   applyLook(d);   // вид и баланс с сервера: шапка и «Мой профиль»
+  applySoftTheme(L.box, d.look);
   paint();
+  warmThumbs();
+}
+
+/* После первого показа: миниатюры видимых тем — в кеш браузера в простое (вкладка «Тема» откроется сразу) */
+function warmThumbs() {
+  if (L.warmed || !L.data) return;
+  L.warmed = true;
+  const srcs = (L.data.items || []).filter((it) => it.type === 'theme' && visible(it)).map((it) => themeImg(it, true));
+  idle(() => srcs.forEach((src) => { const im = new Image(); im.decoding = 'async'; im.src = src; }));
+}
+
+/* Тема для предпросмотра: выбранная нажатием, иначе надетая; нет ни той, ни другой — «Без темы» (нынешний фон) */
+function selTheme(list) {
+  return list.find((it) => it.id === L.sel) || list.find((it) => it.equipped) || null;
+}
+
+function themePreview(it) {
+  const d = L.data, nick = profileState.profile?.nickname ?? '';
+  const src = it ? themeImg(it) : '';
+  return `<div class="lk-thpv${src ? ' has-banner' : ''}" aria-label="Предпросмотр темы">
+    ${src ? `<img class="lk-thpv-img th-fade" src="${src}" alt="" decoding="async" draggable="false">` : ''}<i class="pp-shade" aria-hidden="true"></i>
+    <span class="lk-thpv-id"><span class="lk-me-ava">${avatarSvg(d.look?.avatar)}</span>
+      <span class="lk-thpv-who"><span class="lk-me-nm">${esc(nick)}</span>${tagChip(d.look)}</span></span>
+    <span class="lk-thpv-cap">${it ? `«${esc(it.title)}»${it.equipped ? ' · надета' : ''}` : 'Без темы — стандартный фон'}</span>
+  </div>`;
 }
 
 /* Показываем ли предмет игроку: admin_only и недоступные — только если уже есть */
@@ -100,13 +133,26 @@ function paint() {
     </div>
     ${tabs.length > 1 ? `<div class="pp-seg lk-tabs" role="tablist" style="grid-template-columns:repeat(${tabs.length},1fr)">${tabs.map(([t, label]) =>
     `<button class="pp-tab${t === L.tab ? ' on' : ''}" role="tab" aria-selected="${t === L.tab}" data-tab="${t}">${label}</button>`).join('')}</div>` : ''}
+    ${L.tab === 'theme' ? themePreview(selTheme(list)) : ''}
     <div class="lk-grid">${list.map(card).join('')}</div>`;
+}
+
+/* Нажатие на карточку темы: предпросмотр меняется на месте, без перерисовки экрана */
+function pickTheme(id) {
+  const list = (L.data?.items || []).filter((it) => it.type === 'theme' && visible(it));
+  if (!list.some((it) => it.id === id) || L.sel === id) return;
+  L.sel = id;
+  haptic.sel();
+  L.box.querySelector('.lk-thpv')?.insertAdjacentHTML('afterend', themePreview(selTheme(list)));
+  L.box.querySelector('.lk-thpv')?.remove();
+  L.box.querySelectorAll('.lk-item[data-pick]').forEach((el) => el.classList.toggle('sel', el.dataset.id === id));
 }
 
 /* Превью предмета: аватар — картинка, тег — плашка как у ника */
 function preview(it) {
   if (it.type === 'avatar') return `<span class="lk-ava">${avatarSvg(it.id)}</span>`;
   if (it.type === 'tag') return tagChip({ tag: it }).replace('tag-chip', 'tag-chip lg');
+  if (it.type === 'theme') return `<span class="lk-th"><img class="th-fade" src="${themeImg(it, true)}" alt="" loading="lazy" decoding="async" draggable="false"></span>`;
   return '';
 }
 
@@ -133,7 +179,9 @@ function stateOf(it) {
 
 function card(it) {
   const st = stateOf(it);
-  return `<article class="lk-item r-${esc(it.rarity)}${it.equipped ? ' on' : ''}" data-id="${esc(it.id)}">
+  const th = it.type === 'theme';
+  const sel = th && selTheme(L.data.items.filter((x) => x.type === 'theme' && visible(x)))?.id === it.id;
+  return `<article class="lk-item r-${esc(it.rarity)}${th ? ' th' : ''}${it.equipped ? ' on' : ''}${sel ? ' sel' : ''}" data-id="${esc(it.id)}"${th ? ' data-pick' : ''}>
     <div class="lk-pv">${preview(it)}</div>
     <div class="lk-info"><b>${esc(it.title)}</b><span class="lk-rar">${esc(RARITY[it.rarity]?.name ?? it.rarity)}</span></div>
     <div class="lk-foot">${st.chip}${st.btn}</div>
@@ -145,7 +193,9 @@ function onClick(e) {
   if (e.target.closest('[data-retry]')) { body().innerHTML = '<div class="loader">Загрузка…</div>'; load(); return; }
   const tab = e.target.closest('[data-tab]');
   if (tab) { if (tab.dataset.tab !== L.tab) { L.tab = tab.dataset.tab; haptic.sel(); paint(); } return; }
-  const b = e.target.closest('[data-act]'); if (!b || L.busy) return;
+  const b = e.target.closest('[data-act]');
+  if (!b) { const pk = e.target.closest('[data-pick]'); if (pk) pickTheme(pk.dataset.id); return; }
+  if (L.busy) return;
   const it = L.data?.items?.find((x) => x.id === b.closest('[data-id]')?.dataset.id);
   if (!it) return;
   haptic.tap();
@@ -179,6 +229,7 @@ async function equip(it, itemId) {
   try {
     const r = await api('/api/cosmetics/equip', { method: 'POST', body: { type: it.type, item_id: itemId } });
     if (!L.box) return;
+    if (it.type === 'theme' && itemId) L.sel = itemId;   // предпросмотр — на надетой теме
     setData(r);
     haptic.ok();
     toast(itemId ? `Надето: «${it.title}»` : `Снято: «${it.title}»`);

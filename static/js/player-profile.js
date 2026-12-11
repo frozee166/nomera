@@ -3,14 +3,16 @@
    друг над другом, «Назад» закрывает верхнее окно, одинаковые окна не повторяются).
    Данные: GET /api/top/player/{id}?kind= (карточка, флаги блокировки, лайки, число машин),
    GET /api/players/{id}/plates (номера игрока пачками по 30), POST /api/likes.
-   Шапка — место под тему игрока (data-theme, шаг 14); сейчас стандартный фон.
+   Шапка — тема игрока из look.theme (шаг 22): баннер .pp-banner (полная картинка) проявляется после load,
+   затемнение .pp-shade, подложка под ник; без темы или при ошибке картинки — нынешний градиент.
+   На своём профиле ещё мягкий фон темы на всём экране (applySoftTheme).
    Лайк обновляется сразу и откатывается при ошибке.
    Свой профиль (шаг 17Б, openMyProfile; вход — карточка «Мой профиль» на «Ещё»): лайки только числом,
    «Изменить профиль» (окно ника и аватара из profile.js), «Сменить машину» / «Мой гараж» (гараж, «Назад»
    возвращает сюда), у номеров «Закрепить / Открепить» (POST /api/inventory/pin), «История», «На складе».
    Шаг 18В: переключатель «Номера N | Машины M»; машины — GET /api/players/{id}/cars (закреплённые первыми),
    карточка открывает общее окно машины (car-item.js): лайк чужой машины, закрепление своей, история владения. */
-import { api, esc, haptic, tagChip, themeAttrs } from './api.js';
+import { api, applySoftTheme, esc, haptic, tagChip, themeAttrs, themeImg } from './api.js';
 import { openStashFor } from './inventory.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, plateNote, renderPlate, renderLargePlate, updatePlateSnow } from './plate.js';
 import { avatarSvg, openSheet, state as profileState } from './profile.js';
@@ -96,6 +98,7 @@ function build(id, kind) {
       const c = await api(`/api/top/player/${encodeURIComponent(id)}?kind=${kind}`);
       if (!m.el.isConnected) return;
       S.card = c; S.me = !!c.is_me;
+      if (S.me) applySoftTheme(scroller, c.look);   // свой мягкий фон темы — только на своём профиле (шаг 22)
       S.playerLike = { liked: !!c.liked_by_me, likes: c.likes || 0 };
       paint();
       loadPlates(true);
@@ -113,8 +116,10 @@ function build(id, kind) {
       tile(plural(c.plates_count || 0, ['Номер', 'Номера', 'Номеров']), c.plates_count || 0),
       tile(plural(c.cars_count || 0, ['Машина', 'Машины', 'Машин']), c.cars_count || 0)].filter(Boolean);
     const plate = c.car && c.car_plate;
-    return `<section class="pp-hero" ${themeAttrs(c.look)}>
-      <div class="pp-id"><span class="pp-ava">${avatarSvg(c.avatar)}</span>
+    const banner = themeImg(c.look?.theme);   // шаг 22: тема игрока — картинка-баннер; без неё нынешний градиент
+    return `<section class="pp-hero${banner ? ' has-banner' : ''}" ${themeAttrs(c.look)}>
+      ${banner ? `<img class="pp-banner th-fade" src="${banner}" alt="" decoding="async" draggable="false"><i class="pp-shade" aria-hidden="true"></i>` : ''}
+      <div class="pp-id"><span class="pp-ava">${avatarSvg(c.avatar, 'l')}</span>
         <span class="pp-who"><span class="pp-nick"><span class="pp-nm">${esc(c.nickname)}</span>${vip}</span>${c.look?.tag ? `<span class="pp-tag">${tagChip(c.look)}</span>` : ''}
           ${block}<span class="pp-lvl">Уровень ${esc(c.level)}</span>
           ${c.place != null ? `<span class="pp-place">Место ${fmtNum(c.place)} · по ${KIND_LABEL[kind]}</span>` : ''}</span>

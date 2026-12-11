@@ -1,5 +1,5 @@
 /* Профиль: состояние, шапка, карточка во вкладке «Ещё», окно регистрации/редактирования */
-import { $, api, esc, toast, haptic, soon, applyTheme } from './api.js';
+import { $, api, esc, toast, haptic, soon, applyTheme, imgVer } from './api.js';
 import { paintProfileCar } from './profile-car.js';
 
 export const state = { profile: null, badge: {}, isAdmin: false, tradeCount: 0, place: null };   // badge: точки-индикаторы по разделам
@@ -16,7 +16,24 @@ const AVATARS = {
   wheel: '<circle cx="24" cy="24" r="16"/><circle cx="24" cy="24" r="4"/><path d="M24 8v12M24 28v12M8 24h12M28 24h12"/>',
   trophy: '<path d="M14 8h20v12a10 10 0 01-20 0z"/><path d="M14 12H8v3a6 6 0 006 6M34 12h6v3a6 6 0 01-6 6M24 30v8M16 40h16"/>',
 };
-export const avatarSvg = (id) => `<svg viewBox="0 0 48 48">${AVATARS[id] || AVATARS.car}</svg>`;
+/* Аватар по id. Есть в AVATARS — SVG (бесплатные пресеты); иначе — аватар-картинка шага 22
+   (static/cosmetics/avatars): size 'l' — 512×512 (шапка профиля, «Мой профиль»), иначе _s 160×160
+   (списки, шапка приложения, «Оформление»). Круглая маска — общее правило .ava-img в style.css.
+   Битая картинка заменяется SVG «car» (обработчик ниже), рамка места остаётся того же размера. */
+const IMG_AVA = /^[a-z0-9_]{1,32}$/;
+const avaVer = new Map();   // id → params.v из каталога (GET /api/cosmetics, looks.js)
+export function setAvatarVersions(items) {
+  for (const it of items || []) if (it.type === 'avatar' && it.params?.v != null) avaVer.set(it.id, it.params.v);
+}
+const carSvg = () => `<svg viewBox="0 0 48 48">${AVATARS.car}</svg>`;
+export const avatarSvg = (id, size) => {
+  if (AVATARS[id] || typeof id !== 'string' || !IMG_AVA.test(id)) return `<svg viewBox="0 0 48 48">${AVATARS[id] || AVATARS.car}</svg>`;
+  const big = size === 'l';
+  return `<img class="ava-img" src="/static/cosmetics/avatars/${id}${big ? '' : '_s'}.webp${imgVer(avaVer.get(id))}" alt="" decoding="async"${big ? '' : ' loading="lazy"'} draggable="false">`;
+};
+document.addEventListener('error', (e) => {
+  if (e.target instanceof HTMLImageElement && e.target.classList.contains('ava-img')) e.target.outerHTML = carSvg();
+}, true);
 const iconSvg = (id) => `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${id}"></use></svg>`;
 
 const GAME_SECTIONS = [
@@ -33,7 +50,7 @@ const SOON_SECTIONS = [
 ];
 const ADMIN_SECTION = ['admin', 'Админ', 'admin'];   // в DOM только у админа (state.isAdmin)
 // Работающие разделы (остальные пока серые заглушки «Скоро»)
-const LIVE = { bonuses: 'Задания и награды', duels: 'Заезд на 402 метра', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд', trades: 'Предложения игроков', dm: 'Личная переписка', looks: 'Аватар и тег', admin: 'Только для тестов' };
+const LIVE = { bonuses: 'Задания и награды', duels: 'Заезд на 402 метра', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд', trades: 'Предложения игроков', dm: 'Личная переписка', looks: 'Аватар, тема и тег', admin: 'Только для тестов' };
 
 export function setProfile(p) { state.profile = p; renderHeader(); renderMore(); }
 
@@ -94,7 +111,7 @@ function renderHeader() {
   const p = state.profile; if (!p) return;
   $('#laurels').textContent = p.laurels;
   $('#hdr-ava').innerHTML = avatarSvg(myAvatar(p));
-  applyTheme(document.documentElement, p.look);   // шаг 20: тема — заготовка, без картинок
+  applyTheme(document.documentElement, p.look);   // data-theme корня; картинка темы — только шапка профиля и мягкий фон (шаг 22)
   $('#snow-btn').setAttribute('aria-pressed', $('#snow-btn').classList.contains('on'));
 }
 
@@ -120,7 +137,7 @@ function renderMore() {
   $('#more-home').innerHTML = `<h1 class="h1">Все разделы</h1>
     <p class="more-intro">Всё для игры и вашей коллекции — в одном месте.</p>
     <div class="card profile my-prof" data-my-profile role="button" tabindex="0" aria-label="Мой профиль">
-      <div class="big">${avatarSvg(myAvatar(p))}</div>
+      <div class="big">${avatarSvg(myAvatar(p), 'l')}</div>
       <div class="pinfo"><div class="pname">${esc(p.nickname)}</div>
         <div class="profile-caption">Мой профиль <span class="my-prof-go">${iconSvg('next')}</span></div>
         <div class="plvl">Уровень ${p.level} · ${into} / ${need} XP</div>
