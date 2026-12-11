@@ -1263,6 +1263,12 @@ class PreviewHandler(BaseHTTPRequestHandler):
             dm_vars = self._cookie_dm()   # шаг 21: состояние DM своё у сценария и набора вариантов
             key = scenario if not dm_vars else f"{scenario}|{','.join(sorted(dm_vars))}"
             st = dm_stand.state_for(key, scenario, look_of)
+            target = (path[len("dm/with/"):] if path.startswith("dm/with/")
+                      else (body or {}).get("to_id") if path == "dm/send" else None)
+            if target is not None:   # новый диалог с игроком из топа (кнопка «Написать» в профиле)
+                found = next((p for p in players(200) if str(p["id"]) == str(target) and not p["is_me"]), None)
+                if found:
+                    dm_stand.add_person(st, found)
             status, data = dm_stand.handle(method, path, q, body, st, {"id": PLAYER_ID}, "muted" in dm_vars)
             return self._json(data, status)
 

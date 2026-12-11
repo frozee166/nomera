@@ -1,0 +1,158 @@
+/* Личные сообщения (шаг 21, фаза 3): список диалогов, диалог (слой .dm-chat), меню, жалоба, заблокированные.
+   Классы ставит static/js/dm.js динамически: .unread, .gone, .me/.them, .sending/.failed, .over, .kb, .off,
+   body.dm-chat-open, #dm-badge.n — не удалять как «неиспользуемые». */
+
+/* Значок в шапке: число непрочитанных вместо точки */
+#dm-badge.n{width:auto;min-width:17px;height:17px;padding:0 4px;top:-6px;right:-6px;display:grid;place-items:center;
+  border-radius:var(--radius-badge);color:#171711;font:800 10px var(--font-ui);line-height:1;box-shadow:0 0 6px #e8c07a88}
+#dm-badge[hidden]{display:none}
+
+/* Ник: обрезается многоточием, VIP и тег не переносятся и не сжимаются */
+.dm-nick{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+.dm-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800}
+.dm-nm.gone{color:var(--text-dim);font-weight:700;font-style:italic}
+.dm-nick .tp-vip,.dm-nick .tag-chip{flex:none}
+.dm-nick .tag-chip{max-width:7em}
+
+.dm-ava{flex:none;width:44px;height:44px;border-radius:var(--radius-circle);border:1px solid var(--gold-dark);background:var(--card-2);padding:7px;color:var(--gold);display:grid;place-items:center}
+.dm-ava svg{width:100%;height:100%}
+.dm-ava.sm{width:36px;height:36px;padding:6px}
+
+/* ---------- Список ---------- */
+.dm-head .sub-p{color:var(--text-dim);font-size:13px;margin:0 0 12px}
+.dm-list{display:grid;gap:8px}
+.dm-row{display:flex;align-items:center;gap:11px;width:100%;min-width:0;padding:11px 12px;text-align:left;color:var(--text);
+  border-radius:var(--radius-card);background:linear-gradient(155deg,var(--card-2),var(--card));border:1px solid var(--border);transition:transform .16s ease,border-color .16s ease}
+.dm-row:active{transform:scale(.98);border-color:var(--gold-dark)}
+.dm-row.unread{border-color:var(--gold-dark)}
+.dm-mid{flex:1;min-width:0;display:grid;gap:4px}
+.dm-line{display:flex;align-items:center;gap:8px;min-width:0}
+.dm-line .dm-nick{flex:1}
+.dm-line time{flex:none;font-size:11px;color:var(--text-dim);font-variant-numeric:tabular-nums}
+.dm-row.unread .dm-line time{color:var(--gold)}
+.dm-prev{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--text-dim)}
+.dm-prev b{color:var(--text);font-weight:700}
+.dm-row.unread .dm-prev{color:var(--text)}
+.dm-prev.gone{color:var(--text-dim);opacity:.7;font-style:italic}
+.dm-cnt{flex:none;min-width:20px;height:20px;padding:0 6px;display:grid;place-items:center;border-radius:var(--radius-badge);background:var(--gold);color:#171711;font:800 11px var(--font-ui)}
+.dm-more{display:flex;flex-direction:column;align-items:center;gap:6px;padding:6px 0 2px;color:var(--text-dim);font-size:12px;text-align:center}
+.dm-more .btn{width:auto;padding:10px 24px;margin-top:0}
+.dm-empty svg{width:34px;height:34px;stroke:var(--gold);fill:none;stroke-width:1.6}
+.tr-empty .dm-retry{width:auto;padding:10px 26px;margin-top:6px}
+
+/* Скелет */
+.dm-sk{display:grid;gap:8px}
+.dm-sk i{display:grid;grid-template-columns:44px 1fr;grid-template-rows:auto auto;column-gap:11px;row-gap:8px;align-items:center;padding:12px;
+  border-radius:var(--radius-card);border:1px solid var(--border);background:var(--card)}
+.dm-sk b,.dm-sk s{display:block;border-radius:var(--radius-8px);background:linear-gradient(100deg,var(--card) 20%,var(--card-2) 45%,var(--card) 70%);background-size:220% 100%;animation:stash-shimmer 1.35s linear infinite}
+.dm-sk b{grid-row:span 2;width:44px;height:44px;border-radius:var(--radius-circle)}
+.dm-sk s{height:11px;width:58%}
+.dm-sk s+s{width:82%}
+
+.dm-foot{margin:16px 0 calc(var(--bot) + 96px);display:grid;gap:8px}
+.dm-notify{margin:0}
+.dm-link{display:flex;align-items:center;justify-content:space-between;width:100%;padding:13px 14px;border-radius:var(--radius-card);
+  background:var(--card);border:1px solid var(--border);color:var(--text);font-weight:700;font-size:14px}
+.dm-link svg{width:18px;height:18px;stroke:var(--text-dim)}
+
+/* ---------- Диалог: полноэкранный слой поверх экрана ---------- */
+body.dm-chat-open .nav{display:none}
+body.dm-chat-open{overflow:hidden}
+.dm-chat{position:fixed;left:0;right:0;top:0;height:100vh;height:100dvh;z-index:50;display:flex;flex-direction:column;
+  background:radial-gradient(120% 36% at 50% 0,var(--bg-glow) 0,var(--bg) 72%) var(--bg);animation:tabIn .2s ease}
+.dm-ch-head{flex:none;display:flex;align-items:center;gap:6px;padding:calc(var(--top) + 8px) 10px 8px;border-bottom:1px solid var(--border);background:var(--bg-2)}
+.dm-ch-back,.dm-ch-menu{flex:none;width:38px;height:38px;display:grid;place-items:center;border-radius:var(--radius-control);color:var(--gold);background:var(--card);border:1px solid var(--border)}
+.dm-ch-back svg,.dm-ch-menu svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.dm-ch-menu svg{stroke-width:3.2}
+.dm-ch-who{flex:1;min-width:0;display:flex;align-items:center;gap:9px;padding:2px 4px;text-align:left;color:var(--text)}
+.dm-ch-id{min-width:0;display:grid;gap:1px}
+.dm-ch-id small{font-size:11px;color:var(--text-dim)}
+.dm-ch-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:8px 12px 10px}
+.dm-ch-msgs{display:flex;flex-direction:column;gap:4px;max-width:640px;min-height:100%;margin:0 auto}
+.dm-ch-msgs>:first-child{margin-top:auto}   /* короткая переписка прижата к полю ввода */
+.dm-ch-note{align-self:center;margin:6px 0;font-size:11px;color:var(--text-dim)}
+.dm-ch-msgs>.dm-ch-hello{display:flex;flex-direction:column;align-items:center;gap:8px;margin:auto 20px;color:var(--text-dim);font-size:13px;text-align:center}
+.dm-ch-hello svg{width:34px;height:34px;stroke:var(--gold);fill:none;stroke-width:1.6}
+.dm-ch-err{margin:30px 4px}
+.dm-ch-err .btn{width:auto;padding:10px 26px;margin-top:6px}
+.dm-ch-sk{display:flex;flex-direction:column;gap:10px;padding-top:20px}
+.dm-ch-sk i{display:block;height:38px;width:58%;border-radius:var(--radius-card);background:linear-gradient(100deg,var(--card) 20%,var(--card-2) 45%,var(--card) 70%);background-size:220% 100%;animation:stash-shimmer 1.35s linear infinite}
+.dm-ch-sk i.me{align-self:flex-end;width:44%}
+.dm-day{align-self:center;margin:10px 0 6px;position:sticky;top:0;z-index:1}
+.dm-day span{display:block;padding:3px 10px;border-radius:var(--radius-badge);background:var(--bg-2);border:1px solid var(--border);font-size:11px;font-weight:700;color:var(--text-dim)}
+
+.dm-msg{display:flex;flex-direction:column;max-width:82%;min-width:0}
+.dm-msg.me{align-self:flex-end;align-items:flex-end}
+.dm-msg.them{align-self:flex-start;align-items:flex-start}
+.dm-bub{position:relative;max-width:100%;padding:8px 11px 6px;border-radius:var(--radius-card);font-size:14.5px;line-height:1.38;
+  white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.dm-msg.them .dm-bub{background:var(--card);border:1px solid var(--border);border-bottom-left-radius:var(--radius-6px)}
+.dm-msg.me .dm-bub{background:var(--ok);border:1px solid var(--gold-dark);border-bottom-right-radius:var(--radius-6px)}
+.dm-meta{float:right;display:inline-flex;gap:6px;margin:6px 0 -2px 10px;font-size:10.5px;color:var(--text-dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dm-msg.sending .dm-bub{opacity:.7}
+.dm-msg.failed .dm-bub{border-color:var(--danger)}
+.dm-st.fail{color:#e39a92;font-weight:700}
+.dm-retry-msg{margin-top:3px;padding:3px 8px;font-size:12px;font-weight:800;color:var(--gold)}
+
+.dm-ch-new{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--dm-foot-h,72px) + 10px);z-index:2;padding:8px 14px;
+  border-radius:var(--radius-badge);background:var(--card-2);border:1px solid var(--gold-dark);color:var(--gold);font-weight:800;font-size:12.5px;box-shadow:0 6px 18px #0008}
+.dm-ch-new[hidden]{display:none}
+
+/* Низ: поле ввода или плашка */
+.dm-ch-foot{flex:none;padding:8px 10px calc(var(--bot) + 8px);border-top:1px solid var(--border);background:var(--bg-2)}
+.dm-chat.kb .dm-ch-foot{padding-bottom:8px}   /* клавиатура открыта: системный отступ снизу не нужен */
+.dm-comp{display:flex;align-items:flex-end;gap:8px;max-width:640px;margin:0 auto}
+.dm-comp textarea{flex:1;min-width:0;resize:none;display:block;max-height:calc(1.4em * 5 + 20px);min-height:42px;padding:10px 12px;overflow-y:auto;
+  border-radius:var(--radius-control);border:1px solid var(--border);background:var(--bg);color:var(--text);font:600 15px/1.4 var(--font-ui);outline:0}
+.dm-comp textarea:focus{border-color:var(--gold)}
+.dm-send{flex:none;width:42px;height:42px;display:grid;place-items:center;border-radius:var(--radius-control);background:var(--gold);color:#171711;transition:.15s}
+.dm-send svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round}
+.dm-send:disabled{opacity:.4}
+.dm-send:active:not(:disabled){transform:scale(.94)}
+.dm-err{max-width:640px;margin:0 auto 6px;padding:7px 10px;border-radius:var(--radius-sm);background:#3a2422;border:1px solid var(--danger);color:#f0c8c2;font-size:12.5px;line-height:1.35}
+.dm-err[hidden],.dm-count[hidden]{display:none}
+.dm-count{max-width:640px;margin:4px auto 0;text-align:right;font-size:11px;color:var(--text-dim);font-variant-numeric:tabular-nums}
+.dm-count.over{color:#e39a92;font-weight:800}
+.dm-plate{max-width:640px;margin:0 auto;display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 12px;text-align:center;
+  border-radius:var(--radius-card);background:var(--card);border:1px solid var(--border);font-size:14px}
+.dm-plate small{font-size:12px;color:var(--text-dim)}
+.dm-plate .btn{width:auto;padding:9px 22px;margin-top:6px}
+.dm-plate.dm_muted{border-color:var(--danger)}
+
+/* ---------- Меню, подтверждения, жалоба ---------- */
+.modal.dm-sheet{align-items:flex-end;padding:0 0 calc(var(--bot) + 10px)}
+.dm-menu{max-width:420px;padding:14px 12px 12px;text-align:left}
+.dm-menu-who{padding:2px 6px 10px;border-bottom:1px solid var(--border);margin-bottom:6px}
+.dm-mi{display:flex;align-items:center;gap:12px;width:100%;padding:13px 8px;border-radius:var(--radius-sm);color:var(--text);font-weight:700;font-size:15px;text-align:left}
+.dm-mi:active{background:var(--card-2)}
+.dm-mi svg{width:20px;height:20px;flex:none;stroke:var(--gold);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dm-mi.danger{color:#e39a92}
+.dm-mi.danger svg{stroke:#e39a92}
+.dm-menu .btn{margin-top:8px}
+.dm-dlg .btn+.btn{margin-top:8px}
+.dm-report{text-align:left}
+.dm-r-title{font-size:19px;font-weight:800;color:var(--gold);margin-bottom:4px}
+.dm-r-sub{font-size:12.5px;color:var(--text-dim);line-height:1.4;margin-bottom:12px}
+.dm-reasons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dm-reason{margin:0;display:block;color:var(--text)}
+.dm-reason input{position:absolute;opacity:0;width:1px;height:1px}
+.dm-reason span{display:block;padding:11px 8px;text-align:center;border-radius:var(--radius-control);background:var(--bg-2);border:1px solid var(--border);font-size:13.5px;font-weight:700}
+.dm-reason input:checked+span{border-color:var(--gold);color:var(--gold);background:var(--card-2)}
+.dm-reason input:focus-visible+span{outline:2px solid var(--gold);outline-offset:2px}
+.dm-r-label{margin:14px 0 6px}
+.dm-report textarea{width:100%;resize:none;padding:10px 12px;border-radius:var(--radius-control);border:1px solid var(--border);background:var(--bg-2);color:var(--text);font:600 14px/1.4 var(--font-ui);outline:0}
+.dm-report textarea:focus{border-color:var(--gold)}
+.dm-r-err{min-height:0;margin-top:6px;font-size:12.5px;color:#e39a92}
+.dm-report .btn+.btn{margin-top:8px}
+
+/* Заблокированные */
+.dm-bl-body{display:grid;gap:8px}
+.dm-bl-row{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border-radius:var(--radius-card);background:var(--card);border:1px solid var(--border)}
+.dm-bl-row .dm-nick{flex:1}
+.dm-bl-un{flex:none;width:auto;margin:0;padding:8px 12px;font-size:12.5px}
+
+/* Кнопка «Написать» в профиле игрока */
+.btn.pp-dm{margin-top:8px}
+.btn.pp-dm.off{opacity:.55}
+
+@media(prefers-reduced-motion:reduce){.dm-sk b,.dm-sk s,.dm-ch-sk i{animation:none}.dm-chat{animation:none}}

@@ -112,6 +112,7 @@ WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_da
 - `market.js`, `market-sell.js`, `lookup.js`, `car-market.js`, `car-item.js` — рынок номеров и машин, карточка и окно машины.
 - `cars-shop.js`, `garage.js`, `car-view.js` (`renderCar`, `renderCarViewer`, `openModal`, `openStacked`), `quad.js` — машины и окна.
 - `plate.js`, `plate-svg.js` — `renderPlate` (SVG-модель знака в мм), размеры `lg`/`md`/`sm`, `compact`, `rolling`; `plateNote` — описание номера `.pl-note`.
+- `dm.js` (шаг 21) — «Сообщения»: список диалогов и диалог в одном экране (назад: диалог → список → закрыть), бейдж `#dm-badge` из `hello` и `dm_message`/`dm_read`, оптимистичная отправка с `client_id`, плашки блокировки/мута/ожидания ответа, меню (профиль, блок, жалоба, скрыть); стили `dm.css`. Вход: `#messages-btn`, плитка «Сообщения» в «Ещё» (`profile.js` `setDmCount`), «Написать» в профиле игрока.
 - `trades.js`, `friends.js`, `bonuses.js`, `workshop.js`, `upgrader.js`, `duels.js`, `duel-result.js`, `admin.js`, `realtime.js`, `sound.js` (`sfx.play`, `?sfxdebug=1`).
 
 Стили: `style.css` (общая тема, `.tag-chip`) и по экранам `market`, `cars`, `duels`, `workshop`, `upgrader`, `top`, `odds`, `plate-picker`, `stash`, `profile` (и «Оформление» `.lk-*`), `trades`, `antiskip`, `festive`, `admin`.

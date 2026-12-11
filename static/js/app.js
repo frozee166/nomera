@@ -27,6 +27,7 @@ import { refreshProfileCar } from './profile-car.js';
 import { openPlayerProfile, openMyProfile } from './player-profile.js';
 import './car-market.js';   // рынок машин: слушает событие 'carmarket' (шаг 18В)
 import { startRealtime } from './realtime.js';
+import { openDm, closeDm, backDm } from './dm.js';   // личные сообщения (шаг 21)
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -121,7 +122,8 @@ function showTab(name, silent = false) {
    «Топ» — отдельная вкладка нижней навигации: плитка в «Ещё» просто переключает на неё. ---------- */
 const SCREENS = { bonuses: { open: openBonuses, close: closeBonuses }, friends: { open: openFriends }, trades: { open: openTrades, close: closeTrades }, workshop: { open: openWorkshop, close: closeWorkshop }, upgrader: { open: openUpgrader, close: closeUpgrader }, odds: { open: openOdds, close: closeOdds },
   carshop: { open: openCarShop, close: closeCarShop }, garage: { open: openGarage, close: closeGarage }, duels: { open: openDuels, close: closeDuels },
-  looks: { open: openLooks, close: closeLooks }, admin: { open: openAdmin, close: closeAdmin } };
+  looks: { open: openLooks, close: closeLooks }, admin: { open: openAdmin, close: closeAdmin },
+  dm: { open: openDm, close: closeDm, back: backDm } };   // «Сообщения» (шаг 21): back закрывает диалог, затем экран
 let sub = null, subBack = null;   // subBack: куда вернуть «Назад» (шаг 17Б: гараж из своего профиля -> профиль)
 function openScreen(detail) {
   const name = typeof detail === 'string' ? detail : detail?.name;
@@ -141,6 +143,7 @@ function openScreen(detail) {
 }
 function closeScreen(byBack = false) {
   if (!sub) return;
+  if (byBack && SCREENS[sub].back?.()) return;   // вложенная навигация экрана (диалог → список сообщений)
   const back = byBack ? subBack : null;
   subBack = null;
   closePlatePicker(false);   // окно выбора номеров не должно пережить свой экран
@@ -237,7 +240,7 @@ document.addEventListener('lookup', () => openLookup());       // окно по�
 document.addEventListener('nav', (e) => showTab(e.detail));
 document.addEventListener('myprofile', () => openMyProfile());   // карточка «Мой профиль» на «Ещё» (шаг 17Б)   // переходы из модулей (например, «Крутить» на пустом складе)
 $('#shop-btn').onclick = soon;
-$('#messages-btn').onclick = soon;
+$('#messages-btn').onclick = () => openScreen('dm');   // «Сообщения» (шаг 21)
 $('#hdr-ava').onclick = () => showTab('more');
 const soundBtn = $('#sound-btn');
 function paintSoundButton() {

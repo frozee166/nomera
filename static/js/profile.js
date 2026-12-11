@@ -26,14 +26,14 @@ const GAME_SECTIONS = [
 ];
 const COLLECTION_SECTIONS = [
   ['garage', 'Мой гараж', 'garage'], ['carshop', 'Магазин авто', 'car'],
-  ['trades', 'Обмены', 'trades'], ['search', 'Поиск', 'search'], ['looks', 'Оформление', 'palette'],
+  ['trades', 'Обмены', 'trades'], ['dm', 'Сообщения', 'chat'], ['search', 'Поиск', 'search'], ['looks', 'Оформление', 'palette'],
 ];
 const SOON_SECTIONS = [
-  ['shop', 'Магазин', 'shop'], ['chat', 'Чат', 'chat'], ['vip', 'VIP', 'crown'],
+  ['shop', 'Магазин', 'shop'], ['vip', 'VIP', 'crown'],
 ];
 const ADMIN_SECTION = ['admin', 'Админ', 'admin'];   // в DOM только у админа (state.isAdmin)
 // Работающие разделы (остальные пока серые заглушки «Скоро»)
-const LIVE = { bonuses: 'Задания и награды', duels: 'Заезд на 402 метра', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд', trades: 'Предложения игроков', looks: 'Аватар и тег', admin: 'Только для тестов' };
+const LIVE = { bonuses: 'Задания и награды', duels: 'Заезд на 402 метра', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд', trades: 'Предложения игроков', dm: 'Личная переписка', looks: 'Аватар и тег', admin: 'Только для тестов' };
 
 export function setProfile(p) { state.profile = p; renderHeader(); renderMore(); }
 
@@ -69,6 +69,17 @@ export function setTradeCount(value) {
     el.classList.toggle('has-count', n > 0);
     if (n > 0) el.dataset.count = count; else delete el.dataset.count;
   }
+}
+
+/* Непрочитанные личные сообщения (шаг 21): число на плитке «Сообщения» и точка на «Ещё»; значок в шапке — dm.js */
+export function setDmCount(value) {
+  const n = Math.max(0, Number(value) || 0);
+  state.dmCount = n;
+  setBadge('dm', n > 0);
+  const tile = document.querySelector('#more-home [data-sec="dm"]');
+  if (!tile) return;
+  tile.classList.toggle('has-count', n > 0);
+  if (n > 0) tile.dataset.count = n > 99 ? '99+' : String(n); else delete tile.dataset.count;
 }
 
 // Обновить профиль данными из ответа API (лавры, XP, уровень, победы/поражения в дуэлях), остальное не трогаем
@@ -124,6 +135,7 @@ function renderMore() {
     <div id="more-car"></div>
     ${groups.map(([title, items]) => `<section class="more-group"><h2 class="more-title">${title}</h2><div class="grid">${items.map(renderTile).join('')}</div></section>`).join('')}`;
   if (state.tradeCount) setTradeCount(state.tradeCount);
+  if (state.dmCount) setDmCount(state.dmCount);
   paintProfileCar();
 }
 

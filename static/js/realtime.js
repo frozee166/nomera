@@ -1,6 +1,7 @@
-/* Живые события сервера (/ws, шаг 18В, фаза 3). Клиент слушает только два события:
+/* Живые события сервера (/ws, шаг 18В, фаза 3). Клиент слушает события:
    balance     — новый баланс лавров (шапка и рынок);
-   market_sold — продан мой лот (номер или машина): диалог поверх открытых окон, иначе тост.
+   market_sold — продан мой лот (номер или машина): диалог поверх открытых окон, иначе тост;
+   dm_message, dm_read и dm_unread_* в hello — личные сообщения (шаг 21), их разбирает dm.js.
    Одно соединение на приложение. При разрыве — повтор с растущей паузой (2 с → 60 с), без спама,
    если сервер недоступен. Пока вкладка скрыта, повторы не идут; при возврате — сразу одна попытка.
    Если /ws не работает, приложение работает как раньше: всё остальное идёт через HTTP API.
@@ -10,6 +11,7 @@ import { applySpin } from './profile.js';
 import { emitChanged, fmtNum, syncBal } from './market.js';
 import { carsChanged } from './car-item.js';
 import { sfx } from './sound.js';
+import { dmEvent, dmHello } from './dm.js';
 
 const PING_MS = 25000;            // сервер закрывает соединение после 60 с тишины
 const RETRY_MIN = 2000, RETRY_MAX = 60000;
@@ -42,6 +44,7 @@ function connect() {
       W.state = 'open'; W.retry = RETRY_MIN;
       clearInterval(W.ping);
       W.ping = setInterval(() => { try { ws.send('{"type":"ping"}'); } catch { /* разрыв обработает onclose */ } }, PING_MS);
+      dmHello(msg);   // снимок непрочитанных личных сообщений (бейдж) и догрузка открытого диалога
       return;
     }
     handle(msg);
@@ -70,6 +73,10 @@ function handle(msg) {
     applySpin({ laurels: Number(msg.laurels) }); syncBal();
   } else if (msg.type === 'market_sold') {
     sold(msg);
+  } else if (msg.type === 'dm_message' || msg.type === 'dm_read') {
+    dmEvent(msg);   // личные сообщения (шаг 21): бейдж, список, открытый диалог — dm.js
+  } else if (msg.type === 'hello') {
+    dmHello(msg);   // только через __nomeraWs.emit на стенде; настоящий hello разбирает onmessage
   }
 }
 

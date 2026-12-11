@@ -55,6 +55,10 @@
     enableClosingConfirmation: noop, disableClosingConfirmation: noop,
     isClosingConfirmationEnabled: false, isVerticalSwipesEnabled: true,
     setVerticalSwipesEnabled: noop, requestFullscreen: noop, exitFullscreen: noop,
+    // диалог личных сообщений (шаг 21) выключает вертикальные свайпы только при версии ≥ 7.7
+    isVersionAtLeast(v) { const a = this.version.split('.').map(Number), b = String(v).split('.').map(Number); for (let i = 0; i < Math.max(a.length, b.length); i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); } return true; },
+    disableVerticalSwipes() { this.isVerticalSwipesEnabled = false; },
+    enableVerticalSwipes() { this.isVerticalSwipesEnabled = true; },
   };
   window.Telegram = window.Telegram || {};
   window.Telegram.WebApp = webApp;

@@ -63,6 +63,14 @@ def _person(n: int, nickname, avatar="car", tag=None, vip=False, level=10, look_
             "look": look if nickname else None, "level": level if nickname else None, "vip": bool(vip and nickname)}
 
 
+def add_person(st: dict, p: dict) -> None:
+    """Игрок стенда вне готовых диалогов (например, из топа): для кнопки «Написать» в профиле (шаг 21, фаза 3)."""
+    with _LOCK:
+        if p["id"] not in st["people"]:
+            st["people"][p["id"]] = {"id": p["id"], "nickname": p["nickname"], "avatar": p["avatar"],
+                                     "look": p.get("look"), "level": p.get("level"), "vip": bool(p.get("is_vip"))}
+
+
 def _new_state(scenario: str, now: datetime, look_of) -> dict:
     st = {"people": {}, "threads": {}, "messages": {}, "blocked_by_me": set(), "blocked_by_them": set(),
           "hidden": set(), "seq": 0, "notify_dm": True, "reports": []}

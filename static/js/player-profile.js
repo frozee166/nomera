@@ -47,6 +47,16 @@ const placeText = (it) => {
 const tradeBlockedWhy = (c) => (c.blocked_by_them ? 'Обмен недоступен: этот игрок вас заблокировал'
   : c.blocked_by_me ? 'Обмен недоступен: вы заблокировали этого игрока' : '');
 
+/* Личные сообщения (шаг 21): при блокировке в любую сторону кнопка «Написать» неактивна и объясняет причину */
+const dmBlockedWhy = (c) => (c.blocked_by_them ? 'Написать нельзя: этот игрок вас заблокировал'
+  : c.blocked_by_me ? 'Написать нельзя: вы заблокировали этого игрока. Разблокировать можно в «Сообщения» → «Заблокированные».' : '');
+
+function openDialog(card) {
+  closeAllModals();
+  document.dispatchEvent(new CustomEvent('screen', { detail: {
+    name: 'dm', user: { id: card.id, nickname: card.nickname, avatar: card.avatar, level: card.level, look: card.look, vip: !!card.is_vip } } }));
+}
+
 function openTrade(card, want) {
   closeAllModals();
   document.dispatchEvent(new CustomEvent('screen', { detail: {
@@ -111,7 +121,8 @@ function build(id, kind) {
         ${S.me ? likeCount(c.likes) : likeBtn(S.playerLike, 'data-like-player')}</div>
       <div class="pp-stats n${tiles.length}">${tiles.join('')}</div>
       ${plate ? `<div class="mplate pp-pl">${renderLargePlate(plate)}</div>` : ''}
-      ${S.me ? `<button class="btn ghost pp-trade" data-edit>${icon('i-edit')}<span>Изменить профиль</span></button>` : '<button class="btn pp-trade" data-trade>Предложить обмен</button>'}
+      ${S.me ? `<button class="btn ghost pp-trade" data-edit>${icon('i-edit')}<span>Изменить профиль</span></button>` : `<button class="btn pp-trade" data-trade>Предложить обмен</button>
+        <button class="btn ghost pp-trade pp-dm${dmBlockedWhy(c) ? ' off' : ''}" data-dm${dmBlockedWhy(c) ? ' aria-disabled="true"' : ''}>${icon('i-chat')}<span>Написать</span></button>`}
     </section>`;
   }
 
@@ -382,6 +393,11 @@ function build(id, kind) {
       const why = tradeBlockedWhy(c);
       if (why) { infoDialog(why); return; }
       openTrade(c, null); return;
+    }
+    if (e.target.closest('[data-dm]')) {
+      const why = dmBlockedWhy(c);
+      if (why) { infoDialog(why); return; }
+      openDialog(c); return;
     }
     const art = e.target.closest('.pp-ic'); if (!art) return;
     const it = S.items[+art.dataset.i]; if (!it) return;
