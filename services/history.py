@@ -7,13 +7,14 @@
 Документ history_events:
   type         — один из EVENT_TYPES;
   objects      — [{kind:"plate", country, key, display, rarity, region}
-                  | {kind:"car", car_id, title, tier, uid?}];  uid — экземпляр машины (шаг 18А);
-  object_keys  — ["plate:RU:A777AA77", "car:12", "car-item:k7m2q9x4pa"] для индекса истории
-                 номера, модели машины и экземпляра машины;
+                  | {kind:"car", car_id, title, tier, uid?}   uid — экземпляр машины (шаг 18А)
+                  | {kind:"cosmetic", item_id, type, title, rarity}];   шаг 20
+  object_keys  — ["plate:RU:A777AA77", "car:12", "car-item:k7m2q9x4pa", "cosmetic:tag_vip"] для
+                 индекса истории номера, модели машины, экземпляра машины и предмета косметики;
   from_id, to_id — Telegram ID участников или None (система, магазин, сожжение);
   actors       — участники без None, для истории игрока;
   source       — откуда получен/где сожжён номер: spin, upgrade, craft; у car_granted/car_removed
-                 — "admin" (иначе None);
+                 и cosmetic_granted/cosmetic_removed — "admin" (иначе None);
   price        — {amount, currency, ...} или None;
   trade        — условия обмена {trade_id, give, want, give_laurels, want_laurels} или None;
   result       — итог апгрейдера/мастерской для «сожжён» или None;
@@ -31,6 +32,7 @@ from datetime import datetime, timedelta, timezone
 
 import history_config as hc
 from db import get_history_events
+from services import cosmetics
 
 PLATE_RECEIVED = "plate_received"   # получен: крутка (claim), апгрейдер, мастерская
 PLATE_MARKET = "plate_market"       # продан на рынке: from — продавец, to — покупатель
@@ -42,9 +44,14 @@ CAR_SOLD = "car_sold"               # машина продана магазин
 CAR_GRANTED = "car_granted"         # машина выдана админом (шаг 18А), source="admin"
 CAR_REMOVED = "car_removed"         # машина изъята админом (шаг 18А), source="admin"
 CAR_MARKET = "car_market"           # машина продана на рынке (шаг 18Б): from — продавец, to — покупатель
+# Шаг 20, косметика. Машинная косметика: в objects ещё и машина с uid (видно в истории экземпляра)
+COSMETIC_BOUGHT = "cosmetic_bought"     # куплена за лавры: to — игрок
+COSMETIC_GRANTED = "cosmetic_granted"   # выдана админом, source="admin": to — игрок
+COSMETIC_REMOVED = "cosmetic_removed"   # изъята админом, source="admin", лавры не возвращаются: from — игрок
 
 EVENT_TYPES = (PLATE_RECEIVED, PLATE_MARKET, PLATE_TRADE, PLATE_BURNED, PLATE_DELETED,
-               CAR_BOUGHT, CAR_SOLD, CAR_GRANTED, CAR_REMOVED, CAR_MARKET)
+               CAR_BOUGHT, CAR_SOLD, CAR_GRANTED, CAR_REMOVED, CAR_MARKET,
+               COSMETIC_BOUGHT, COSMETIC_GRANTED, COSMETIC_REMOVED)
 # После этих событий машины (экземпляра uid) больше нет: продана магазину или изъята
 CAR_END_TYPES = (CAR_SOLD, CAR_REMOVED)
 SOURCE_ADMIN = "admin"
@@ -68,6 +75,16 @@ def car_obj(car: dict, uid: str | None = None) -> dict:
     if uid:
         obj["uid"] = uid
     return obj
+
+
+def cosmetic_obj(item: dict) -> dict:
+    """Предмет косметики в событии (шаг 20): id и описание на момент события."""
+    return {"kind": "cosmetic", "item_id": item["id"], "type": item["type"],
+            "title": item.get("title"), "rarity": item.get("rarity")}
+
+
+def cosmetic_key(item_id: str) -> str:
+    return f"cosmetic:{item_id}"
 
 
 def plate_key(country: str, key: str) -> str:
@@ -96,6 +113,8 @@ def object_key(obj: dict) -> str:
         return plate_key(obj["country"], obj["key"])
     if obj["kind"] == "car":
         return car_key(obj["car_id"])
+    if obj["kind"] == "cosmetic":
+        return cosmetic_key(obj["item_id"])
     raise ValueError(f"Неизвестный объект события: {obj['kind']!r}")
 
 
@@ -154,6 +173,9 @@ def public_object(obj: dict) -> dict:
     if obj["kind"] == "plate":
         return {"kind": "plate", "id": f"{obj['country']}:{obj['key']}", "display": obj["display"],
                 "country": obj["country"], "rarity": obj["rarity"], "region": obj.get("region")}
+    if obj["kind"] == "cosmetic":   # шаг 20
+        return {"kind": "cosmetic", "item_id": obj["item_id"], "type": obj.get("type"),
+                "title": obj.get("title"), "rarity": obj.get("rarity")}
     out = {"kind": "car", "car_id": obj["car_id"], "title": obj.get("title"), "tier": obj.get("tier")}
     if obj.get("uid"):   # шаг 18А: только добавление поля
         out["uid"] = obj["uid"]
@@ -207,12 +229,13 @@ def public_result(event: dict) -> dict | None:
 
 
 def player_card(uid: int | None, people: dict, viewer_id: int | None, level_of) -> dict | None:
-    """Игрок в событии: числовой публичный id (Telegram ID), текущие ник и аватарка, уровень."""
+    """Игрок в событии: числовой публичный id (Telegram ID), текущие ник и вид (аватар, тег —
+    services.cosmetics.look_fields; people читаются с LOOK_FIELDS), уровень."""
     if uid is None:
         return None
     p = people.get(uid)
     return {"id": uid, "nickname": p.get("nickname") if p else None,
-            "avatar": p.get("avatar") if p else None,
+            **cosmetics.look_fields(p),
             "level": level_of(p.get("xp", 0)) if p else None,
             "is_me": uid == viewer_id}
 

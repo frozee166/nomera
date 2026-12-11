@@ -55,3 +55,38 @@ def test_preview_tasks_has_server_fields():
     assert set(got) == set(real)
     assert set(got["all_bonus"]) == set(real["all_bonus"])
     assert [set(i) for i in got["tasks"]] == [set(i) for i in real["tasks"]]
+
+
+# ---------- Шаг 20: косметика ----------
+def test_preview_look_matches_public_look():
+    from services import cosmetics
+    srv = _server()
+    for avatar, tag in (("crown", None), ("gone", None), ("car", "tag_driver")):
+        real = cosmetics.public_look({"avatar": avatar, "equipped": {"tag": tag} if tag else {}})
+        assert srv.look_of(avatar, tag) == real
+
+
+def test_preview_adds_look_to_player_cards_and_lots():
+    srv = _server()
+    out = srv.with_looks({"items": [{"nickname": "A", "avatar": "key"}, {"seller_nickname": "B"}],
+                          "me": {"avatar": None}})
+    assert out["items"][0]["look"]["avatar"] == "key"
+    assert out["items"][1]["seller_look"]["avatar"] == "car"
+    assert out["me"]["look"] is None
+    again = srv.with_looks(out)   # вид не вкладывается сам в себя
+    assert again == out and "look" not in again["items"][0]["look"]
+    assert all("look" in p for p in srv.players(6))
+
+
+def test_preview_cosmetics_state_has_server_fields():
+    """Ключи ответа GET /api/cosmetics и предметов — как в routes/cosmetics._state."""
+    import ast
+    srv = _server()
+    src = (ROOT / "routes" / "cosmetics.py").read_text(encoding="utf-8")
+    fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.AsyncFunctionDef) and n.name == "_state")
+    ret = next(n for n in ast.walk(fn) if isinstance(n, ast.Return))
+    server_keys = {k.value for k in ret.value.keys}
+    assert server_keys == {"items", "owned", "equipped", "look", "level", "is_vip", "laurels"}
+    assert srv.PLAYER_TYPES == __import__("cosmetics_data").PLAYER_TYPES
+    assert {i["id"] for i in srv.COSMETICS} == {i["id"] for i in __import__("cosmetics_data").all_items()}
+    assert "cosmetics" in srv.garage_item(srv.CATALOG[0], {"price_paid": 100, "bought_at": "x", "uid": "U"})

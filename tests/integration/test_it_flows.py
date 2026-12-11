@@ -1,10 +1,13 @@
 """Интеграционные сценарии с настоящей MongoDB и транзакциями (шаг 19). Запуск — docs/preview.md.
 
 Каждый тест — своя временная база nomera_it_*, удаляется в конце (см. _harness.py)."""
+import json
+
 import pytest
 
 import car_config as cc
 import cars_data
+import cosmetics_data
 import db
 import market_rules as mr
 from issuing import issue_plate, public_plate_id
@@ -131,3 +134,66 @@ def test_rollback_when_tx_fails_midway(monkeypatch):
         # после отката обычная покупка проходит
         await a.call("POST", "/api/cars/buy", {"car_id": car["car_id"]})
     run(body)
+
+
+# ---------- Шаг 20: косметика ----------
+def test_cosmetic_buy_once_equip_and_look():
+    """Покупка тега за лавры в настоящей транзакции: две параллельные покупки — одно списание
+    (уникальный индекс user_cosmetics и повтор транзакции), надевание видно в профиле и на рынке."""
+    import asyncio
+
+    async def body(player):
+        a = player(A)
+        await a.register("it_cos", 1_000)
+        price = cosmetics_data.get_item("tag_driver")["price"]["amount"]
+        r1, r2 = await asyncio.gather(
+            a.http.post("/api/cosmetics/buy", json={"item_id": "tag_driver"}),
+            a.http.post("/api/cosmetics/buy", json={"item_id": "tag_driver"}))
+        assert sorted([r1.status_code, r2.status_code]) == [200, 409], (r1.text, r2.text)
+        assert await a.laurels() == 1_000 - price
+        assert await db.get_user_cosmetics().count_documents({"user_id": A}) == 1
+        assert await db.get_transactions().count_documents({"user_id": A, "type": "cosmetic_buy"}) == 1
+        assert await db.get_history_events().count_documents({"type": history.COSMETIC_BOUGHT}) == 1
+
+        state = await a.call("POST", "/api/cosmetics/equip", {"type": "tag", "item_id": "tag_driver"})
+        assert state["look"]["tag"]["id"] == "tag_driver"
+        me = await a.call("GET", "/api/me")
+        assert me["profile"]["look"]["tag"]["id"] == "tag_driver"
+        await a.call("POST", "/api/cosmetics/equip", {"type": "tag", "item_id": "tag_vip"}, expect=403)
+        await a.call("POST", "/api/cosmetics/buy", {"item_id": "tag_rookie"}, expect=409)
+    run(body)
+
+
+def test_car_cosmetic_blocked_on_market_and_moves_with_car(tmp_path):
+    """Косметика машины (временный каталог с сигналом): покупка на машину, запрет менять,
+    пока машина на рынке, переход к покупателю вместе с машиной."""
+    raw = json.loads(cosmetics_data.CATALOG_PATH.read_text(encoding="utf-8"))
+    raw["items"].append({"id": "it_signal", "type": "car_signal", "title": "Сирена", "rarity": "rare",
+                         "price": {"kind": "laurels", "amount": 30}, "available": True,
+                         "params": {}, "sort": 1})
+    path = tmp_path / "cosmetics.json"
+    path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+    async def body(player):
+        a, b = player(A), player(B)
+        await a.register("it_cseller", 100_000)
+        await b.register("it_cbuyer", 100_000)
+        car = _cheapest_car()
+        await a.call("POST", "/api/cars/buy", {"car_id": car["car_id"]})
+        uid = (await db.get_garage().find_one({"user_id": A}))["uid"]
+        res = await a.call("POST", "/api/garage/cosmetic/buy", {"uid": uid, "item_id": "it_signal"})
+        assert res["item"]["cosmetics"]["owned"] == ["it_signal"]
+        await a.call("POST", "/api/garage/cosmetic", {"uid": uid, "slot": "signal", "item_id": "it_signal"})
+        lid = (await a.call("POST", "/api/market/cars/list", {"uid": uid, "price": 5_000}))["listing"]["id"]
+        await a.call("POST", "/api/garage/cosmetic", {"uid": uid, "slot": "signal", "item_id": None},
+                     expect=409)   # car_listed: машина на рынке
+        await b.call("POST", "/api/market/cars/buy", {"listing_id": lid})
+        moved = await db.get_garage().find_one({"uid": uid})
+        assert moved["user_id"] == B and moved["cosmetics"]["equipped"] == {"signal": "it_signal"}
+        assert await db.get_user_cosmetics().count_documents({}) == 0
+
+    cosmetics_data.load(path)
+    try:
+        run(body)
+    finally:
+        cosmetics_data.load()

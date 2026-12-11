@@ -39,7 +39,7 @@ import market_rules as mr
 import rarity as rr
 from auth import get_current_user
 from plate_rules import BUSY_INSTALLED, busy_reason, free_plate_filter
-from services import history
+from services import cosmetics, history
 from services.score import safe_recalc_score
 from services.realtime import publish_balance, publish_market_sold
 from db import (
@@ -115,8 +115,9 @@ async def _get_user(uid: int, projection: dict | None = None) -> dict:
     return doc
 
 
-def public_listing(doc: dict, uid: int, fav_keys: set) -> dict:
-    """Объявление для клиента. Внутренние _id номеров не раскрываем."""
+def public_listing(doc: dict, uid: int, fav_keys: set, people: dict | None = None) -> dict:
+    """Объявление для клиента. Внутренние _id номеров не раскрываем.
+    people — продавцы с видом (cosmetics.load_people): актуальный ник и тег (шаг 20)."""
     return {
         "id": str(doc["_id"]),
         "seller_id": doc["seller_id"],
@@ -125,7 +126,7 @@ def public_listing(doc: dict, uid: int, fav_keys: set) -> dict:
         "region": doc.get("region"),
         "rarity": doc["rarity"],
         "price": doc["price"],
-        "seller_nickname": doc["seller_nickname"],
+        **cosmetics.seller_fields(doc["seller_nickname"], (people or {}).get(doc["seller_id"])),
         "is_mine": doc["seller_id"] == uid,
         "is_favorite": (doc["country"], doc["key"]) in fav_keys,
         "created_at": _iso(doc["created_at"]),
@@ -399,7 +400,7 @@ async def market_list(body: ListIn, tg: dict = Depends(get_current_user)):
     doc, laurels = await list_plate(uid, body.country, display, price)
     fee = mr.calc_fee(price)
     return {
-        "listing": public_listing(doc, uid, set()),
+        "listing": public_listing(doc, uid, set(), await cosmetics.load_people(get_users(), [uid])),
         "fee": fee,
         "payout": price - fee,
         "laurels": laurels,
@@ -524,8 +525,9 @@ async def market_listings(
     docs = await (col.find(flt).sort(SORT_ORDERS[sort])
                   .skip((page - 1) * per_page).limit(per_page).to_list(per_page))
     favs = await _fav_keys(uid, docs)
+    people = await cosmetics.load_people(get_users(), (d["seller_id"] for d in docs))
     return {
-        "items": [public_listing(d, uid, favs) for d in docs],
+        "items": [public_listing(d, uid, favs, people) for d in docs],
         "page": page,
         "per_page": per_page,
         "total": total,
@@ -548,8 +550,9 @@ async def market_my(tg: dict = Depends(get_current_user)):
     buys = await get_sales().find({"buyer_id": uid}).sort("sold_at", -1).limit(n).to_list(n)
 
     listings_out = []
+    people = await cosmetics.load_people(get_users(), [uid])
     for d in active:
-        item = public_listing(d, uid, favs)
+        item = public_listing(d, uid, favs, people)
         item["fee"] = mr.calc_fee(d["price"])
         item["payout"] = d["price"] - item["fee"]
         listings_out.append(item)
@@ -621,8 +624,9 @@ async def market_favorites(tg: dict = Depends(get_current_user)):
                              "$or": [{"country": f["country"], "key": f["key"]} for f in favs]})
                       .sort(SORT_ORDERS["new"]).to_list(n))
     fav_set = {(f["country"], f["key"]) for f in favs}
+    people = await cosmetics.load_people(get_users(), (d["seller_id"] for d in docs))
     return {
-        "items": [public_listing(d, uid, fav_set) for d in docs],
+        "items": [public_listing(d, uid, fav_set, people) for d in docs],
         "total_favorites": len(favs),  # включая номера, которые сейчас не продаются
         "laurels": user["laurels"],
     }

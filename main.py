@@ -17,11 +17,12 @@ from pymongo.errors import PyMongoError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import cars_data
+import cosmetics_data
 import config
 import db
 from services import car_items, race, realtime
 from bot import create_bot, dp
-from routes import (admin, blocks, bonus, car_market, cars, dm, duels, friends, garage, history, info,
+from routes import (admin, blocks, bonus, car_market, cars, cosmetics, dm, duels, friends, garage, history, info,
                     inventory, market, players, profile, reports, spin, tasks, top, trades,
                     upgrader, workshop)
 
@@ -42,6 +43,7 @@ async def lifespan(app: FastAPI):
     """Старт: проверка конфига, Mongo, бот и webhook. Остановка: аккуратно закрываем всё."""
     config.validate()
     cars_data.load()  # каталог машин: при ошибке сервис не стартует, причина в сообщении
+    cosmetics_data.load()  # каталог косметики (шаг 20): то же правило
     await db.connect()
     # Шаг 18А: старым записям гаража — uid. Ошибка не роняет запуск (функция логирует сама)
     try:
@@ -180,6 +182,7 @@ app.include_router(history.router)   # журнал событий (шаг 13Б)
 app.include_router(inventory.router)   # склад: закрепить и удалить номер (шаг 16)
 app.include_router(players.router)   # профиль игрока: номера игрока и лайки (шаг 17)
 app.include_router(car_market.router)   # рынок машин (шаг 18Б)
+app.include_router(cosmetics.router)   # косметика (шаг 20)
 app.include_router(reports.admin_router)
 app.include_router(admin.router)   # тестовая админка: только для ADMIN_TG_IDS, остальным 404
 

@@ -10,6 +10,7 @@ import issuing as iss
 import dm_config as dc
 from auth import get_current_user
 from db import get_blocks, get_trades, get_users
+from services import cosmetics
 from services.realtime import publish_trade_update
 
 router = APIRouter(prefix="/api/blocks", tags=["blocks"])
@@ -50,12 +51,12 @@ async def list_blocks(tg: dict = Depends(get_current_user)):
     people = {}
     if ids:
         async for user in get_users().find(
-            {"telegram_id": {"$in": ids}}, {"telegram_id": 1, "nickname": 1, "avatar": 1}
+            {"telegram_id": {"$in": ids}}, {"telegram_id": 1, "nickname": 1, **cosmetics.LOOK_FIELDS}
         ):
             people[user["telegram_id"]] = user
     return {"items": [
         {"id": user_id, "nickname": people[user_id].get("nickname"),
-         "avatar": people[user_id].get("avatar")}
+         **cosmetics.look_fields(people[user_id])}
         for user_id in ids if user_id in people
     ]}
 

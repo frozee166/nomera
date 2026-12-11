@@ -24,7 +24,7 @@ import cars_data
 from auth import get_current_user
 from db import get_garage, get_plates, get_users
 from routes.profile import public_profile_car, is_vip_active, level_info
-from services import blocks, likes
+from services import blocks, cosmetics, likes
 from services.score import recalc_score
 from services import top_car
 
@@ -41,8 +41,8 @@ DUELS_SORT = [("duel_wins", -1), ("duel_winrate", -1), ("created_at", 1), ("_id"
 ERR_KIND = "Неизвестный рейтинг. Доступны: score, laurels, spins, duels."
 ERR_PLAYER_NOT_FOUND = "Игрок не найден."
 
-_USER_FIELDS = {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1, "vip_until": 1,
-                "is_vip": 1, "score": 1, "laurels": 1, "total_spins": 1, "plates_count": 1,
+_USER_FIELDS = {"telegram_id": 1, "nickname": 1, "xp": 1, **cosmetics.LOOK_FIELDS,
+                "score": 1, "laurels": 1, "total_spins": 1, "plates_count": 1,
                 "created_at": 1, "duel_wins": 1, "duel_losses": 1, "duel_winrate": 1,
                 "likes": 1}
 
@@ -94,7 +94,7 @@ def _card(doc: dict, place: int, field: str) -> dict:
     return {
         "place": place,
         "nickname": doc["nickname"],
-        "avatar": doc["avatar"],
+        **cosmetics.look_fields(doc),   # шаг 20: avatar (id) и look (тег, тема игрока)
         "level": level_info(doc.get("xp") or 0)["level"],
         "is_vip": is_vip_active(doc),
         "value": doc.get(field) or 0,
@@ -338,7 +338,7 @@ async def _load_top_plates() -> list[dict]:
     ids = list({d["owner_id"] for d in docs})
     if ids:
         async for u in get_users().find({"telegram_id": {"$in": ids}},
-                                        {"telegram_id": 1, "nickname": 1, "avatar": 1}):
+                                        {"telegram_id": 1, "nickname": 1, **cosmetics.LOOK_FIELDS}):
             owners[u["telegram_id"]] = u
     items = []
     for i, d in enumerate(docs):
@@ -347,7 +347,7 @@ async def _load_top_plates() -> list[dict]:
             "place": i + 1, "display": d["display"], "country": d["country"],
             "rarity": d["rarity"], "region": d.get("region"),
             "created_at": d["created_at"].isoformat(),
-            "owner": {"nickname": o["nickname"], "avatar": o["avatar"]} if o else None,
+            "owner": {"nickname": o["nickname"], **cosmetics.look_fields(o)} if o else None,
         })
     return items
 

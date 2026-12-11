@@ -40,7 +40,7 @@ from auth import get_current_user
 from db import get_car_listings, get_garage, get_transactions, get_users, make_transaction_doc
 from routes.market import _get_user, _oid, _rate_limit, _run_tx, _spawn
 from routes.profile import is_vip_active
-from services import car_items, history
+from services import car_items, cosmetics, history
 from services.realtime import publish_balance, publish_car_sold
 
 log = logging.getLogger(__name__)
@@ -76,8 +76,9 @@ class CodedHTTPException(HTTPException):
         self.code = code
 
 
-def public_listing(doc: dict, uid: int) -> dict:
-    """Лот для клиента: машина в публичном формате (как в гараже и топе), без номера и цены покупки."""
+def public_listing(doc: dict, uid: int, people: dict | None = None) -> dict:
+    """Лот для клиента: машина в публичном формате (как в гараже и топе), без номера и цены покупки.
+    people — продавцы с видом (cosmetics.load_people): актуальный ник и тег (шаг 20)."""
     car = cars_data.get_car(doc["car_id"])
     return {
         "id": str(doc["_id"]),
@@ -88,7 +89,7 @@ def public_listing(doc: dict, uid: int) -> dict:
         "car": cars_data.public_car(car) if car else None,
         "price": doc["price"],
         "seller_id": doc["seller_id"],
-        "seller_nickname": doc["seller_nickname"],
+        **cosmetics.seller_fields(doc["seller_nickname"], (people or {}).get(doc["seller_id"])),
         "is_mine": doc["seller_id"] == uid,
         "status": doc["status"],
         "created_at": doc["created_at"].isoformat() if doc.get("created_at") else None,
@@ -289,7 +290,8 @@ async def market_cars_list(body: CarListIn, tg: dict = Depends(get_current_user)
         raise HTTPException(400, str(exc))
     doc, laurels = await list_car(uid, body.uid, price)
     fee = mr.calc_fee(price)
-    return {"listing": public_listing(doc, uid), "fee": fee, "payout": price - fee,
+    people = await cosmetics.load_people(get_users(), [uid])
+    return {"listing": public_listing(doc, uid, people), "fee": fee, "payout": price - fee,
             "laurels": laurels}
 
 
@@ -366,8 +368,9 @@ async def market_cars_listings(
     total = await col.count_documents(flt)
     docs = await (col.find(flt).sort(SORT_ORDERS[sort])
                   .skip((page - 1) * per_page).limit(per_page).to_list(per_page))
+    people = await cosmetics.load_people(get_users(), (d["seller_id"] for d in docs))
     return {
-        "items": [public_listing(d, uid) for d in docs],
+        "items": [public_listing(d, uid, people) for d in docs],
         "page": page,
         "per_page": per_page,
         "total": total,
@@ -394,8 +397,9 @@ async def market_cars_my(tg: dict = Depends(get_current_user)):
         return {**_car_brief(d), "price": d["price"],
                 "sold_at": d["closed_at"].isoformat() if d.get("closed_at") else None}
 
+    people = await cosmetics.load_people(get_users(), [uid])
     return {
-        "listings": [_with_fee(public_listing(d, uid), d["price"]) for d in active],
+        "listings": [_with_fee(public_listing(d, uid, people), d["price"]) for d in active],
         "active_count": len(active),
         "limit": mr.listing_limit(is_vip_active(user)),
         "sales": [{**closed(d), "fee": d.get("fee", mr.calc_fee(d["price"])),

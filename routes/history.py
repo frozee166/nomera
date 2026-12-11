@@ -27,7 +27,7 @@ import region_rules
 from auth import get_current_user
 from db import get_garage, get_history_events, get_plates, get_users
 from routes.profile import level_info
-from services import car_items, history
+from services import car_items, cosmetics, history
 
 router = APIRouter(prefix="/api", tags=["history"])
 
@@ -76,7 +76,7 @@ async def _page(base: dict, viewer_id: int, limit: int, cursor: str | None) -> d
     people = {}
     if ids:
         async for u in get_users().find({"telegram_id": {"$in": list(ids)}},
-                                        {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1}):
+                                        {"telegram_id": 1, "nickname": 1, "xp": 1, **cosmetics.LOOK_FIELDS}):
             people[u["telegram_id"]] = u
     return {"items": [history.public_event(d, viewer_id, people, _level) for d in docs],
             "next_cursor": history.encode_cursor(docs[-1]) if more and docs else None}
@@ -108,7 +108,7 @@ async def _people(ids: set) -> dict:
     people = {}
     if ids:
         async for u in get_users().find({"telegram_id": {"$in": list(ids)}},
-                                        {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1}):
+                                        {"telegram_id": 1, "nickname": 1, "xp": 1, **cosmetics.LOOK_FIELDS}):
             people[u["telegram_id"]] = u
     return people
 

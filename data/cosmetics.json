@@ -1,0 +1,20 @@
+{
+  "_comment": "Каталог косметики (шаг 20). Проверяется при старте (cosmetics_data.py). price.kind: free | laurels | vip | level | donate | admin_only; amount — лавры для laurels, уровень для level. Цены-заглушки тегов меняются здесь.",
+  "items": [
+    {"id": "car",       "type": "avatar", "title": "Машина",     "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 10},
+    {"id": "gentleman", "type": "avatar", "title": "Джентльмен", "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 20},
+    {"id": "helmet",    "type": "avatar", "title": "Шлем",       "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 30},
+    {"id": "crown",     "type": "avatar", "title": "Корона",     "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 40},
+    {"id": "plate",     "type": "avatar", "title": "Номер",      "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 50},
+    {"id": "key",       "type": "avatar", "title": "Ключ",       "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 60},
+    {"id": "wheel",     "type": "avatar", "title": "Руль",       "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 70},
+    {"id": "trophy",    "type": "avatar", "title": "Кубок",      "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 80},
+
+    {"id": "tag_rookie",  "type": "tag", "title": "Новичок",    "rarity": "common",    "price": {"kind": "free"},                  "available": true, "params": {}, "sort": 10},
+    {"id": "tag_driver",  "type": "tag", "title": "Водила",     "rarity": "rare",      "price": {"kind": "laurels", "amount": 50},  "available": true, "params": {}, "sort": 20},
+    {"id": "tag_collector", "type": "tag", "title": "Коллекционер", "rarity": "epic",  "price": {"kind": "laurels", "amount": 200}, "available": true, "params": {}, "sort": 30},
+    {"id": "tag_vip",     "type": "tag", "title": "VIP",        "rarity": "legendary", "price": {"kind": "vip"},                   "available": true, "params": {}, "sort": 40},
+    {"id": "tag_veteran", "type": "tag", "title": "Ветеран",    "rarity": "epic",      "price": {"kind": "level", "amount": 10},   "available": true, "params": {}, "sort": 50},
+    {"id": "tag_founder", "type": "tag", "title": "Основатель", "rarity": "mythic",    "price": {"kind": "admin_only"},            "available": true, "params": {}, "sort": 60}
+  ]
+}

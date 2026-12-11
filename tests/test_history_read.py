@@ -20,6 +20,7 @@ from routes import market as market_route
 from services import history
 
 ME, SELLER, BUYER, STRANGER = 101, 202, 303, 404
+AVATARS = {ME: "car", SELLER: "crown", BUYER: "helmet", STRANGER: "key"}   # id из data/cosmetics.json
 T0 = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,7 +38,7 @@ def _plate(n=1, rarity="rare"):
 def db(monkeypatch):
     fake = FakeDB()
     fake.users.docs = [
-        {"telegram_id": uid, "nickname": name, "avatar": f"av{uid}", "xp": 0}
+        {"telegram_id": uid, "nickname": name, "avatar": AVATARS[uid], "xp": 0}
         for uid, name in ((ME, "Me"), (SELLER, "Seller"), (BUYER, "Buyer"), (STRANGER, "Stranger"))
     ]
     fake.patch(monkeypatch, history, history_route, market_route)
@@ -78,7 +79,9 @@ def test_player_history_item_has_public_fields_only_and_current_nicknames(db):
     assert item["type"] == "plate_market"
     assert item["objects"] == [{"kind": "plate", "id": f"RU:{_plate()['key']}", "display": "A 001 BC 77",
                                 "country": "RU", "rarity": "rare", "region": "77"}]
-    assert item["from"] == {"id": SELLER, "nickname": "SellerRenamed", "avatar": f"av{SELLER}",
+    # Шаг 20: вид игрока (аватар из каталога, тег) — cosmetics.look_fields
+    assert item["from"] == {"id": SELLER, "nickname": "SellerRenamed", "avatar": AVATARS[SELLER],
+                            "look": {"avatar": AVATARS[SELLER], "theme": None, "tag": None, "plate_anim": None},
                             "level": 1, "is_me": False}
     assert isinstance(item["from"]["id"], int)
     assert item["to"]["id"] == BUYER and item["to"]["nickname"] == "Buyer"

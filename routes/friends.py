@@ -6,12 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 import referral
 from auth import get_current_user
 from db import get_users
+from services import cosmetics
 
 log = logging.getLogger("nomer-club.friends")
 router = APIRouter(prefix="/api", tags=["friends"])
 
 LIST_LIMIT = 200  # сколько приглашённых отдаём в списке (новые первыми)
-AVATAR_FIELD = "avatar"  # поле аватарки в users (как в routes/profile.py)
 
 
 def friend_view(doc: dict) -> dict:
@@ -20,7 +20,7 @@ def friend_view(doc: dict) -> dict:
     return {
         "id": doc.get("telegram_id"),   # шаг 17: профиль друга
         "nickname": doc.get("nickname"),
-        "avatar": doc.get(AVATAR_FIELD),
+        **cosmetics.look_fields(doc),   # шаг 20: avatar и look (тег, тема) — services/cosmetics
         "level": int(doc.get("level") or 1),
         "brought_bonus": bool(doc.get("referral_bonus_paid")) and not doc.get("referral_bonus_skipped"),
     }
@@ -53,7 +53,7 @@ async def friends(request: Request, tg: dict = Depends(get_current_user)):
     total = await users.count_documents({"referrer_id": uid})
     cursor = (
         users.find({"referrer_id": uid},
-                   {"telegram_id": 1, "nickname": 1, AVATAR_FIELD: 1, "level": 1,
+                   {"telegram_id": 1, "nickname": 1, **cosmetics.LOOK_FIELDS, "level": 1,
                     "referral_bonus_paid": 1, "referral_bonus_skipped": 1})
         .sort("_id", -1)
         .limit(LIST_LIMIT)

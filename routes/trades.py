@@ -42,7 +42,7 @@ from bot import notify_trade_offer
 from db import get_plates, get_trades, get_transactions, get_users, make_transaction_doc
 from plate_rules import busy_reason, free_plate_filter
 from routes.profile import level_info
-from services import blocks
+from services import blocks, cosmetics
 from services import history
 from services import trade_rules as tr
 from services.score import safe_recalc_score
@@ -186,7 +186,7 @@ async def _present(docs: list[dict], viewer_id: int, direction: str, now: dateti
     people = {}
     if ids:
         async for u in get_users().find({"telegram_id": {"$in": ids}},
-                                        {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1}):
+                                        {"telegram_id": 1, "nickname": 1, "xp": 1, **cosmetics.LOOK_FIELDS}):
             people[u["telegram_id"]] = u
     out = []
     for d in docs:
@@ -204,7 +204,7 @@ async def _present(docs: list[dict], viewer_id: int, direction: str, now: dateti
             "other": {
                 "id": d[other_field],
                 "nickname": p["nickname"] if p else None,
-                "avatar": p["avatar"] if p else None,
+                **cosmetics.look_fields(p),
                 "level": level_info(p.get("xp", 0))["level"] if p else None,
             },
             "created_at": _iso(d["created_at"]),
@@ -257,7 +257,7 @@ async def player_plates(
     if user_id == uid:
         raise HTTPException(400, "Это ваш склад: свои номера выбирайте через /api/garage/plate-candidates.")
     owner = await get_users().find_one({"telegram_id": user_id},
-                                       {"nickname": 1, "avatar": 1, "xp": 1})
+                                       {"nickname": 1, "xp": 1, **cosmetics.LOOK_FIELDS})
     if owner is None:
         raise HTTPException(404, ERR_PLAYER)
     if await blocks.is_blocked(uid, user_id):
@@ -280,7 +280,7 @@ async def player_plates(
                   .sort([("rarity_rank", -1), ("created_at", -1), ("_id", -1)])
                   .skip((page - 1) * per_page).limit(per_page).to_list(per_page))
     return {
-        "player": {"id": user_id, "nickname": owner["nickname"], "avatar": owner["avatar"],
+        "player": {"id": user_id, "nickname": owner["nickname"], **cosmetics.look_fields(owner),
                    "level": level_info(owner.get("xp", 0))["level"]},
         "items": [{**iss.public_plate(d), "created_at": d["created_at"].isoformat()} for d in docs],
         "page": page, "per_page": per_page, "total": total,
@@ -299,7 +299,7 @@ async def trade_create(body: CreateIn, request: Request, tg: dict = Depends(get_
     except tr.TradeError as e:
         raise HTTPException(400, str(e))
 
-    me = await _get_user(uid, {"laurels": 1, "nickname": 1, "avatar": 1, "xp": 1})
+    me = await _get_user(uid, {"laurels": 1, "nickname": 1, "xp": 1, **cosmetics.LOOK_FIELDS})
     target = await get_users().find_one({"telegram_id": body.to_id}, {"nickname": 1, "notify_trades": 1})
     if target is None:
         raise HTTPException(404, ERR_PLAYER)
@@ -365,7 +365,7 @@ async def trade_create(body: CreateIn, request: Request, tg: dict = Depends(get_
         })
         await publish_trade_incoming(
             body.to_id, str(inserted_id),
-            {"id": uid, "nickname": me["nickname"], "avatar": me.get("avatar"),
+            {"id": uid, "nickname": me["nickname"], **cosmetics.look_fields(me),
              "level": level_info(me.get("xp", 0))["level"]},
             incoming_total,
         )

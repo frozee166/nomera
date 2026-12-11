@@ -149,15 +149,42 @@ class Coll:
 
     # --- обновления ---
     @staticmethod
-    def _apply(doc, upd):
+    def _parent(doc, key, create=True):
+        """Родитель поля по пути с точками (шаг 20: cosmetics.equipped.signal) и последний ключ."""
+        parts = key.split(".")
+        cur = doc
+        for part in parts[:-1]:
+            if not isinstance(cur.get(part), dict):
+                if not create:
+                    return None, parts[-1]
+                cur[part] = {}
+            cur = cur[part]
+        return cur, parts[-1]
+
+    @classmethod
+    def _apply(cls, doc, upd):
         for key, val in upd.get("$set", {}).items():
-            doc[key] = copy.deepcopy(val)
+            parent, last = cls._parent(doc, key)
+            parent[last] = copy.deepcopy(val)
         for key in upd.get("$unset", {}):
-            doc.pop(key, None)
+            parent, last = cls._parent(doc, key, create=False)
+            if parent is not None:
+                parent.pop(last, None)
         for key, val in upd.get("$inc", {}).items():
-            doc[key] = doc.get(key, 0) + val
+            parent, last = cls._parent(doc, key)
+            parent[last] = parent.get(last, 0) + val
         for key, val in upd.get("$max", {}).items():
-            doc[key] = max(doc.get(key, val), val)
+            parent, last = cls._parent(doc, key)
+            parent[last] = max(parent.get(last, val), val)
+        for key, val in upd.get("$addToSet", {}).items():
+            parent, last = cls._parent(doc, key)
+            arr = parent.setdefault(last, [])
+            if val not in arr:
+                arr.append(copy.deepcopy(val))
+        for key, val in upd.get("$pull", {}).items():
+            parent, last = cls._parent(doc, key, create=False)
+            if parent is not None and isinstance(parent.get(last), list):
+                parent[last] = [v for v in parent[last] if v != val]
 
     def _first(self, flt, sort=None):
         docs = [d for d in self.docs if match(d, flt or {})]
@@ -255,9 +282,10 @@ COLLECTIONS = {
     "get_trades": "trades", "get_garage": "garage", "get_upgrade_log": "upgrade_log",
     "get_history_events": "history_events", "get_admin_log": "admin_log",
     "get_daily_tasks": "daily_tasks", "get_blocks": "blocks", "get_likes": "likes",
-    "get_car_listings": "car_listings",
+    "get_car_listings": "car_listings", "get_user_cosmetics": "user_cosmetics",
 }
-UNIQUE = {"history_events": "dedup_key", "likes": ("user_id", "kind", "target")}
+UNIQUE = {"history_events": "dedup_key", "likes": ("user_id", "kind", "target"),
+          "user_cosmetics": ("user_id", "item_id")}
 
 
 class FakeDB:

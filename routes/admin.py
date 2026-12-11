@@ -1,5 +1,6 @@
 """Тестовая админка (routes/admin.py): GET /api/admin/me, POST /api/admin/laurels,
-POST /api/admin/car/grant, POST /api/admin/car/remove, POST /api/admin/duels/reset.
+POST /api/admin/car/grant, POST /api/admin/car/remove, POST /api/admin/duels/reset,
+POST /api/admin/cosmetic/grant, POST /api/admin/cosmetic/remove (шаг 20).
 
 ТОЛЬКО ДЛЯ ТЕСТИРОВАНИЯ. Доступ определяется на сервере: Telegram id из проверенного initData
 должен входить в переменную окружения ADMIN_TG_IDS (числа через запятую). Иначе на ЛЮБОЙ
@@ -19,11 +20,12 @@ from pydantic import BaseModel
 from pymongo import ReturnDocument
 
 import cars_data
+import cosmetics_data as cd
 import issuing as iss
 from auth import get_current_user
-from db import (get_admin_log, get_garage, get_plates, get_transactions, get_users,
+from db import (get_admin_log, get_garage, get_plates, get_transactions, get_user_cosmetics, get_users,
                 make_transaction_doc)
-from services import car_items, history
+from services import car_items, cosmetics, history
 from services.realtime import publish_balance
 
 log = logging.getLogger("nomer-club.admin")
@@ -169,6 +171,107 @@ async def admin_car_remove(body: CarsIn, uid: int = Depends(admin_only)):
         return removed
 
     return {"ok": True, "removed": await iss.run_tx(tx)}
+
+
+# ------------------------------------------------------------------ косметика (шаг 20)
+class CosmeticAdminIn(BaseModel):
+    item_id: str
+    uid: str | None = None   # машина админа — для косметики машины
+
+
+def _cosmetic_item(item_id: str) -> dict:
+    item = cd.get_item(item_id)
+    if item is None:
+        raise HTTPException(404, cosmetics.ERR_TEXT[cosmetics.NOT_FOUND])
+    if item["price"]["kind"] == "free":
+        raise HTTPException(400, "Бесплатный предмет и так есть у всех.")
+    return item
+
+
+async def _admin_car(session, uid: int, car_uid: str | None) -> dict:
+    if not car_uid or not car_items.is_uid(car_uid):
+        raise HTTPException(400, "Для косметики машины укажите uid своей машины.")
+    doc = await get_garage().find_one({"uid": car_uid, "user_id": uid}, session=session)
+    if doc is None:
+        raise HTTPException(404, ERR_NO_CAR)
+    return doc
+
+
+@router.post("/cosmetic/grant")
+async def admin_cosmetic_grant(body: CosmeticAdminIn, uid: int = Depends(admin_only)):
+    """Выдать предмет себе (или на свою машину) бесплатно. Событие cosmetic_granted, source="admin".
+    Уже есть — 409, ничего не меняется."""
+    item = _cosmetic_item(body.item_id)
+    now = datetime.now(timezone.utc)
+
+    async def tx(session):
+        if item["type"] in cd.CAR_TYPES:
+            doc = await _admin_car(session, uid, body.uid)
+            res = await get_garage().update_one(
+                {"_id": doc["_id"], "user_id": uid, "cosmetics.owned": {"$ne": item["id"]}},
+                {"$addToSet": {"cosmetics.owned": item["id"]}}, session=session)
+            if res.matched_count == 0:
+                raise HTTPException(409, "Этот предмет уже есть на машине.")
+            objects = [history.cosmetic_obj(item),
+                       history.car_obj(cars_data.get_car(doc["car_id"]) or {"car_id": doc["car_id"]}, doc.get("uid"))]
+            ref = doc["_id"]
+            ref_coll = "garage"
+        else:
+            inv = get_user_cosmetics()
+            if await inv.find_one({"user_id": uid, "item_id": item["id"]}, {"_id": 1}, session=session):
+                raise HTTPException(409, cosmetics.ERR_TEXT[cosmetics.ALREADY_OWNED])
+            res = await inv.insert_one({"user_id": uid, "item_id": item["id"], "acquired_at": now,
+                                        "source": "admin"}, session=session)
+            objects, ref, ref_coll = [history.cosmetic_obj(item)], res.inserted_id, "user_cosmetics"
+        await history.record(session, history.COSMETIC_GRANTED, objects, from_id=None, to_id=uid,
+                             source=history.SOURCE_ADMIN, ref_coll=ref_coll, ref_id=ref, created_at=now)
+        await _log(session, uid, "cosmetic_grant", {"item_id": item["id"], "uid": body.uid})
+
+    await iss.run_tx(tx)
+    return {"ok": True, "item_id": item["id"]}
+
+
+@router.post("/cosmetic/remove")
+async def admin_cosmetic_remove(body: CosmeticAdminIn, uid: int = Depends(admin_only)):
+    """Забрать предмет у себя (или со своей машины), лавры НЕ возвращаются. Надетый предмет
+    снимается в той же транзакции (аватар — на аватар по умолчанию). Событие cosmetic_removed."""
+    item = _cosmetic_item(body.item_id)
+    now = datetime.now(timezone.utc)
+
+    async def tx(session):
+        if item["type"] in cd.CAR_TYPES:
+            doc = await _admin_car(session, uid, body.uid)
+            slot = cd.CAR_TYPES[item["type"]]
+            upd: dict = {"$pull": {"cosmetics.owned": item["id"]}}
+            if ((doc.get("cosmetics") or {}).get("equipped") or {}).get(slot) == item["id"]:
+                upd["$unset"] = {f"cosmetics.equipped.{slot}": ""}
+            res = await get_garage().update_one(
+                {"_id": doc["_id"], "user_id": uid, "cosmetics.owned": item["id"]}, upd, session=session)
+            if res.matched_count == 0:
+                raise HTTPException(404, "Этого предмета нет на машине.")
+            objects = [history.cosmetic_obj(item),
+                       history.car_obj(cars_data.get_car(doc["car_id"]) or {"car_id": doc["car_id"]}, doc.get("uid"))]
+            ref, ref_coll = doc["_id"], "garage"
+        else:
+            gone = await get_user_cosmetics().find_one_and_delete(
+                {"user_id": uid, "item_id": item["id"]}, session=session)
+            if gone is None:
+                raise HTTPException(404, cosmetics.ERR_TEXT[cosmetics.NOT_OWNED])
+            users = get_users()
+            if item["type"] == "avatar":
+                await users.update_one({"telegram_id": uid, "avatar": item["id"]},
+                                       {"$set": {"avatar": cd.DEFAULT_AVATAR}}, session=session)
+            else:
+                field = f"equipped.{item['type']}"
+                await users.update_one({"telegram_id": uid, field: item["id"]},
+                                       {"$unset": {field: ""}}, session=session)
+            objects, ref, ref_coll = [history.cosmetic_obj(item)], gone["_id"], "user_cosmetics"
+        await history.record(session, history.COSMETIC_REMOVED, objects, from_id=uid, to_id=None,
+                             source=history.SOURCE_ADMIN, ref_coll=ref_coll, ref_id=ref, created_at=now)
+        await _log(session, uid, "cosmetic_remove", {"item_id": item["id"], "uid": body.uid})
+
+    await iss.run_tx(tx)
+    return {"ok": True, "item_id": item["id"]}
 
 
 # ------------------------------------------------------------------ дуэли

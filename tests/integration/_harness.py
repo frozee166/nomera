@@ -40,12 +40,15 @@ def build_app() -> FastAPI:
     """Приложение из боевых routers без lifespan, webhook и статики. Пользователь — заголовок X-IT-User
     (вместо подписи Telegram initData; сама проверка initData покрыта обычными тестами auth)."""
     import cars_data
-    from routes import car_market, cars, garage, market, profile, trades
+    import cosmetics_data
+    from routes import admin, car_market, cars, cosmetics, garage, market, profile, trades
 
     if not cars_data._loaded:
         cars_data.load()   # каталог машин, как при старте main.py
+    if not cosmetics_data._loaded:
+        cosmetics_data.load()   # каталог косметики (шаг 20); тест может подменить его своим файлом
     app = FastAPI()
-    for r in (profile, cars, garage, car_market, market, trades):
+    for r in (profile, cars, garage, car_market, market, trades, cosmetics, admin):
         app.include_router(r.router)
     app.state.bot = None   # без Telegram-уведомлений
 

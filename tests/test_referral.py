@@ -72,14 +72,17 @@ def test_cap_filter_matches_users_without_counter():
 
 # ---------- Список друзей ----------
 def test_friend_view_brought_bonus():
-    v = friends.friend_view({"nickname": "Ivan", "avatar": "a1", "level": 3, "referral_bonus_paid": True})
-    assert v == {"id": None, "nickname": "Ivan", "avatar": "a1", "level": 3, "brought_bonus": True}
+    v = friends.friend_view({"nickname": "Ivan", "avatar": "crown", "level": 3, "referral_bonus_paid": True})
+    assert v == {"id": None, "nickname": "Ivan", "avatar": "crown",
+                 "look": {"avatar": "crown", "theme": None, "tag": None, "plate_anim": None},
+                 "level": 3, "brought_bonus": True}
     assert friends.friend_view({"telegram_id": 7, "nickname": "Ivan"})["id"] == 7
 
 
 def test_friend_view_not_yet_active():
     v = friends.friend_view({"nickname": "Petr"})
-    assert v["brought_bonus"] is False and v["level"] == 1 and v["avatar"] is None
+    # шаг 20: аватар не выбран — показывается аватар по умолчанию из каталога
+    assert v["brought_bonus"] is False and v["level"] == 1 and v["avatar"] == "car"
 
 
 def test_friend_view_skipped_by_cap_is_not_bonus():

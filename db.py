@@ -170,6 +170,8 @@ async def connect() -> None:
     await _db.history_events.create_index(
         "dedup_key", unique=True, name="dedup_key_unique_str",
         partialFilterExpression={"dedup_key": {"$type": "string"}})
+    # Косметика (шаг 20): инвентарь игрока, один предмет — одна запись
+    await _db.user_cosmetics.create_index([("user_id", 1), ("item_id", 1)], unique=True)
     log.info("MongoDB подключена, индексы готовы")
 
 
@@ -262,6 +264,13 @@ def get_upgrade_log() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.upgrade_log
+
+
+def get_user_cosmetics() -> AsyncIOMotorCollection:
+    """Инвентарь косметики (шаг 20): {user_id, item_id, acquired_at, source}."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.user_cosmetics
 
 
 def get_garage() -> AsyncIOMotorCollection:

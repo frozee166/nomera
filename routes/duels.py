@@ -30,7 +30,8 @@ from services import race
 import race_config as rc
 from auth import get_current_user
 from db import get_duels, get_garage, get_plates, get_users, make_transaction_doc, get_transactions
-from routes.profile import AVATAR_IDS, is_vip_active, level_info
+from routes.profile import is_vip_active, level_info
+from services import cosmetics
 from services import duel_rules as dr
 from services.realtime import publish_balance
 from timeutil import moscow_day, seconds_until_reset
@@ -148,7 +149,7 @@ async def _load_candidates(user_ids: list[int]) -> list[dict]:
     """Для пачки игроков: их защитная машина (с авто-выбором) и данные профиля."""
     users = {u["telegram_id"]: u async for u in get_users().find(
         {"telegram_id": {"$in": user_ids}},
-        {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1, "vip_until": 1, "is_vip": 1,
+        {"telegram_id": 1, "nickname": 1, "xp": 1, **cosmetics.LOOK_FIELDS,
          "duel_car_id": 1, "profile_car_id": 1, "profile_car_view": 1})}
     by_user: dict[int, list[dict]] = {}
     async for g in get_garage().find({"user_id": {"$in": user_ids}},
@@ -187,7 +188,7 @@ async def _find_real_opponent(uid: int, my_tier: int) -> dict | None:
             plate = await _installed_plate(c["user"]["telegram_id"], c["garage"])
             u = c["user"]
             return {"is_bot": False, "user_id": u["telegram_id"], "bot_name": None,
-                    "nickname": u["nickname"], "avatar": u["avatar"],
+                    "nickname": u["nickname"], **cosmetics.look_fields(u),
                     "level": _level(u)["level"], "is_vip": is_vip_active(u),
                     "car_id": c["car_id"], "plate": plate, "bonus": _bonus_of(plate),
                     "profile": {"profile_car_id": u.get("profile_car_id"),
@@ -200,7 +201,8 @@ def _make_bot(my_tier: int, my_level: int) -> dict:
     car = dr.pick_bot_car(my_tier, cars_data.all_cars(), _rng)
     name = _rng.choice(dc.BOT_NAMES)
     return {"is_bot": True, "user_id": None, "bot_name": name, "nickname": name,
-            "avatar": dr.bot_avatar(name, AVATAR_IDS), "level": dr.bot_level(my_level, _rng),
+            "avatar": dr.bot_avatar(name, cosmetics.free_avatar_ids()), "look": None,
+            "level": dr.bot_level(my_level, _rng),
             "is_vip": False, "car_id": car["car_id"], "plate": None, "bonus": 0.0, "profile": None}
 
 
@@ -235,8 +237,10 @@ def _history_item(uid: int, d: dict, people: dict) -> dict:
     if is_att:
         other_id = d.get("defender_id")
         opp_name = d.get("bot_name") if d.get("is_bot") else (people.get(other_id) or {}).get("nickname")
-        opp_avatar = (dr.bot_avatar(d["bot_name"], AVATAR_IDS) if d.get("is_bot") and d.get("bot_name")
-                      else (people.get(other_id) or {}).get("avatar"))
+        if d.get("is_bot") and d.get("bot_name"):
+            opp_look = {"avatar": dr.bot_avatar(d["bot_name"], cosmetics.free_avatar_ids()), "look": None}
+        else:
+            opp_look = cosmetics.look_fields(people.get(other_id))
         my_car, opp_car = d["attacker_car_id"], d["defender_car_id"]
         my_t, opp_t = d["attacker_time"], d["defender_time"]
         my_v, opp_v = d["attacker_speed"], d["defender_speed"]
@@ -244,7 +248,7 @@ def _history_item(uid: int, d: dict, people: dict) -> dict:
     else:
         other_id = d["attacker_id"]
         opp_name = (people.get(other_id) or {}).get("nickname")
-        opp_avatar = (people.get(other_id) or {}).get("avatar")
+        opp_look = cosmetics.look_fields(people.get(other_id))
         my_car, opp_car = d["defender_car_id"], d["attacker_car_id"]
         my_t, opp_t = d["defender_time"], d["attacker_time"]
         my_v, opp_v = d["defender_speed"], d["attacker_speed"]
@@ -258,7 +262,7 @@ def _history_item(uid: int, d: dict, people: dict) -> dict:
         "id": str(d["_id"]),
         "role": "attacker" if is_att else "defender",
         "result": "win" if won else "lose",
-        "opponent": {"nickname": opp_name or "Игрок", "avatar": opp_avatar,
+        "opponent": {"nickname": opp_name or "Игрок", **opp_look,
                      "is_bot": bool(d.get("is_bot")) and is_att,
                      # шаг 17: Telegram ID соперника для профиля; у бота null
                      "id": None if d.get("is_bot") and is_att else other_id},
@@ -283,7 +287,7 @@ async def _history_page(uid: int, page: int, per_page: int) -> dict:
     people = {}
     if other_ids:
         async for u in get_users().find({"telegram_id": {"$in": list(other_ids)}},
-                                        {"telegram_id": 1, "nickname": 1, "avatar": 1}):
+                                        {"telegram_id": 1, "nickname": 1, **cosmetics.LOOK_FIELDS}):
             people[u["telegram_id"]] = u
     return {"items": [_history_item(uid, d, people) for d in docs],
             "page": page, "per_page": per_page, "total": total,
@@ -459,7 +463,8 @@ async def start_duel(body: CarIn, tg: dict = Depends(get_current_user)):
     return {
         "ok": True,
         "duel_id": str(duel_id),
-        "opponent": {"nickname": opp["nickname"], "avatar": opp["avatar"], "level": opp["level"],
+        "opponent": {"nickname": opp["nickname"], "avatar": opp["avatar"], "look": opp.get("look"),
+                     "level": opp["level"],
                      "is_vip": opp["is_vip"], "is_bot": opp["is_bot"],
                      "id": opp["user_id"]},   # шаг 17: профиль соперника; у бота null
         "attacker": _side(body.car_id, my_plate, my_bonus, user),

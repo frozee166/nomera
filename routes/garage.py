@@ -29,6 +29,7 @@ import rarity as rr
 from auth import get_current_user
 from db import get_car_listings, get_garage, get_plates, get_users
 from plate_rules import free_plate_filter
+from services import cosmetics
 
 log = logging.getLogger("nomer-club.garage")
 router = APIRouter(prefix="/api", tags=["garage"])
@@ -91,6 +92,8 @@ def _garage_item(car: dict, garage_doc: dict, plate: dict | None, lot: dict | No
         "on_market": lot is not None,
         "market_price": lot["price"] if lot else None,
         "market_listing_id": str(lot["_id"]) if lot else None,
+        # Шаг 20: косметика машины — купленное на эту машину и надетое по слотам
+        "cosmetics": {"owned": cosmetics.car_owned(garage_doc), "equipped": cosmetics.car_look(garage_doc)},
     }
 
 

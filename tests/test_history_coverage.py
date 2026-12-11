@@ -192,3 +192,32 @@ def test_end_car_drops_car_likes():
     src = (ROOT / "services" / "car_items.py").read_text(encoding="utf-8")
     assert re.search(r"\bdrop_car_likes\s*\(\s*session", src), (
         "car_items.end_car обязан удалять лайки машины в той же транзакции")
+
+
+# ---------- Шаг 20: косметика ----------
+# Файл -> число операций, которые выдают/забирают косметику: вставка/удаление в user_cosmetics
+# (инвентарь игрока) и $addToSet/$pull по garage.cosmetics.owned (косметика машины).
+KNOWN_COSMETIC_WRITES = {
+    "routes/cosmetics.py": 2,   # покупка игроку (insert_one) и на машину ($addToSet): cosmetic_bought
+    "routes/admin.py": 4,       # выдача/изъятие игроку и машине: cosmetic_granted / cosmetic_removed
+}
+_INV = r"(?:\binv|get_user_cosmetics\(\))"
+_COS_INV_WRITE = re.compile(_INV + r"\s*\.\s*(?:insert_one|insert_many|delete_one|delete_many|"
+                            r"find_one_and_delete|replace_one|update_one|update_many|bulk_write|drop)\b")
+_COS_CAR_WRITE = re.compile(r"[\"']\$(?:addToSet|pull|set|unset)[\"']\s*:\s*\{\s*[\"']cosmetics\.owned[\"']")
+_COS_EVENT = re.compile(r"\bhistory\.record\s*\(\s*session\s*,\s*history\.COSMETIC_[A-Z]+")
+
+
+def test_cosmetic_writes_are_known_and_logged():
+    """Новое место, где предмет косметики появляется или исчезает у игрока или машины, обязано
+    писать событие cosmetic_* в history_events в той же транзакции; затем обновите
+    KNOWN_COSMETIC_WRITES. Надевание (users.avatar/equipped, cosmetics.equipped) сюда не входит."""
+    found = Counter()
+    for rel, src in _py_files():
+        n = len(_COS_INV_WRITE.findall(src)) + len(_COS_CAR_WRITE.findall(src))
+        if n:
+            found[rel] = n
+            assert _COS_EVENT.search(src), f"{rel}: изменение косметики без события cosmetic_*"
+    assert dict(found) == KNOWN_COSMETIC_WRITES, (
+        "Изменились места, где косметика выдаётся или забирается. Запишите событие cosmetic_* "
+        "(services/history.py) в той же транзакции и обновите KNOWN_COSMETIC_WRITES.")

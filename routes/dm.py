@@ -12,7 +12,8 @@ import dm_config as dc
 import issuing as iss
 from auth import get_current_user
 from db import get_blocks, get_dm_messages, get_dm_threads, get_users
-from services import dm_rules as rules
+from services import cosmetics, dm_rules as rules
+from services.vip import is_vip_active
 from timeutil import moscow_day
 
 log = logging.getLogger("nomer-club.dm")
@@ -46,8 +47,8 @@ async def _profiles(uid: int, other_id: int) -> tuple[dict, dict]:
     users = get_users()
     docs = await users.find(
         {"telegram_id": {"$in": [uid, other_id]}},
-        {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1,
-         "vip_until": 1, "is_vip": 1, "muted_until": 1, "notify_dm": 1},
+        {"telegram_id": 1, "nickname": 1, "xp": 1, **cosmetics.LOOK_FIELDS,
+         "muted_until": 1, "notify_dm": 1},
     ).to_list(2)
     people = {u["telegram_id"]: u for u in docs}
     if uid not in people:
@@ -58,13 +59,12 @@ async def _profiles(uid: int, other_id: int) -> tuple[dict, dict]:
 
 
 def _user_card(user: dict, now: datetime) -> dict:
-    vip_until = user.get("vip_until")
-    is_vip = bool(user.get("is_vip")) or bool(vip_until and vip_until > now)
+    is_vip = is_vip_active(user, now)   # шаг 20: общая проверка (services/vip.py) вместо своей копии
     xp = max(0, int(user.get("xp", 0) or 0))
     # Уровень хранится как вычисляемая характеристика; не раскрываем прочие поля профиля.
     from routes.profile import level_info
     return {"id": user["telegram_id"], "nickname": user.get("nickname"),
-            "avatar": user.get("avatar"), "level": level_info(xp)["level"], "vip": is_vip}
+            **cosmetics.look_fields(user), "level": level_info(xp)["level"], "vip": is_vip}
 
 
 def _iso(value):
@@ -111,7 +111,7 @@ async def list_threads(page: int = 1, tg: dict = Depends(get_current_user)):
     if ids:
         async for u in get_users().find(
             {"telegram_id": {"$in": list(ids)}},
-            {"telegram_id": 1, "nickname": 1, "avatar": 1, "xp": 1, "vip_until": 1, "is_vip": 1},
+            {"telegram_id": 1, "nickname": 1, "xp": 1, **cosmetics.LOOK_FIELDS},
         ):
             people[u["telegram_id"]] = u
     now = datetime.now(timezone.utc)
@@ -121,7 +121,8 @@ async def list_threads(page: int = 1, tg: dict = Depends(get_current_user)):
         other = people.get(other_id)
         items.append({
             "user": _user_card(other, now) if other else {"id": other_id, "nickname": None,
-                                                           "avatar": None, "level": None, "vip": False},
+                                                           "avatar": None, "look": None, "level": None,
+                                                           "vip": False},
             "last_text": d.get("last_text", ""), "last_from": d.get("last_from"),
             "last_at": _iso(d.get("last_at")), "unread": int(d.get(f"unread_{side}", 0) or 0),
         })

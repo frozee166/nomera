@@ -14,14 +14,15 @@ import referral
 import cars_data
 import issuing as iss
 from auth import get_current_user
-from db import get_garage, get_plates, get_users, log_transaction
-from services import top_car
+from db import get_garage, get_plates, get_user_cosmetics, get_users, log_transaction
+from services import cosmetics, top_car
+from services.vip import is_vip_active  # noqa: F401  (реэкспорт для маршрутов)
 
 log = logging.getLogger("nomer-club.profile")
 router = APIRouter(prefix="/api", tags=["profile"])
 
-# Пресеты аватарок. Те же id должны быть в static/app.js (там нарисованы SVG)
-AVATAR_IDS = ("car", "gentleman", "helmet", "crown", "plate", "key", "wheel", "trophy")
+# Аватарки — предметы косметики типа avatar (шаг 20, data/cosmetics.json): 8 прежних пресетов
+# бесплатны и с теми же id; SVG нарисованы в static/js/profile.js. Проверка — services/cosmetics.
 
 # Ник: 3-16 символов, латиница, кириллица, цифры и подчёркивание.
 # Другие алфавиты не пускаем, чтобы не плодить ники-двойники из похожих букв.
@@ -41,15 +42,7 @@ def level_info(xp: int) -> dict:
     return {"level": level, "xp_into_level": rest, "xp_for_next": 100 * level}
 
 
-def is_vip_active(doc: dict) -> bool:
-    """VIP активен, пока vip_until в будущем. Если vip_until нет (старые профили),
-    работает прежнее поле is_vip."""
-    until = doc.get("vip_until")
-    if until is None:
-        return bool(doc.get("is_vip"))
-    if until.tzinfo is None:
-        until = until.replace(tzinfo=timezone.utc)
-    return until > datetime.now(timezone.utc)
+# is_vip_active — общая проверка VIP (services/vip.py, шаг 20); импорт отсюда оставлен для маршрутов
 
 
 class RegisterIn(BaseModel):
@@ -73,10 +66,18 @@ def check_nickname(raw: str) -> str:
     return nickname
 
 
-def check_avatar(avatar: str) -> str:
-    if avatar not in AVATAR_IDS:
-        raise HTTPException(400, "Выберите аватарку из списка.")
-    return avatar
+def check_avatar(avatar: str, doc: dict | None = None, owned_ids=()) -> str:
+    """Аватар из каталога косметики, доступный игроку (doc — профиль; None — регистрация:
+    уровень 1, без VIP и покупок). Шаг 20: общий check_equip вместо списка AVATAR_IDS."""
+    doc = doc or {}
+    try:
+        return cosmetics.check_equip("avatar", avatar, owned_ids=owned_ids,
+                                     level=level_info(doc.get("xp") or 0)["level"],
+                                     vip=is_vip_active(doc))["id"]
+    except cosmetics.CosmeticError as e:
+        if e.code in (cosmetics.NOT_FOUND, cosmetics.WRONG_TYPE):
+            raise HTTPException(400, "Выберите аватарку из списка.")
+        raise HTTPException(e.status, e.text)
 
 
 def public_profile(doc: dict, flags: dict | None = None) -> dict:
@@ -89,7 +90,7 @@ def public_profile(doc: dict, flags: dict | None = None) -> dict:
         "telegram_id": doc["telegram_id"],
         "username": doc.get("username"),
         "nickname": doc["nickname"],
-        "avatar": doc["avatar"],
+        **cosmetics.look_fields(doc),   # шаг 20: avatar (id) и look (аватар, тема, тег, анимация номера)
         "laurels": doc["laurels"],
         "xp": doc["xp"],
         "level": lvl["level"],
@@ -203,7 +204,11 @@ async def update_profile(body: ProfileIn, tg: dict = Depends(get_current_user)):
         changes["nickname"] = nickname
         changes["nickname_lower"] = nickname.casefold()
     if body.avatar is not None:
-        changes["avatar"] = check_avatar(body.avatar)
+        me = await get_users().find_one({"telegram_id": tg["id"]}, {"xp": 1, **cosmetics.LOOK_FIELDS})
+        if me is None:
+            raise HTTPException(404, "Профиль не найден. Сначала пройдите регистрацию.")
+        owned = {d["item_id"] async for d in get_user_cosmetics().find({"user_id": tg["id"]}, {"item_id": 1})}
+        changes["avatar"] = check_avatar(body.avatar, me, owned)
     if not changes:
         raise HTTPException(400, "Нечего менять: укажите новый ник или аватарку.")
 
