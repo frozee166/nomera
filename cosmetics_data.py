@@ -11,7 +11,12 @@ CatalogError со списком ВСЕХ проблем, и сервис не �
           (только выдача админом);
   available — false: нельзя купить и нельзя заново надеть неявный предмет; уже купленное
           и выданное остаётся у игрока;
-  params — данные для клиента (цвета, картинки), сервер их не толкует.
+  params — данные для клиента (цвета, картинки), сервер их не толкует. Исключение — params.image
+          у аватара (шаг 22): аватар нарисован картинкой, а не SVG из static/js/profile.js.
+Картинки (шаг 22) лежат в static/cosmetics/ и проверяются при загрузке (asset_files):
+  тема — themes/<id>.webp (1280x720, шапка профиля) и themes/<id>_thumb.webp (480x270, «Оформление»);
+  аватар с params.image — avatars/<id>.webp (512x512) и avatars/<id>_s.webp (160x160, списки).
+Клиент строит пути к ним по id сам; заменяя картинку, давайте ей новое имя (кеш на сутки, main.py).
 Цены, шансы и доступность задаёт только этот файл: клиент их не дублирует."""
 import json
 import logging
@@ -24,6 +29,10 @@ log = logging.getLogger("nomer-club.cosmetics")
 
 BASE_DIR = Path(__file__).parent
 CATALOG_PATH = BASE_DIR / "data" / "cosmetics.json"
+# Картинки косметики (шаг 22): раздаются как /static/cosmetics/...
+ASSETS_DIR = BASE_DIR / "static" / "cosmetics"
+THEME_FILES = ("themes/{id}.webp", "themes/{id}_thumb.webp")
+AVATAR_IMAGE_FILES = ("avatars/{id}.webp", "avatars/{id}_s.webp")
 
 # Типы, привязанные к игроку: слот в users (avatar — поле users.avatar, остальные — users.equipped)
 PLAYER_TYPES = ("theme", "avatar", "tag", "plate_anim")
@@ -56,8 +65,23 @@ def _int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def validate_catalog(raw) -> dict[str, dict]:
-    """Проверяет сырой JSON и возвращает {id: предмет} в нормальном виде."""
+def asset_files(item: dict) -> tuple[str, ...]:
+    """Пути картинок предмета относительно ASSETS_DIR (и /static/cosmetics/): у темы и у аватара
+    с params.image; у остальных — пусто."""
+    params = item.get("params") if isinstance(item.get("params"), dict) else {}
+    if item.get("type") == "theme":
+        pattern = THEME_FILES
+    elif item.get("type") == "avatar" and params.get("image") is True:
+        pattern = AVATAR_IMAGE_FILES
+    else:
+        return ()
+    return tuple(p.format(id=item["id"]) for p in pattern)
+
+
+def validate_catalog(raw, assets_dir: Path | None = None) -> dict[str, dict]:
+    """Проверяет сырой JSON и возвращает {id: предмет} в нормальном виде.
+    assets_dir — где искать картинки тем и аватаров (по умолчанию ASSETS_DIR)."""
+    assets_dir = assets_dir or ASSETS_DIR
     errors: list[str] = []
     if not isinstance(raw, dict) or not isinstance(raw.get("items"), list):
         raise CatalogError("Каталог косметики: нужен объект с массивом items.")
@@ -114,6 +138,15 @@ def validate_catalog(raw) -> dict[str, dict]:
             errors.append(f"{where}: sort — целое число")
         if itype == "avatar" and kind not in (None, "free") and item_id == DEFAULT_AVATAR:
             errors.append(f"{where}: аватар по умолчанию должен быть бесплатным")
+        if isinstance(params, dict) and "image" in params:
+            if itype != "avatar" or params["image"] is not True:
+                errors.append(f"{where}: params.image — только true и только у аватара")
+            elif item_id == DEFAULT_AVATAR:
+                errors.append(f"{where}: аватар по умолчанию рисуется SVG, без params.image")
+        if isinstance(params, dict):
+            for rel in asset_files({"id": item_id, "type": itype, "params": params}):
+                if not (assets_dir / rel).is_file():
+                    errors.append(f"{where}: нет картинки static/cosmetics/{rel}")
         items[item_id] = {
             "id": item_id, "type": itype, "title": title.strip() if isinstance(title, str) else title,
             "rarity": src.get("rarity"),
@@ -130,8 +163,9 @@ def validate_catalog(raw) -> dict[str, dict]:
     return items
 
 
-def load(path: Path | None = None) -> int:
-    """Читает и проверяет каталог, кладёт его в память. Возвращает число предметов."""
+def load(path: Path | None = None, assets_dir: Path | None = None) -> int:
+    """Читает и проверяет каталог (и картинки в assets_dir), кладёт его в память.
+    Возвращает число предметов."""
     global _ITEMS, _loaded
     path = path or CATALOG_PATH
     try:
@@ -140,7 +174,7 @@ def load(path: Path | None = None) -> int:
         raise CatalogError(f"Не найден файл каталога косметики: {path}") from None
     except (OSError, json.JSONDecodeError) as exc:
         raise CatalogError(f"Не удалось прочитать каталог косметики {path}: {exc}") from exc
-    _ITEMS = validate_catalog(raw)
+    _ITEMS = validate_catalog(raw, assets_dir)
     _loaded = True
     log.info("Каталог косметики загружен: %d шт.", len(_ITEMS))
     return len(_ITEMS)

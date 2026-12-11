@@ -83,9 +83,9 @@ def _new_state(scenario: str, now: datetime, look_of) -> dict:
     if scenario == "empty":
         return st
     people = [
-        _person(1, "GoldDriver", "gentleman", level=15, look_of=look_of),
+        _person(1, "GoldDriver", "keys", level=15, look_of=look_of),
         _person(2, "ОченьДлинныйНик7", "crown", tag="tag_collector", vip=True, level=34, look_of=look_of),
-        _person(3, "NightRoad", "helmet", level=8, look_of=look_of),
+        _person(3, "NightRoad", "racer", level=8, look_of=look_of),
         _person(4, "AutoFan", "car", level=21, look_of=look_of),
         _person(5, None),
         _person(6, "RoadStar", "car", level=5, look_of=look_of),

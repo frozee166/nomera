@@ -101,8 +101,9 @@ def _events(db, etype=None):
 def test_real_catalog_loads_and_keeps_old_avatar_ids():
     cd.load()
     ids = [i["id"] for i in cd.items_of("avatar")]
-    assert ids == ["car", "gentleman", "helmet", "crown", "plate", "key", "wheel", "trophy"]
-    assert all(i["price"]["kind"] == "free" for i in cd.items_of("avatar"))
+    svg = ["car", "gentleman", "helmet", "crown", "plate", "key", "wheel", "trophy"]
+    assert ids[:8] == svg   # шаг 22: картинки добавляются после 8 прежних SVG
+    assert all(i["price"]["kind"] == "free" for i in cd.items_of("avatar") if i["id"] in svg)
     kinds = {i["price"]["kind"] for i in cd.items_of("tag")}
     assert {"free", "laurels", "vip", "level"} <= kinds
     assert "car_color" not in cd.TYPES   # цвет машины отложен (шаг 20)
@@ -143,6 +144,135 @@ def test_validate_catalog_rejects_duplicates_vip_car_items_and_missing_default()
     raw["items"] = [i for i in raw["items"] if i["id"] != cd.DEFAULT_AVATAR]
     with pytest.raises(cd.CatalogError, match="по умолчанию"):
         cd.validate_catalog(raw)
+
+
+# ---------- Шаг 22: темы и аватары-картинки ----------
+# Шкала редкости шага 22: бесплатно — common, до 300 — rare, до 600 — epic, от 1200 и VIP — legendary
+def _rarity_for(price: dict) -> str:
+    if price["kind"] == "free":
+        return "common"
+    if price["kind"] == "vip":
+        return "legendary"
+    amount = price["amount"]
+    return "rare" if amount <= 300 else "epic" if amount <= 600 else "legendary"
+
+
+def test_real_catalog_themes_and_image_avatars():
+    cd.load()
+    themes = {i["id"]: i for i in cd.items_of("theme")}
+    assert list(themes) == ["garage", "workshop", "tunnel", "office", "port", "skyline", "penthouse", "patrol"]
+    assert {k for k, v in themes.items() if v["price"]["kind"] == "free"} == {"garage", "workshop"}
+    assert themes["patrol"]["price"] == {"kind": "vip"}
+    images = [i for i in cd.items_of("avatar") if i["params"].get("image")]
+    assert [i["id"] for i in images] == ["keys", "sedan", "racer", "limo"]
+    assert all(i["price"]["kind"] == "laurels" for i in images)
+    for item in list(themes.values()) + images:
+        assert item["rarity"] == _rarity_for(item["price"]), item["id"]
+        files = cd.asset_files(item)
+        assert len(files) == 2 and all((cd.ASSETS_DIR / f).is_file() for f in files)
+    assert cd.asset_files(cd.get_item("car")) == () and cd.asset_files(cd.get_item("tag_vip")) == ()
+
+
+def test_every_svg_avatar_is_drawn_in_profile_js():
+    """Аватар без params.image рисуется SVG из static/js/profile.js (клиент строит путь к картинке
+    для всех остальных id): каждому такому аватару нужен свой SVG, картинкам — нет."""
+    import re
+    src = (cd.BASE_DIR / "static" / "js" / "profile.js").read_text(encoding="utf-8")
+    block = re.search(r"const AVATARS = \{(.*?)\n\};", src, re.S)
+    assert block, "в profile.js не найден словарь AVATARS"
+    drawn = set(re.findall(r"^\s*([a-z0-9_]+):", block.group(1), re.M))
+    cd.load()
+    svg = {i["id"] for i in cd.items_of("avatar") if not i["params"].get("image")}
+    images = {i["id"] for i in cd.items_of("avatar") if i["params"].get("image")}
+    assert svg <= drawn, f"нет SVG для {sorted(svg - drawn)}"
+    assert not images & drawn, "аватар-картинка не должна перекрываться SVG с тем же id"
+
+
+def _assets(tmp_path, skip=()):
+    """Копия картинок боевого каталога во временной папке без файлов из skip."""
+    import shutil
+    for item in cd.all_items():
+        for rel in cd.asset_files(item):
+            if rel in skip:
+                continue
+            (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(cd.ASSETS_DIR / rel, tmp_path / rel)
+    return tmp_path
+
+
+@pytest.mark.parametrize("missing", ["themes/port_thumb.webp", "themes/patrol.webp",
+                                     "avatars/limo_s.webp", "avatars/keys.webp"])
+def test_missing_image_stops_catalog(tmp_path, missing):
+    cd.load()
+    assets = _assets(tmp_path, skip={missing})
+    with pytest.raises(cd.CatalogError) as e:
+        cd.validate_catalog(_raw_catalog(), assets)
+    assert f"нет картинки static/cosmetics/{missing}" in str(e.value)
+    cd.validate_catalog(_raw_catalog(), _assets(tmp_path))   # все файлы на месте — ошибок нет
+
+
+@pytest.mark.parametrize("patch, needle", [
+    ({"id": "car", "params": {"image": True}}, "по умолчанию"),
+    ({"id": "crown", "params": {"image": "yes"}}, "params.image"),
+    ({"id": "tag_vip", "params": {"image": True}}, "params.image"),
+])
+def test_validate_image_flag(patch, needle):
+    raw = _raw_catalog()
+    for n, item in enumerate(raw["items"]):
+        if item["id"] == patch["id"]:
+            raw["items"][n] = {**item, **patch}
+    with pytest.raises(cd.CatalogError, match=needle):
+        cd.validate_catalog(raw)
+
+
+def test_theme_equip_rules(db):
+    equip("theme", "garage")   # бесплатная тема — без покупки
+    assert _user(db)["equipped"] == {"theme": "garage"}
+    assert _err(lambda: equip("theme", "penthouse"))[1] == cosmetics.NOT_OWNED
+    assert _err(lambda: equip("theme", "patrol"))[1] == cosmetics.NEED_VIP
+    assert _err(lambda: equip("theme", "keys"))[1] == cosmetics.WRONG_TYPE
+    assert _err(lambda: equip("avatar", "garage"))[1] == cosmetics.WRONG_TYPE
+    out = buy("tunnel")
+    assert out["laurels"] == 1000 - 300
+    out = equip("theme", "tunnel")
+    assert out["look"]["theme"] == {"id": "tunnel", "title": "Тоннель", "rarity": "rare", "params": {}}
+    equip("theme", None)
+    assert _user(db)["equipped"] == {} and equip("theme", None)["look"]["theme"] is None
+
+
+def test_vip_theme_hidden_after_vip_ends(db):
+    _user(db)["vip_until"] = NOW + timedelta(days=1)
+    equip("theme", "patrol")
+    assert cosmetics.public_look(_user(db))["theme"]["id"] == "patrol"
+    _user(db)["vip_until"] = NOW - timedelta(seconds=1)
+    assert cosmetics.public_look(_user(db))["theme"] is None   # дефолтный вид, запись не трогаем
+    assert _user(db)["equipped"] == {"theme": "patrol"}
+
+
+def test_image_avatar_bought_and_equipped(db):
+    assert _err(lambda: equip("avatar", "limo"))[1] == cosmetics.NOT_OWNED
+    with pytest.raises(HTTPException):   # при регистрации — только бесплатные
+        profile_route.check_avatar("keys")
+    buy("keys")
+    out = equip("avatar", "keys")
+    assert _user(db)["avatar"] == "keys" and out["look"]["avatar"] == "keys"
+    assert cosmetics.look_fields(_user(db))["avatar"] == "keys"
+    assert "keys" not in cosmetics.free_avatar_ids()   # боты дуэлей — только бесплатные SVG
+
+
+def test_cosmetic_images_are_served_with_cache():
+    from fastapi.testclient import TestClient
+
+    import main
+    client = TestClient(main.app)   # без lifespan: база не нужна
+    resp = client.get("/static/cosmetics/themes/garage_thumb.webp")
+    assert resp.status_code == 200 and resp.headers["content-type"] == "image/webp"
+    assert resp.headers["cache-control"] == "public, max-age=86400"
+    assert resp.content == (cd.ASSETS_DIR / "themes" / "garage_thumb.webp").read_bytes()
+    resp = client.get("/static/cosmetics/avatars/keys_s.webp")
+    assert resp.status_code == 200 and resp.headers["content-type"] == "image/webp"
+    assert client.get("/static/cosmetics/avatars/nope.webp").status_code == 404
+    assert client.get("/static/style.css").headers["cache-control"] == "no-cache"   # остальное — как было
 
 
 # ---------- Доступ и вид ----------

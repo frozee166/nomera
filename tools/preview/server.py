@@ -47,7 +47,14 @@ DEFAULT_AVATAR = "car"
 #   poor — 20 лавров (не хватает на покупку); signal — тестовые спецсигналы (в каталоге их нет) для окна
 #   машины; admin — /api/admin/me отвечает is_admin (секция «Косметика» в админке).
 #   Ошибка экрана — fail=cosmetics (общий механизм fail=).
-COS_VARIANTS = ("owned", "vip", "level", "poor", "signal", "admin")
+# Шаг 22: themes — куплены все темы за лавры и аватары-картинки, надеты «Панорама» и «Гонщик»;
+#   badimg — картинки /static/cosmetics/* отвечают 404 (проверка замены аватара на SVG и дефолтной
+#   шапки); vip (см. выше) открывает VIP-тему «Патруль». У синтетических игроков топа, истории и
+#   личных сообщений есть аватары-картинки и темы (AVATAR_CYCLE, THEME_CYCLE).
+COS_VARIANTS = ("owned", "vip", "level", "poor", "signal", "admin", "themes", "badimg")
+# Шаг 22: аватары и темы синтетических игроков по кругу (картинки вперемешку с SVG; None — без темы)
+AVATAR_CYCLE = ("car", "keys", "gentleman", "racer", "helmet", "sedan", "crown", "limo")
+THEME_CYCLE = (None, "garage", "tunnel", None, "port", "skyline", "office", "penthouse", "workshop")
 TEST_SIGNALS = [
     {"id": "sig_preview", "type": "car_signal", "title": "Мигалка (стенд)", "rarity": "epic",
      "price": {"kind": "laurels", "amount": 150}, "available": True, "params": {}, "sort": 10},
@@ -62,12 +69,31 @@ def short_item(item: dict | None) -> dict | None:
     return {k: item[k] for k in ("id", "title", "rarity", "params")} if item else None
 
 
-def look_of(avatar: str | None, tag: str | None = None) -> dict:
-    """Вид игрока, как services/cosmetics.public_look: {avatar, theme, tag, plate_anim}."""
-    item = COSMETICS_BY_ID.get(tag) if tag else None
-    short = {k: item[k] for k in ("id", "title", "rarity", "params")} if item else None
+def look_of(avatar: str | None, tag: str | None = None, theme: str | None = None) -> dict:
+    """Вид игрока, как services/cosmetics.public_look: {avatar, theme, tag, plate_anim}.
+    VIP-предметы без VIP вызывающий не передаёт (как _shown боевого API)."""
+    def shown(item_id, itype):
+        item = COSMETICS_BY_ID.get(item_id) if item_id else None
+        return short_item(item) if item and item["type"] == itype else None
     av = avatar if (COSMETICS_BY_ID.get(avatar) or {}).get("type") == "avatar" else DEFAULT_AVATAR
-    return {"avatar": av, "theme": None, "tag": short, "plate_anim": None}
+    return {"avatar": av, "theme": shown(theme, "theme"), "tag": shown(tag, "tag"), "plate_anim": None}
+
+
+def synthetic_look(i: int, vip: bool = False, tag: str | None = None) -> tuple[str, dict]:
+    """Шаг 22: аватар и вид синтетического игрока номер i: картинки и темы по кругу,
+    у VIP-игроков каждый второй — с VIP-темой «Патруль»."""
+    avatar = AVATAR_CYCLE[i % len(AVATAR_CYCLE)]
+    theme = "patrol" if vip and i % 2 else THEME_CYCLE[i % len(THEME_CYCLE)]
+    return avatar, look_of(avatar, tag, theme)
+
+
+def own_look(avatar: str, equipped: dict | None, vip: bool) -> dict:
+    """Свой вид на стенде: надетые тег и тема; VIP-предмет без VIP не показывается (запись остаётся)."""
+    def slot(name):
+        item_id = (equipped or {}).get(name)
+        kind = ((COSMETICS_BY_ID.get(item_id) or {}).get("price") or {}).get("kind")
+        return None if kind == "vip" and not vip else item_id
+    return look_of(avatar, slot("tag"), slot("theme"))
 
 
 def with_looks(data):
@@ -207,10 +233,11 @@ def plate_owner_periods(idx: int, me: dict) -> tuple[list[dict], bool]:
     def who(i):
         if i is None:
             return me
-        avatar = ["gentleman", "helmet", "crown", "car"][i % 4]
-        # шаг 20: у части владельцев есть тег — проверка ника с тегом в истории номера
+        # шаг 20: у части владельцев есть тег — проверка ника с тегом в истории номера;
+        # шаг 22: аватары-картинки и темы по кругу
+        avatar, look = synthetic_look(i + 1, tag=(None, "tag_collector", "tag_driver")[i % 3])
         return {"id": PLAYER_ID + i + 2, "nickname": NAMES[(i + 1) % len(NAMES)], "avatar": avatar,
-                "level": 5 + i, "is_me": False, "look": look_of(avatar, (None, "tag_collector", "tag_driver")[i % 3])}
+                "level": 5 + i, "is_me": False, "look": look}
     # шаг 17В: у событий есть время (UTC), клиент показывает его в поясе устройства
     day = lambda d: f"2026-{11 if d < 30 else 12}-{(d % 30) + 1:02d}T{(d * 7) % 24:02d}:{(d * 13) % 60:02d}:00+00:00"  # noqa: E731
     none = {"price": None, "giver": None}
@@ -381,6 +408,11 @@ def scenario_state(scenario: str, cos: frozenset = frozenset()) -> dict:
                     st["cos_owned"] = {"tag_driver", "tag_founder"}
                     st["cos_equipped"] = {"tag": "tag_driver"}
                     st["avatar"] = "crown"
+                if "themes" in cos:   # шаг 22: все темы за лавры и аватары-картинки куплены
+                    st["cos_owned"] |= {c["id"] for c in COSMETICS if c["price"]["kind"] == "laurels"
+                                        and (c["type"] == "theme" or c["params"].get("image"))}
+                    st["cos_equipped"] = {**st["cos_equipped"], "theme": "skyline"}
+                    st["avatar"] = "racer"
                 if "signal" in cos:   # на выставленной машине уже надет сигнал: видно блокировку
                     for entry in st["garage"].values():
                         if entry.get("market_price") is not None:
@@ -600,12 +632,15 @@ def players(n: int) -> list[dict]:
         nick = ("ОченьДлинныйНик7" if i in (1, 6) and n >= 180 else
                 NAMES[i % len(NAMES)] if i < 6 else f"Driver_{i:03d}")
         plate = plate_pool[i] if i % 5 != 3 else None   # без номера: каждый пятый (машина «без номера»)
+        # шаг 20: у части игроков надет тег; шаг 22: аватары-картинки и темы (у VIP — и «Патруль»)
+        avatar, look = synthetic_look(i, vip=i % 3 == 1,
+                                      tag=("tag_driver", "tag_collector", "tag_rookie")[i % 3] if i % 5 == 1 else None)
+        if i == 0:   # свой вид в топе — как в профиле стенда (SVG «Машина» без темы)
+            avatar, look = "car", look_of("car")
         result.append({"id": PLAYER_ID if i == 0 else PLAYER_ID + i + 1,
                        "place": i + 1, "nickname": nick,
-                       "avatar": ["car", "gentleman", "helmet", "crown"][i % 4], "level": 3 + i % 35,
-                       # шаг 20: у части игроков надет тег
-                       "look": look_of(["car", "gentleman", "helmet", "crown"][i % 4],
-                                       ("tag_driver", "tag_collector", "tag_rookie")[i % 3] if i % 5 == 1 else None),
+                       "avatar": avatar, "level": 3 + i % 35,
+                       "look": look,
                        "is_vip": i % 3 == 1, "is_me": i == 0, "value": 40000 - i * 113,
                        "score": 40000 - i * 113, "plates_count": max(1, 60 - i % 45),
                        "total_spins": 2000 - i * 7, "duel_wins": max(0, 40 - i), "duel_losses": i % 17,
@@ -862,9 +897,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 else:
                     row["for_car"] = True
                 items.append(row)
-            tag = equipped.get("tag")
-            if tag == "tag_vip" and not vip: tag = None
-            look = look_of(avatar, tag)
+            look = own_look(avatar, equipped, vip)
         out = {"items": items, "owned": sorted(owned), "equipped": eq, "look": look, "level": level,
                "is_vip": vip, "laurels": state["laurels"]}
         if path == "cosmetics":
@@ -1112,6 +1145,9 @@ class PreviewHandler(BaseHTTPRequestHandler):
 
     def _static(self, url_path: str) -> None:
         relative = unquote(url_path[len("/static/"):])
+        if relative.startswith("cosmetics/") and "badimg" in self._cookie_cos():
+            self._json({"error": "Картинка недоступна (стенд, cos=badimg)"}, 404)   # шаг 22
+            return
         target = (STATIC / relative).resolve()
         try:
             target.relative_to(STATIC.resolve())
@@ -1255,9 +1291,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 if preview_state.get(field):
                     own[field] = preview_state[field]
             # шаг 20: вид игрока (аватар и надетый тег), как look в /api/me
-            tag = (preview_state.get("cos_equipped") or {}).get("tag")
-            if tag == "tag_vip" and not own.get("is_vip"): tag = None   # VIP закончился — тег не показывается
-            own["look"] = look_of(own["avatar"], tag)
+            # шаг 22: и надетая тема; VIP закончился — VIP-тег и VIP-тема не показываются
+            own["look"] = own_look(own["avatar"], preview_state.get("cos_equipped"), bool(own.get("is_vip")))
 
         if path.split("/")[0] in ("dm", "blocks", "reports"):
             dm_vars = self._cookie_dm()   # шаг 21: состояние DM своё у сценария и набора вариантов

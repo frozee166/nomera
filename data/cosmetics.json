@@ -1,5 +1,5 @@
 {
-  "_comment": "Каталог косметики (шаг 20). Проверяется при старте (cosmetics_data.py). price.kind: free | laurels | vip | level | donate | admin_only; amount — лавры для laurels, уровень для level. Цены-заглушки тегов меняются здесь.",
+  "_comment": "Каталог косметики (шаг 20). Проверяется при старте (cosmetics_data.py). price.kind: free | laurels | vip | level | donate | admin_only; amount — лавры для laurels, уровень для level. Цены-заглушки тегов, тем и аватаров меняются здесь. Картинки (шаг 22): тема — static/cosmetics/themes/<id>.webp и <id>_thumb.webp, аватар с params.image — static/cosmetics/avatars/<id>.webp и <id>_s.webp; их наличие проверяется при старте.",
   "items": [
     {"id": "car",       "type": "avatar", "title": "Машина",     "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 10},
     {"id": "gentleman", "type": "avatar", "title": "Джентльмен", "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 20},
@@ -9,6 +9,19 @@
     {"id": "key",       "type": "avatar", "title": "Ключ",       "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 60},
     {"id": "wheel",     "type": "avatar", "title": "Руль",       "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 70},
     {"id": "trophy",    "type": "avatar", "title": "Кубок",      "rarity": "common", "price": {"kind": "free"}, "available": true, "params": {}, "sort": 80},
+    {"id": "keys",      "type": "avatar", "title": "Ключи",      "rarity": "rare",   "price": {"kind": "laurels", "amount": 150}, "available": true, "params": {"image": true}, "sort": 90},
+    {"id": "sedan",     "type": "avatar", "title": "Седан",      "rarity": "rare",   "price": {"kind": "laurels", "amount": 150}, "available": true, "params": {"image": true}, "sort": 100},
+    {"id": "racer",     "type": "avatar", "title": "Гонщик",     "rarity": "rare",   "price": {"kind": "laurels", "amount": 250}, "available": true, "params": {"image": true}, "sort": 110},
+    {"id": "limo",      "type": "avatar", "title": "Лимузин",    "rarity": "epic",   "price": {"kind": "laurels", "amount": 400}, "available": true, "params": {"image": true}, "sort": 120},
+
+    {"id": "garage",    "type": "theme", "title": "Гараж",      "rarity": "common",    "price": {"kind": "free"},                   "available": true, "params": {}, "sort": 10},
+    {"id": "workshop",  "type": "theme", "title": "Мастерская", "rarity": "common",    "price": {"kind": "free"},                   "available": true, "params": {}, "sort": 20},
+    {"id": "tunnel",    "type": "theme", "title": "Тоннель",    "rarity": "rare",      "price": {"kind": "laurels", "amount": 300},  "available": true, "params": {}, "sort": 30},
+    {"id": "office",    "type": "theme", "title": "Кабинет",    "rarity": "rare",      "price": {"kind": "laurels", "amount": 300},  "available": true, "params": {}, "sort": 40},
+    {"id": "port",      "type": "theme", "title": "Порт",       "rarity": "epic",      "price": {"kind": "laurels", "amount": 600},  "available": true, "params": {}, "sort": 50},
+    {"id": "skyline",   "type": "theme", "title": "Панорама",   "rarity": "epic",      "price": {"kind": "laurels", "amount": 600},  "available": true, "params": {}, "sort": 60},
+    {"id": "penthouse", "type": "theme", "title": "Пентхаус",   "rarity": "legendary", "price": {"kind": "laurels", "amount": 1200}, "available": true, "params": {}, "sort": 70},
+    {"id": "patrol",    "type": "theme", "title": "Патруль",    "rarity": "legendary", "price": {"kind": "vip"},                    "available": true, "params": {}, "sort": 80},
 
     {"id": "tag_rookie",  "type": "tag", "title": "Новичок",    "rarity": "common",    "price": {"kind": "free"},                  "available": true, "params": {}, "sort": 10},
     {"id": "tag_driver",  "type": "tag", "title": "Водила",     "rarity": "rare",      "price": {"kind": "laurels", "amount": 50},  "available": true, "params": {}, "sort": 20},

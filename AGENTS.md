@@ -37,6 +37,7 @@ data/cosmetics.json, cosmetics_data.py  каталог косметики и е�
 data/plate_notes.json, plate_notes_data.py  описания номеров и их проверка при старте (шаг 18З)
 static/index.html, static/js/, *.css  Mini App: оболочка, ES modules, стили
 static/cars/, cars_src/               картинки машин; исходники rear/angle для утилиты
+static/cosmetics/                     картинки косметики: темы и аватары (WebP, шаг 22)
 tests/                                pytest (pytest.ini: testpaths=tests)
 scripts/, tools/                      таблица заездов, добор истории, стенд, проверки, утилиты
 docs/                                 подробная документация
@@ -54,7 +55,7 @@ flowchart LR
   TG -->|Webhook + secret| MAIN[main.py] --> BOT[bot.py] --> REF[referral.py] --> DB
 ```
 
-Старт `main.py`: проверка окружения, каталогов машин и косметики, описаний номеров, подключение MongoDB (`db.connect()` создаёт индексы), `car_items.fill_missing_uids()`, фоновая калибровка физики, webhook; затем routers, `/static/cars`, `/static`; главная — `static/index.html`.
+Старт `main.py`: проверка окружения, каталогов машин и косметики, описаний номеров, подключение MongoDB (`db.connect()` создаёт индексы), `car_items.fill_missing_uids()`, фоновая калибровка физики, webhook; затем routers, `/static/cars`, `/static/cosmetics` (кеш на сутки), `/static`; главная — `static/index.html`.
 
 ## Backend
 

@@ -15,6 +15,18 @@
 | `routes/cosmetics.py` | API игрока и машины |
 | `routes/admin.py` | `POST /api/admin/cosmetic/grant` и `/cosmetic/remove {item_id, user_id?, uid?}`: игроку `user_id` (по умолчанию — себе), неизвестный id — 404; `admin_log.payload.user_id` |
 
+## Темы и аватары-картинки (шаг 22)
+
+Фаза 2 — каталог, файлы, раздача, стенд; интерфейс (баннер в `pp-hero`, вкладка «Тема», картинки в `avatarSvg`) — фаза 3.
+
+- Каталог: 8 тем `type: theme` — `garage`, `workshop` (бесплатно), `tunnel`, `office` (300), `port`, `skyline` (600), `penthouse` (1200), `patrol` (`vip`); 4 аватара-картинки `params.image: true` — `keys`, `sedan` (150), `racer` (250), `limo` (400), после 8 бесплатных SVG. Цены — заглушки в `data/cosmetics.json`. Редкость по шкале: бесплатно — common, до 300 — rare, до 600 — epic, от 1200 и VIP — legendary (держит тест).
+- Тема по умолчанию — нет темы (`look.theme: null`, нынешний градиент). Бесплатные темы надеваются как обычные предметы; VIP-тема без VIP — `need_vip`, после конца VIP `public_look` её не показывает (запись остаётся).
+- Аватары-картинки выдаются только покупкой в «Оформлении»; регистрация и «Изменить профиль» — бесплатные SVG (`check_avatar` без покупок их не пропустит). Боты дуэлей — только бесплатные (`free_avatar_ids`).
+- Картинки — `static/cosmetics/` (`README.txt`): тема — `themes/<id>.webp` (1280×720) и `themes/<id>_thumb.webp` (480×270); аватар с `params.image` — `avatars/<id>.webp` (512×512) и `avatars/<id>_s.webp` (160×160). `cosmetics_data.asset_files(item)` даёт пути; `validate_catalog` проверяет наличие (нет файла — `CatalogError`, сервис не стартует). `params.image` — только `true` и только у аватара, не у `car`.
+- Клиент строит пути сам по id: аватар, которого нет в SVG-словаре `AVATARS` (`profile.js`), — картинка. Тест сверяет: у каждого аватара без `params.image` есть SVG, у картинок — нет.
+- Раздача: `/static/cosmetics` смонтирован в `main.py` раньше общего `/static`, `Cache-Control: public, max-age=86400` (как `/static/cars`); `mimetypes.add_type("image/webp", ".webp")`. Заменяя картинку, давайте ей новое имя.
+- Вес: темы 63–118 КБ, миниатюры 12–19 КБ, аватары 46–56 КБ и 5–7 КБ (`_s`).
+
 Цвет машины (`car_color`) отложен: типа в каталоге нет; `garage.cosmetics = {owned, equipped: {...}}` расширяется новым слотом без миграции.
 
 ## Виды цены `price.kind`
@@ -65,8 +77,8 @@
 - Тема — тонкий слой: `applyTheme(el, look)` ставит `data-theme` (id или `default`) и `--th-accent` из `params.accent`; корень документа — свой вид (`renderHeader`), `pp-hero` — чужой (`themeAttrs`). Картинок и вкладки нет. `renderPlate` и «Крутить» косметику не читают.
 - Окно своей машины (`car-item.js`): секция «Спецсигнал» (`[data-cos]`) появляется, только если в каталоге есть предметы `car_signal` (сейчас нет — секция скрыта). Покупка — диалог, надевание/снятие — `POST /api/garage/cosmetic`. Машина на рынке — кнопки приглушены, нажатие объясняет `infoDialog`, сервер отвечает `car_listed`.
 - Админка (`admin.js`, карточка «Косметика»): id игрока (пусто — себе), предмет (платные предметы каталога), `uid` машины — для предметов машины; «Изъять» спрашивает подтверждение.
-- Стенд: `?cos=owned|vip|level|poor|signal|admin` (через запятую) — docs/preview.md.
+- Стенд: `?cos=owned|vip|level|poor|signal|admin|themes|badimg` (через запятую) — docs/preview.md.
 
 ## Тесты
 
-`tests/test_cosmetics.py` (каталог, доступ, вид, покупка/надевание, откат, машина, рынок, админ), `tests/test_preview_contract.py` (стенд), `tests/integration/test_it_flows.py` (параллельная покупка, машина на рынке и переход к покупателю — запуск вручную, docs/preview.md).
+`tests/test_cosmetics.py` (каталог, доступ, вид, покупка/надевание, откат, машина, рынок, админ; шаг 22 — темы и аватары-картинки, файлы, SVG в `profile.js`, раздача с кешем), `tests/test_preview_contract.py` (стенд), `tests/integration/test_it_flows.py` (параллельная покупка, машина на рынке и переход к покупателю — запуск вручную, docs/preview.md).

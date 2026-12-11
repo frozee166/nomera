@@ -5,6 +5,7 @@
 import asyncio
 import hmac
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -37,6 +38,11 @@ STATIC_DIR = Path(__file__).parent / "static"
 STATIC_DIR.mkdir(exist_ok=True)  # чтобы монтирование не падало, пока фронтенда нет
 CARS_DIR = STATIC_DIR / "cars"
 CARS_DIR.mkdir(exist_ok=True)    # картинки машин; их наличие проверяет cars_data.load()
+COSMETICS_DIR = cosmetics_data.ASSETS_DIR   # шаг 22: static/cosmetics (темы и аватары)
+COSMETICS_DIR.mkdir(exist_ok=True)
+# WebP: на старом Python или сервере без записи в /etc/mime.types тип не угадывается, и браузер
+# может не показать картинку (octet-stream). Шаг 22.
+mimetypes.add_type("image/webp", ".webp")
 
 
 @asynccontextmanager
@@ -211,8 +217,8 @@ class NoCacheStatic(StaticFiles):
 
 
 class CarImagesStatic(StaticFiles):
-    """Картинки машин (~100 КБ каждая) кэшируются на сутки: меняются редко.
-    Заменяя картинку, давай ей новое имя файла (и обнови image в каталоге)."""
+    """Картинки машин (~100 КБ каждая) и косметики (шаг 22: темы и аватары, WebP) кэшируются
+    на сутки: меняются редко. Заменяя картинку, давай ей новое имя файла (и обнови каталог)."""
     async def get_response(self, path, scope):
         resp = await super().get_response(path, scope)
         resp.headers["Cache-Control"] = "public, max-age=86400"
@@ -221,6 +227,8 @@ class CarImagesStatic(StaticFiles):
 
 # Картинки машин монтируем РАНЬШЕ общего /static: Starlette берёт первое совпадение
 app.mount("/static/cars", CarImagesStatic(directory=CARS_DIR), name="car-images")
+# Картинки косметики (шаг 22); их наличие проверяет cosmetics_data.load()
+app.mount("/static/cosmetics", CarImagesStatic(directory=COSMETICS_DIR), name="cosmetic-images")
 
 # Монтируем static ПОСЛЕ API-маршрутов: css/js доступны по /static/...
 app.mount("/static", NoCacheStatic(directory=STATIC_DIR), name="static")

@@ -66,6 +66,52 @@ def test_preview_look_matches_public_look():
         assert srv.look_of(avatar, tag) == real
 
 
+def test_preview_themes_and_image_avatars_match_public_look():
+    """Шаг 22: тема в виде игрока стенда — как public_look; VIP-тема без VIP не показывается."""
+    from datetime import datetime, timedelta, timezone
+
+    from services import cosmetics
+    srv = _server()
+    vip_until = datetime.now(timezone.utc) + timedelta(days=1)
+    for avatar, theme, vip in (("keys", "port", False), ("limo", "patrol", True), ("car", "patrol", False)):
+        doc = {"avatar": avatar, "equipped": {"theme": theme}, **({"vip_until": vip_until} if vip else {})}
+        assert srv.own_look(avatar, {"theme": theme}, vip) == cosmetics.public_look(doc)
+    assert set(srv.AVATAR_CYCLE) <= {i["id"] for i in srv.COSMETICS if i["type"] == "avatar"}
+    assert {t for t in srv.THEME_CYCLE if t} <= {i["id"] for i in srv.COSMETICS if i["type"] == "theme"}
+    tops = srv.players(30)
+    assert any(p["look"]["theme"] and p["look"]["theme"]["id"] == "patrol" for p in tops if p["is_vip"])
+    assert not any(p["look"]["theme"] and p["look"]["theme"]["id"] == "patrol" for p in tops if not p["is_vip"])
+    assert {"keys", "racer", "sedan", "limo"} <= {p["avatar"] for p in tops}
+
+
+def test_preview_themes_variant_and_badimg():
+    srv = _server()
+    st = srv.scenario_state("full", frozenset({"themes"}))
+    assert {"tunnel", "penthouse", "keys", "limo"} <= st["cos_owned"] and "patrol" not in st["cos_owned"]
+    assert st["cos_equipped"]["theme"] == "skyline" and st["avatar"] == "racer"
+    assert {"themes", "badimg"} <= set(srv.COS_VARIANTS)
+
+    class _Stub:
+        def __init__(self, cos):
+            self.cos, self.res, self.sent = frozenset(cos), None, None
+
+        def _cookie_cos(self):
+            return self.cos
+
+        def _json(self, data, status=200):
+            self.res = status
+
+        def _file(self, path):
+            self.sent = path
+
+    bad, ok = _Stub({"badimg"}), _Stub(())
+    srv.PreviewHandler._static(bad, "/static/cosmetics/avatars/keys_s.webp")
+    srv.PreviewHandler._static(ok, "/static/cosmetics/avatars/keys_s.webp")
+    assert bad.res == 404 and bad.sent is None and ok.sent and ok.sent.name == "keys_s.webp"
+    srv.PreviewHandler._static(bad, "/static/style.css")   # остальное badimg не трогает
+    assert bad.sent and bad.sent.name == "style.css"
+
+
 def test_preview_adds_look_to_player_cards_and_lots():
     srv = _server()
     out = srv.with_looks({"items": [{"nickname": "A", "avatar": "key"}, {"seller_nickname": "B"}],
