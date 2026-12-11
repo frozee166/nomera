@@ -251,10 +251,10 @@ function podium(items) {
 function rowHtml(it, i) {
   const n = it.plates_count || 0, s = it.total_spins || 0;
   // Карточка во всю ширину (шаг 18Д): сверху место, аватар, ник, VIP, счётчики; справа значение и значок вкладки.
-  // Ниже всегда блок одной высоты: машина слева (рамка постоянных пропорций), справа крупный номер и модель.
-  // Без машины блок остаётся пустым — высота карточки та же.
-  const car = `<span class="tp-row-car${it.car ? '' : ' nocar'}"><span class="tp-row-cv">${carVisual(it.car, 'tp-row-car-img')}</span>
-        <span class="tp-row-pl">${it.car ? `${bigPlate(it)}<small>${esc(it.car.title)}</small>` : ''}</span></span>`;
+  // Ниже блок машины: машина слева (рамка постоянных пропорций), справа крупный номер и модель.
+  // Без машины блока нет — карточка низкая: ник, счётчики, значение.
+  const car = it.car ? `<span class="tp-row-car"><span class="tp-row-cv">${carVisual(it.car, 'tp-row-car-img')}</span>
+        <span class="tp-row-pl">${bigPlate(it)}<small>${esc(it.car.title)}</small></span></span>` : '';
   const wrs = S.kind === 'duels' && wr(it) != null ? `<small>винрейт ${wr(it)}%</small>` : '';
   const value = `<span class="tp-val"><b>${fmt(it.value)}${KINDS[S.kind].icon()}</b>${wrs}</span>`;
   return `<button class="tp-row ${it.is_me ? 'me' : ''}" data-i="${i}" ${it.is_me ? 'data-me="1"' : ''}>

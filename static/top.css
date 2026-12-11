@@ -114,7 +114,6 @@
 .tp-row-car{align-items:center}
 .tp-row-cv{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:9/7;overflow:hidden;min-width:0}
 .tp-row-cv>[data-car-view]{width:100%}
-.tp-row-car.nocar{background:var(--bg-2);opacity:.55}
 .tp-row-head .tp-val b{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .tp-ico{width:16px;height:16px;flex:none;color:var(--gold);stroke-width:2}
 svg.lr.tp-ico{width:16px;height:16px;vertical-align:0}
