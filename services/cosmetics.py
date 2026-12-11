@@ -35,6 +35,7 @@ UNAVAILABLE = "unavailable"        # предмет убран из продаж
 NOT_FOR_SALE = "not_for_sale"      # предмет не продаётся за лавры
 ALREADY_OWNED = "already_owned"    # уже есть
 CAR_LISTED = "car_listed"          # машина выставлена на рынок: косметику не менять
+NOT_ENOUGH_LAURELS = "not_enough_laurels"   # не хватает лавров на покупку (шаг 20, фаза 3)
 
 ERR_TEXT = {
     NOT_FOUND: "Такого предмета нет.",

@@ -646,3 +646,14 @@ body.modal-open{overflow:hidden}
   .spin-protection{font-size:10px;gap:4px;padding:5px 7px}
 }
 @media(prefers-reduced-motion:reduce){.pl .pgs{transition:none!important}.spin-protection,.spin-result-rarity>i{box-shadow:none}}
+
+/* Тег игрока у ника (шаг 20, tagChip в api.js): цвет — редкость (.r-*). Не переносится и не сжимается;
+   в узком месте обрезается ник рядом (min-width:0 + ellipsis у ника) */
+.tag-chip{flex:none;display:inline-block;max-width:9.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;
+  padding:1px 6px;border-radius:var(--radius-7px,7px);font-size:10px;font-weight:800;line-height:1.45;letter-spacing:.02em;font-style:normal;
+  color:var(--rc,var(--gold));background:rgba(var(--rc-rgb,232,192,122),.13);border:1px solid rgba(var(--rc-rgb,232,192,122),.55)}
+.tag-chip.lg{max-width:100%;padding:4px 11px;font-size:13px;border-radius:var(--radius-sm)}
+/* Продавец в лоте рынка с тегом: ник обрезается, тег и «Ваше» остаются целыми */
+.l-seller.l-who{display:flex;align-items:center;gap:6px}
+.l-who .l-snm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.l-who .mine{flex:none;margin-left:0}

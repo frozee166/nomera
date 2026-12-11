@@ -86,3 +86,6 @@ button.ph-ava:active{transform:scale(.94)}
 .ph-cartitle{flex-wrap:wrap;gap:8px}
 .ph-cartitle b{font-size:16px;color:var(--text)}
 .ph-gone{color:#e3958c}
+/* Тег у ника в истории номера (шаг 20): ник обрезается, тег целиком */
+.ph-who .tag-chip,.ph-now .tag-chip{margin-left:6px}
+.ph-who .ph-me{flex:none}

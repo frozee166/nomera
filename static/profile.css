@@ -4,7 +4,8 @@
 /* Шапка. data-theme — место под тему игрока (шаг 14); сейчас только default */
 .pp-hero{position:relative;padding:16px 14px 14px;border:1px solid var(--border);border-radius:var(--radius-panel);
   background:var(--pp-hero-bg,linear-gradient(160deg,var(--card-2),var(--card) 60%,var(--bg-2)));overflow:hidden}
-.pp-hero[data-theme="default"]{--pp-hero-bg:radial-gradient(120% 90% at 0 0,#2c3326 0,var(--card) 55%,var(--bg-2) 100%)}
+/* Шаг 20: у любой темы пока тот же фон (тема без картинок), отличие — только акцент --th-accent */
+.pp-hero[data-theme]{--pp-hero-bg:radial-gradient(120% 90% at 0 0,#2c3326 0,var(--card) 55%,var(--bg-2) 100%)}
 .pp-id{display:flex;align-items:flex-start;gap:13px}
 .pp-ava{width:72px;height:72px;flex:none;padding:13px;border-radius:var(--radius-circle);border:2px solid var(--gold);
   background:var(--card-2);color:var(--gold);box-shadow:0 0 18px #e8c07a40}
@@ -12,6 +13,9 @@
 .pp-who{display:grid;gap:4px;min-width:0;flex:1;padding-top:2px}
 .pp-nick{display:flex;align-items:center;gap:7px;min-width:0;font-size:20px;font-weight:800}
 .pp-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Тег (шаг 20) — своей строкой под ником: рядом с ником, VIP и лайком на 360 ему не хватает места */
+.pp-tag{display:flex;min-width:0;margin-top:3px}
+.pp-tag .tag-chip{max-width:100%}
 .pp-nick .ph-me{margin-left:0}
 .pp-lvl{font-size:13px;font-weight:700;color:var(--text-dim)}
 .pp-place{justify-self:start;margin-top:2px;padding:5px 11px;border-radius:var(--radius-control);border:1px solid var(--gold-dark);
@@ -88,3 +92,39 @@
 .pp-seg + .pp-sec{margin-top:14px}
 .pp-seg ~ .pp-plates{margin-top:14px}
 .pp-cars .tr-empty .btn{display:block;width:auto;margin:14px auto 0;padding:11px 26px}
+
+/* Тема игрока (шаг 20, заготовка): акцент темы (params.accent → --th-accent) подсвечивает рамку шапки */
+.pp-hero[style*="--th-accent"]{border-color:var(--th-accent)}
+
+/* Экран «Оформление» (шаг 20, looks.js) */
+.lk .sub-p{margin-bottom:12px}
+.lk-me{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.lk-me-ava{width:54px;height:54px;flex:none;padding:10px;border-radius:var(--radius-circle);border:2px solid var(--gold);background:var(--card-2);color:var(--gold)}
+.lk-me-ava svg{width:100%;height:100%;stroke:currentColor;fill:none;stroke-width:2.4}
+.lk-me-who{display:grid;gap:4px;min-width:0;flex:1}
+.lk-me-nick{display:flex;align-items:center;gap:7px;min-width:0;font-size:17px;font-weight:800}
+.lk-me-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lk-me-who small{display:flex;align-items:center;gap:4px;font-size:12px;font-weight:700;color:var(--text-dim)}
+.lk-tabs{margin-top:14px}
+.lk-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}
+.lk-item{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px 10px 10px;border-radius:var(--radius-card);
+  background:linear-gradient(160deg,var(--card-2),var(--card));border:1px solid var(--border);border-bottom:2px solid var(--rc)}
+.lk-item.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold-dark) inset}
+.lk-pv{display:grid;place-items:center;height:62px;min-width:0}
+.lk-ava{width:56px;height:56px;padding:10px;border-radius:var(--radius-circle);border:1px solid rgba(var(--rc-rgb),.6);background:var(--bg-2);color:var(--gold)}
+.lk-ava svg{width:100%;height:100%;stroke:currentColor;fill:none;stroke-width:2.4}
+.lk-info{display:grid;gap:2px;min-width:0;text-align:center}
+.lk-info b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lk-rar{font-size:11px;font-weight:800;color:var(--rc)}
+.lk-foot{display:grid;gap:7px;margin-top:auto;justify-items:center}
+.lk-st{display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:2px 9px;border-radius:var(--radius-sm);font-size:11.5px;font-weight:800;
+  color:var(--text-dim);background:var(--bg-2);border:1px solid var(--border);white-space:nowrap}
+.lk-st.on{color:#171711;background:var(--gold);border-color:var(--gold)}
+.lk-st.own{color:var(--gold);border-color:var(--gold-dark)}
+.lk-st.vip{color:#1a1608;background:linear-gradient(90deg,var(--gold),#f3d9a0);border-color:transparent}
+.lk-st.price{color:var(--gold);font-size:13px}
+.lk-btn{margin:0;padding:9px 6px;font-size:13px}
+.lk-btn.lk-off{color:var(--text-dim);border-color:var(--border)}
+.lk-buy-pv{display:grid;place-items:center;margin-top:12px}
+.lk-buy .ask small{display:block;margin-top:6px;font-size:12px;color:var(--text-dim)}
+.lk-short{margin-top:10px;font-size:13px;font-weight:800;color:#ff9d94}

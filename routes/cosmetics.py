@@ -136,7 +136,8 @@ async def _debit(session, uid: int, price: int) -> dict:
         cur = await users.find_one({"telegram_id": uid}, {"laurels": 1}, session=session)
         if cur is None:
             raise HTTPException(404, ERR_NO_PROFILE)
-        raise HTTPException(400, f"Не хватает лавров: нужно {price}, у вас {cur['laurels']}. Ничего не списано.")
+        raise CodedHTTPException(400, cos.NOT_ENOUGH_LAURELS,
+                                 f"Не хватает лавров: нужно {price}, у вас {cur['laurels']}. Ничего не списано.")
     return user
 
 

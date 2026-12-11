@@ -7,10 +7,13 @@
    Номер на машине — общее правило renderCar / renderCarViewer (car-view.js), ничего своего здесь нет.
    API: GET /api/garage, POST /api/garage/pin, POST /api/likes (kind car), POST /api/profile/car,
         POST /api/garage/plate, POST /api/garage/plate/remove, POST /api/cars/sell.
+   Косметика машины (шаг 20): блок «Спецсигнал» у своей машины — только если в каталоге (GET /api/cosmetics)
+   есть предметы car_signal. Купленное лежит на машине (item.cosmetics.owned) и уходит с ней; пока машина
+   на рынке, менять нельзя. POST /api/garage/cosmetic/buy {uid, item_id}, POST /api/garage/cosmetic {uid, slot, item_id|null}.
    После любого изменения — событие cars:changed (гараж и профиль перечитают списки). */
-import { api, esc, haptic, toast } from './api.js';
+import { api, esc, haptic, laurel, toast } from './api.js';
 import { applySpin } from './profile.js';
-import { RARITY_ORDER, renderPlate } from './plate.js';
+import { RARITY, RARITY_ORDER, renderPlate } from './plate.js';
 import { emitChanged, fmtNum, LAU } from './market.js';
 import { openPlatePicker } from './plate-picker.js';
 import { renderCar, renderCarViewer, openModal, openStacked, specsHtml, catalogStats, carBurst, cid, TIER_ROMAN } from './car-view.js';
@@ -20,6 +23,18 @@ import { openCarSell, cancelCarListing } from './car-market.js';
 import { sfx } from './sound.js';
 
 const WHY_LISTED = 'Машина выставлена на рынок. Чтобы продать её магазину, сначала снимите её с продажи.';
+const WHY_LISTED_COS = 'Машина выставлена на рынок: спецсигнал сейчас менять нельзя. Снимите её с продажи, чтобы надеть, снять или купить сигнал.';
+
+/* Косметика машины (шаг 20): тип каталога -> слот машины (как cosmetics_data.CAR_TYPES) */
+const CAR_SLOTS = { car_signal: 'signal' };
+let carCatalog = null;   // промис: предметы для машин из GET /api/cosmetics (for_car); на сессию
+function carCosmetics() {
+  if (!carCatalog) {
+    carCatalog = api('/api/cosmetics').then((d) => (d.items || []).filter((x) => x.for_car && CAR_SLOTS[x.type]))
+      .catch((e) => { carCatalog = null; throw e; });
+  }
+  return carCatalog;
+}
 
 export const carsChanged = () => document.dispatchEvent(new CustomEvent('cars:changed'));
 const profileChanged = () => document.dispatchEvent(new CustomEvent('profilecar:changed'));
@@ -85,7 +100,7 @@ function build({ uid, mine, item, profileId = null, owner = null, like = null })
       <div class="cw-meta">${tierChip(c.tier)}<span class="g-plate${it.plate ? '' : ' none'}" data-plate>${plateLine(it.plate)}</span></div>
       <div class="cwin-marks" data-marks></div>
       <div class="pp-acts cwin-acts" data-acts></div>
-      ${mine ? '<div class="gw-btns" data-btns></div>' : ''}
+      ${mine ? '<div class="gw-btns" data-btns></div><section class="cw-cos" data-cos hidden></section>' : ''}
       <div class="cwin-specs" data-specs></div>`;
     S.carEl = renderCarViewer(c, it.plate || null, { view: !mine && it.in_profile ? it.profile_car_view || undefined : undefined });
     q('.cw-img').append(S.carEl);
@@ -102,6 +117,7 @@ function build({ uid, mine, item, profileId = null, owner = null, like = null })
     q('[data-marks]').hidden = !(inProfile || it.pinned || it.on_market);
     const hist = it.uid ? `<button class="pp-act" data-hist>${icon('i-history')}<span>История владения</span></button>` : '';
     if (mine) {
+      paintCos();
       const pin = it.uid ? `<button class="pp-act${it.pinned ? ' on' : ''}" data-pin aria-pressed="${!!it.pinned}">${icon('i-pin')}<span>${it.pinned ? 'Открепить' : 'Закрепить'}</span></button>` : '';
       q('[data-acts]').innerHTML = `${likeCount(it.likes)}${hist}${pin}`;
       paintBtns();
@@ -127,9 +143,76 @@ function build({ uid, mine, item, profileId = null, owner = null, like = null })
       ${it.on_market ? `<p class="cwin-why">${esc(WHY_LISTED)}</p>` : ''}`;
   }
 
+  /* ---------- Спецсигнал (шаг 20): секция есть, только если в каталоге есть сигналы ---------- */
+  function paintCos() {
+    const box = q('[data-cos]'); if (!box) return;
+    if (!S.signals) {
+      carCosmetics().then((list) => { S.signals = list; if (m.el.isConnected) paintCos(); }).catch(() => {});
+      return;
+    }
+    const it = S.item, cos = it.cosmetics || {}, owned = new Set(cos.owned || []);
+    const on = cos.equipped?.signal?.id ?? null;
+    const list = S.signals.filter((x) => x.type === 'car_signal' && (x.available || owned.has(x.id) || x.id === on));
+    box.hidden = !list.length;
+    if (!list.length) { box.innerHTML = ''; return; }
+    const listed = !!it.on_market;
+    const row = (x) => {
+      const p = x.price || {}, mineItem = owned.has(x.id) || p.kind === 'free';
+      const st = x.id === on ? '<span class="lk-st on">Надето</span>'
+        : owned.has(x.id) ? '<span class="lk-st own">Куплено</span>'
+          : p.kind === 'laurels' ? `<span class="lk-st price">${laurel()} ${fmtNum(p.amount)}</span>` : '<span class="lk-st">Бесплатно</span>';
+      const btn = x.id === on ? `<button class="btn ghost lk-btn${listed ? ' lk-off' : ''}" data-cos-off="${esc(x.id)}">Снять</button>`
+        : mineItem ? `<button class="btn lk-btn${listed ? ' lk-off' : ''}" data-cos-on="${esc(x.id)}">Надеть</button>`
+          : p.kind === 'laurels' ? `<button class="btn lk-btn${listed ? ' lk-off' : ''}" data-cos-buy="${esc(x.id)}">Купить</button>` : '';
+      return `<div class="cw-cos-row r-${esc(x.rarity)}"><span class="cw-cos-info"><b>${esc(x.title)}</b><small>${esc(RARITY[x.rarity]?.name ?? x.rarity)}</small></span>${st}${btn}</div>`;
+    };
+    box.innerHTML = `<h3 class="cw-cos-h">Спецсигнал</h3>
+      <p class="cw-cos-p">Сигнал остаётся на машине: при продаже он перейдёт новому владельцу.</p>
+      ${list.map(row).join('')}${listed ? `<p class="cwin-why">${esc(WHY_LISTED_COS)}</p>` : ''}`;
+  }
+
+  async function cosEquip(itemId) {
+    lock(true);
+    try {
+      const r = await api('/api/garage/cosmetic', { method: 'POST', body: { uid, slot: 'signal', item_id: itemId } });
+      if (r.item) S.item = r.item;
+      haptic.ok(); toast(itemId ? 'Спецсигнал надет' : 'Спецсигнал снят');
+      carsChanged();
+    } catch (e) { cosFail(e); }
+    finally { lock(false); if (m.el.isConnected) paintState(); }
+  }
+
+  function cosFail(e) {
+    if (e.code === 'car_listed') { sfx.play('fail'); haptic.err(); infoDialog(WHY_LISTED_COS); refreshMine().catch(() => {}); return; }
+    fail(e);
+    refreshMine().catch(() => {});
+  }
+
+  function cosBuy(x) {
+    const price = Number(x.price?.amount) || 0;
+    const cm = openModal(`<div class="mcard gold"><button class="mx" data-x aria-label="Закрыть">×</button>
+      <div class="mt">Купить «${esc(x.title)}»?</div>
+      <p class="ask">Спецсигнал для ${esc(S.item.car.title)} за <b>${fmtNum(price)}</b> ${LAU}<br><small class="cw-cos-p">Он останется на этой машине и перейдёт к новому владельцу при продаже.</small></p>
+      <div class="mb2"><button class="btn ghost" data-x>Отмена</button><button class="btn" data-go>Купить</button></div></div>`, { top: true });
+    const go = cm.el.querySelector('[data-go]');
+    go.onclick = async () => {
+      if (go.disabled || S.busy) return;
+      go.disabled = true; lock(true);
+      try {
+        const r = await api('/api/garage/cosmetic/buy', { method: 'POST', body: { uid, item_id: x.id } });
+        cm.close();
+        if (r.item) S.item = r.item;
+        if (r.laurels !== undefined) applySpin({ laurels: r.laurels });
+        sfx.play('coins'); haptic.ok(); toast(`Куплено: «${esc(x.title)}»`, { html: true });
+        carsChanged();
+      } catch (e) { cm.close(); cosFail(e); }
+      finally { lock(false); if (m.el.isConnected) paintState(); }
+    };
+  }
+
   const lock = (on) => {
     S.busy = on;
-    body.querySelectorAll('[data-btns] button, [data-acts] button').forEach((b) => { b.disabled = on; });
+    body.querySelectorAll('[data-btns] button, [data-acts] button, [data-cos] button').forEach((b) => { b.disabled = on; });
   };
   const fail = (e) => { sfx.play('fail'); haptic.err(); infoDialog(e.message); };
 
@@ -148,6 +231,14 @@ function build({ uid, mine, item, profileId = null, owner = null, like = null })
     if (e.target.closest('[data-hist]')) { openCarHistory({ uid: it.uid, car: it.car, plate: it.plate }); return; }
     if (!mine) {
       if (e.target.closest('[data-like]')) toggleLike(owner, 'car', it.uid, like, () => likeBtns(it.uid));
+      return;
+    }
+    const cosBtn = e.target.closest('[data-cos-on],[data-cos-off],[data-cos-buy]');
+    if (cosBtn) {
+      if (it.on_market) { infoDialog(WHY_LISTED_COS); return; }   // пока машина на рынке — менять нельзя
+      if (cosBtn.dataset.cosOn) cosEquip(cosBtn.dataset.cosOn);
+      else if (cosBtn.dataset.cosOff) cosEquip(null);
+      else { const x = S.signals?.find((y) => y.id === cosBtn.dataset.cosBuy); if (x) cosBuy(x); }
       return;
     }
     if (e.target.closest('[data-pin]')) togglePin();

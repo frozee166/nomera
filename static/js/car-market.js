@@ -5,7 +5,7 @@
    API: GET /api/market/cars/listings, GET /api/market/cars/my, POST /api/market/cars/list|cancel|buy,
         GET /api/garage (выбор машины для продажи).
    Ошибки с кодом (already_listed, same_model, own_listing, gone) показываются понятным текстом. */
-import { $, api, esc, nickLink, toast, haptic } from './api.js';
+import { $, api, esc, nickLink, tagChip, toast, haptic } from './api.js';
 import { applySpin } from './profile.js';
 import { LAU, busy, fmtDate, fmtNum, hideModal, myLaurels, showModal, syncBal } from './market.js';
 import { renderCar, carBurst, TIER_ROMAN } from './car-view.js';
@@ -129,7 +129,7 @@ const skCards = (n) => Array.from({ length: n }, () =>
 function card(it, note = '') {
   const mine = it.is_mine;
   return `<article class="lcard ccard t-${esc(it.tier)}" data-id="${esc(it.id)}">
-    <div class="l-top"><span class="l-seller">${mine ? esc(it.seller_nickname) : nickLink(it.seller_id, it.seller_nickname)}${mine ? '<em class="mine">Ваше</em>' : ''}</span>
+    <div class="l-top"><span class="l-seller l-who"><span class="l-snm">${mine ? esc(it.seller_nickname) : nickLink(it.seller_id, it.seller_nickname)}</span>${tagChip(it.seller_look)}${mine ? '<em class="mine">Ваше</em>' : ''}</span>
       <button class="l-clock" data-act="hist" aria-label="История владения">${CLOCK}</button></div>
     <div class="cm-img" data-act="hist"></div>
     <div class="cm-name"><b>${esc(it.title)}</b>${tierChip(it.tier)}</div>

@@ -4,7 +4,7 @@
    подгрузка курсором. Ник и аватар — ссылка на профиль игрока.
    Шаг 18В: тот же экран для машины-экземпляра (openCarHistory, GET /api/history/car-item/{uid}/owners):
    сверху машина, «Сейчас в гараже: ник» или «Машины больше нет», способы — магазин, рынок, администратор. */
-import { api, esc } from './api.js';
+import { api, esc, tagChip } from './api.js';
 import { COUNTRIES, flag, renderLargePlate, updatePlateSnow } from './plate.js';
 import { avatarSvg } from './profile.js';
 import { openPlayerProfile } from './player-profile.js';
@@ -24,8 +24,9 @@ function plural(n, [one, few, many]) {
   const a = Math.abs(n) % 100, b = a % 10;
   return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many;
 }
-const nick = (p) => p
-  ? `<button class="ph-nick" data-player="${esc(p.id)}">${esc(p.nickname ?? 'Игрок')}</button>${p.is_me ? '<em class="ph-me">Вы</em>' : ''}`
+// tag: показать тег игрока (шаг 20) — только в истории номера
+const nick = (p, tag = false) => p
+  ? `<button class="ph-nick" data-player="${esc(p.id)}">${esc(p.nickname ?? 'Игрок')}</button>${tag ? tagChip(p.look) : ''}${p.is_me ? '<em class="ph-me">Вы</em>' : ''}`
   : '<span class="ph-nick off">Игрок</span>';
 
 function howText(how) {
@@ -49,12 +50,12 @@ function carHowText(how) {   // машина (шаг 18В): цена — как 
 }
 const datesText = (it) => `${it.from ? fmtDateTime(it.from) : 'Дата неизвестна'} — ${it.to ? fmtDateTime(it.to) : 'по настоящее время'}`;
 
-function rowHtml(it, how = howText) {
+function rowHtml(it, how = howText, tag = false) {
   const ava = it.owner
     ? `<button class="ph-ava" data-player="${esc(it.owner.id)}" aria-label="Профиль игрока">${avatarSvg(it.owner.avatar)}</button>`
     : `<span class="ph-ava">${avatarSvg(null)}</span>`;
   return `<li class="ph-row${it.to ? '' : ' now'}">${ava}
-    <span class="ph-main"><span class="ph-who">${nick(it.owner)}</span>
+    <span class="ph-main"><span class="ph-who">${nick(it.owner, tag)}</span>
       <span class="ph-dates">${datesText(it)}</span>
       <span class="ph-how">${how(it.how)}</span></span></li>`;
 }
@@ -66,8 +67,9 @@ export function openPlateHistory(plate) {
     head: `<div class="mplate ph-plate">${renderLargePlate(plate)}</div>
       <div class="ph-geo">${flag(plate.country)}<span>${esc(COUNTRIES[plate.country]?.name ?? plate.country)}${plate.region_name ? ` · ${esc(plate.region_name)}` : ''}</span></div>`,
     url: `/api/history/plate/${encodeURIComponent(plate.id)}/owners`,
-    now: (d) => `${d.current.state === 'market' ? 'Сейчас на рынке' : 'Сейчас на складе'}: ${nick(d.current.owner)}`,
+    now: (d) => `${d.current.state === 'market' ? 'Сейчас на рынке' : 'Сейчас на складе'}: ${nick(d.current.owner, true)}`,
     how: howText,
+    tags: true,
     mount: (el) => updatePlateSnow(el),
   }));
 }
@@ -115,7 +117,7 @@ function buildHistory(cfg) {
             <div><b>${fmtNum(d.periods_count)}</b><small>${plural(d.periods_count, ['Период владения', 'Периода владения', 'Периодов владения'])}</small></div></div>
           <ol class="ph-list"></ol><div class="ph-tail"></div>`;
       }
-      body.querySelector('.ph-list').insertAdjacentHTML('beforeend', d.items.map((it) => rowHtml(it, cfg.how)).join(''));
+      body.querySelector('.ph-list').insertAdjacentHTML('beforeend', d.items.map((it) => rowHtml(it, cfg.how, !!cfg.tags)).join(''));
       st.cursor = d.next_cursor; st.done = !d.next_cursor;
       body.querySelector('.ph-tail').innerHTML = st.done
         ? (d.earlier_unknown ? '<div class="ph-earlier">Более ранняя история недоступна</div>' : '')

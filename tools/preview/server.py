@@ -33,6 +33,24 @@ COSMETICS = json.loads((ROOT / "data" / "cosmetics.json").read_text(encoding="ut
 COSMETICS_BY_ID = {c["id"]: c for c in COSMETICS}
 PLAYER_TYPES = ("theme", "avatar", "tag", "plate_anim")   # как cosmetics_data.PLAYER_TYPES
 DEFAULT_AVATAR = "car"
+# Шаг 20, фаза 3: варианты стенда для «Оформления» — ?cos=owned,vip,level,poor,signal,admin (через запятую):
+#   owned — куплен «Водила» (надет) и выдан «Основатель»; vip — активный VIP; level — 12 уровень (тег с 10);
+#   poor — 20 лавров (не хватает на покупку); signal — тестовые спецсигналы (в каталоге их нет) для окна
+#   машины; admin — /api/admin/me отвечает is_admin (секция «Косметика» в админке).
+#   Ошибка экрана — fail=cosmetics (общий механизм fail=).
+COS_VARIANTS = ("owned", "vip", "level", "poor", "signal", "admin")
+TEST_SIGNALS = [
+    {"id": "sig_preview", "type": "car_signal", "title": "Мигалка (стенд)", "rarity": "epic",
+     "price": {"kind": "laurels", "amount": 150}, "available": True, "params": {}, "sort": 10},
+    {"id": "sig_preview_free", "type": "car_signal", "title": "Крякалка (стенд)", "rarity": "common",
+     "price": {"kind": "free"}, "available": True, "params": {}, "sort": 20},
+]
+TEST_SIGNALS_BY_ID = {c["id"]: c for c in TEST_SIGNALS}
+
+
+def short_item(item: dict | None) -> dict | None:
+    """Надетый предмет без цены, как services/cosmetics._short."""
+    return {k: item[k] for k in ("id", "title", "rarity", "params")} if item else None
 
 
 def look_of(avatar: str | None, tag: str | None = None) -> dict:
@@ -53,8 +71,9 @@ def with_looks(data):
     out = {k: v if k in ("look", "seller_look") else with_looks(v) for k, v in data.items()}
     if "avatar" in out and "look" not in out and (out["avatar"] is None or isinstance(out["avatar"], str)):
         out["look"] = look_of(out["avatar"]) if out["avatar"] else None
+    seller_tag = out.pop("seller_tag", None)   # служебное поле стенда: тег продавца в лоте
     if "seller_nickname" in out and "seller_look" not in out:
-        out["seller_look"] = look_of(out.get("seller_avatar") or DEFAULT_AVATAR)
+        out["seller_look"] = look_of(out.get("seller_avatar") or DEFAULT_AVATAR, seller_tag)
     return out
 
 PLAYER_ID = 1_000_000_001  # synthetic preview identity
@@ -174,9 +193,12 @@ def plate_owner_periods(idx: int, me: dict) -> tuple[list[dict], bool]:
     """Периоды владения для стенда (шаг 16): idx % 3 == 0 — один владелец (прокрутка),
     1 — пять периодов (мастерская, рынок, подарок, обмен), 2 — ранняя история неизвестна."""
     def who(i):
-        return me if i is None else {"id": PLAYER_ID + i + 2, "nickname": NAMES[(i + 1) % len(NAMES)],
-                                     "avatar": ["gentleman", "helmet", "crown", "car"][i % 4],
-                                     "level": 5 + i, "is_me": False}
+        if i is None:
+            return me
+        avatar = ["gentleman", "helmet", "crown", "car"][i % 4]
+        # шаг 20: у части владельцев есть тег — проверка ника с тегом в истории номера
+        return {"id": PLAYER_ID + i + 2, "nickname": NAMES[(i + 1) % len(NAMES)], "avatar": avatar,
+                "level": 5 + i, "is_me": False, "look": look_of(avatar, (None, "tag_collector", "tag_driver")[i % 3])}
     # шаг 17В: у событий есть время (UTC), клиент показывает его в поясе устройства
     day = lambda d: f"2026-{11 if d < 30 else 12}-{(d % 30) + 1:02d}T{(d * 7) % 24:02d}:{(d * 13) % 60:02d}:00+00:00"  # noqa: E731
     none = {"price": None, "giver": None}
@@ -282,10 +304,12 @@ def preview_tasks(state: dict, empty: bool) -> dict:
             "reset_in": preview_daily(state)["reset_in"]}
 
 
-def scenario_state(scenario: str) -> dict:
-    """Mutable preview-only economy, garage and duel counters, reset with the process."""
+def scenario_state(scenario: str, cos: frozenset = frozenset()) -> dict:
+    """Mutable preview-only economy, garage and duel counters, reset with the process.
+    cos — варианты «Оформления» (COS_VARIANTS): у каждого набора своё состояние."""
+    key = scenario if not cos else f"{scenario}|{','.join(sorted(cos))}"
     with SCENARIO_STATE_LOCK:
-        if scenario not in SCENARIO_STATES:
+        if key not in SCENARIO_STATES:
             empty = scenario == "empty"
             garage = {}
             if not empty:
@@ -301,7 +325,7 @@ def scenario_state(scenario: str) -> dict:
                         "uid": b32(car_id), "pinned_at": OWN_CAR_PINNED.get(car_id),
                         "likes": OWN_CAR_LIKES.get(car_id, 0), "market_price": OWN_CAR_MARKET.get(car_id),
                     }
-            SCENARIO_STATES[scenario] = {
+            SCENARIO_STATES[key] = st = {
                 "laurels": 0 if empty else 4280,
                 "xp": 735,
                 "free_spins": 0 if empty else 6,
@@ -337,7 +361,19 @@ def scenario_state(scenario: str) -> dict:
                 "duel_losses": 5,
                 "attacks_left": 3,
             }
-        return SCENARIO_STATES[scenario]
+            if cos:   # состояние варианта создаётся отдельно и не трогает обычный сценарий
+                st["cos_owned"], st["cos_equipped"] = set(), {}
+                if "poor" in cos:
+                    st["laurels"] = 20
+                if "owned" in cos:
+                    st["cos_owned"] = {"tag_driver", "tag_founder"}
+                    st["cos_equipped"] = {"tag": "tag_driver"}
+                    st["avatar"] = "crown"
+                if "signal" in cos:   # на выставленной машине уже надет сигнал: видно блокировку
+                    for entry in st["garage"].values():
+                        if entry.get("market_price") is not None:
+                            entry["cos_owned"], entry["cos_signal"] = ["sig_preview"], "sig_preview"
+        return SCENARIO_STATES[key]
 
 
 def garage_item(car: dict, entry: dict) -> dict:
@@ -354,7 +390,8 @@ def garage_item(car: dict, entry: dict) -> dict:
         "market_price": entry.get("market_price"),
         "market_listing_id": f"carlot-{entry['uid']}" if entry.get("market_price") is not None else None,
         # шаг 20: косметика машины (routes/garage._garage_item)
-        "cosmetics": {"owned": [], "equipped": {"signal": None}},
+        "cosmetics": {"owned": list(entry.get("cos_owned") or []),
+                      "equipped": {"signal": short_item(TEST_SIGNALS_BY_ID.get(entry.get("cos_signal")))}},
     }
 
 
@@ -366,11 +403,13 @@ def garage_order(entries) -> list[dict]:
 def person(pid: int, own: dict | None = None) -> dict:
     """Игрок в истории: {id, nickname, avatar, level, is_me}."""
     if pid == PLAYER_ID and own is not None:
-        return {"id": PLAYER_ID, "nickname": own["nickname"], "avatar": own["avatar"], "level": own["level"], "is_me": True}
+        return {"id": PLAYER_ID, "nickname": own["nickname"], "avatar": own["avatar"], "level": own["level"], "is_me": True,
+                **({"look": own["look"]} if own.get("look") else {})}
     found = next((p for p in players(200) if p["id"] == pid), None)
     if found is None:
         return {"id": pid, "nickname": f"Driver_{pid % 1000:03d}", "avatar": "car", "level": 7, "is_me": False}
-    return {"id": pid, "nickname": found["nickname"], "avatar": found["avatar"], "level": found["level"], "is_me": False}
+    return {"id": pid, "nickname": found["nickname"], "avatar": found["avatar"], "level": found["level"], "is_me": False,
+            "look": found["look"]}
 
 
 def other_cars(found: dict, likes_state: dict) -> list[dict]:
@@ -424,6 +463,7 @@ def car_lots(state: dict, own: dict, n_players: int) -> list[dict]:
             lots.append({"id": lot_id, "uid": r["uid"], "car_id": r["car_id"], "title": r["title"], "tier": r["tier"],
                          "car": {k: v for k, v in r["car"].items() if k != "owned"}, "price": r["market_price"],
                          "seller_id": p["id"], "seller_nickname": p["nickname"], "is_mine": False, "status": "active",
+                         "seller_tag": (p["look"].get("tag") or {}).get("id"),
                          "created_at": f"2026-12-{9 - p['place'] % 8:02d}T{p['place'] % 24:02d}:{(p['place'] * 7) % 60:02d}:00+00:00"})
     for entry in state["garage"].values():
         if entry.get("market_price") is None:
@@ -516,6 +556,7 @@ def listing_rows(n: int, mine: bool = False) -> list[dict]:
                        "seller_id": PLAYER_ID if mine else PLAYER_ID + 2 + i % 5,
                        "seller_nickname": "Demo_Racer" if mine else NAMES[1 + i % 5],
                        "seller_avatar": "car", "seller_level": 5 + i % 20,
+                       "seller_tag": None if mine or i % 3 else ("tag_collector", "tag_driver")[i // 3 % 2],
                         "price": 250 + (i % 30) * 125, "is_mine": mine,
                         "is_favorite": i % 4 == 0,
                        "created_at": "2026-12-05T12:00:00+00:00", "status": "active"})
@@ -745,11 +786,24 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(content)
 
-    def _cosmetics(self, path: str, body: dict, state: dict, own: dict) -> None:
-        """Шаг 20: GET /api/cosmetics, POST /api/cosmetics/buy|equip (в памяти стенда)."""
+    def _cosmetics(self, path: str, body: dict, state: dict, own: dict, cos: frozenset = frozenset()) -> None:
+        """Шаг 20: GET /api/cosmetics, POST /api/cosmetics/buy|equip (в памяти стенда), правила — как
+        services/cosmetics.access: VIP, уровень, покупка за лавры со списанием."""
+        catalog = COSMETICS + (TEST_SIGNALS if "signal" in cos else [])
+        vip, level = bool(own.get("is_vip")), own["level"]
+
+        def lock_of(c: dict, mine: bool) -> str | None:
+            kind = c["price"]["kind"]
+            if mine: return None
+            if kind == "free": return None
+            if kind == "vip": return None if vip else "need_vip"
+            if kind == "level": return None if level >= c["price"].get("amount", 0) else "need_level"
+            return "not_owned"
+
         with SCENARIO_STATE_LOCK:
             owned = state.setdefault("cos_owned", set())
             equipped = state.setdefault("cos_equipped", {})
+            price = None
             if path == "cosmetics/buy":
                 item = COSMETICS_BY_ID.get(body.get("item_id"))
                 if item is None or item["type"] not in PLAYER_TYPES:
@@ -758,41 +812,121 @@ class PreviewHandler(BaseHTTPRequestHandler):
                     return self._json({"error": "Этот предмет не продаётся за лавры.", "code": "not_for_sale"}, 400)
                 if item["id"] in owned:
                     return self._json({"error": "Этот предмет у вас уже есть.", "code": "already_owned"}, 409)
+                price = item["price"]["amount"]
+                if state["laurels"] < price:
+                    return self._json({"error": f"Не хватает лавров: нужно {price}, у вас {state['laurels']}. Ничего не списано.",
+                                       "code": "not_enough_laurels"}, 400)
+                state["laurels"] -= price
+                own["laurels"] = state["laurels"]
                 owned.add(item["id"])
             elif path == "cosmetics/equip":
                 itype, item_id = body.get("type"), body.get("item_id")
                 if itype not in PLAYER_TYPES:
                     return self._json({"error": "Неизвестный тип предмета.", "code": "wrong_type"}, 400)
+                if item_id is not None:
+                    item = COSMETICS_BY_ID.get(item_id)
+                    if item is None or item["type"] != itype:
+                        return self._json({"error": "Такого предмета нет.", "code": "not_found"}, 404)
+                    code = lock_of(item, item_id in owned)
+                    if code:
+                        text = {"need_vip": "Этот предмет доступен только с активным VIP.",
+                                "need_level": f"Этот предмет открывается с {item['price'].get('amount')} уровня.",
+                                "not_owned": "Этого предмета у вас нет."}[code]
+                        return self._json({"error": text, "code": code}, 403)
                 if itype == "avatar":
                     state["avatar"] = item_id or DEFAULT_AVATAR
                 elif item_id is None:
                     equipped.pop(itype, None)
                 else:
-                    item = COSMETICS_BY_ID.get(item_id)
-                    if item is None or item["type"] != itype:
-                        return self._json({"error": "Такого предмета нет.", "code": "not_found"}, 404)
-                    if item["price"]["kind"] != "free" and item_id not in owned:
-                        return self._json({"error": "Этого предмета у вас нет.", "code": "not_owned"}, 403)
                     equipped[itype] = item_id
             avatar = state.get("avatar") or own["avatar"]
             eq = {"avatar": avatar, **{s: equipped.get(s) for s in ("theme", "tag", "plate_anim")}}
             items = []
-            for c in sorted(COSMETICS, key=lambda c: (c["type"], c.get("sort", 0), c["id"])):
+            for c in sorted(catalog, key=lambda c: (c["type"], c.get("sort", 0), c["id"])):
                 row = {k: c[k] for k in ("id", "type", "title", "rarity", "price", "available", "params")}
                 if c["type"] in PLAYER_TYPES:
-                    kind = c["price"]["kind"]
                     mine = c["id"] in owned
-                    lock = (None if mine or kind == "free" else "need_vip" if kind == "vip"
-                            else "need_level" if kind == "level" and own["level"] < c["price"].get("amount", 0)
-                            else None if kind == "level" else "not_owned")
-                    row.update(for_car=False, owned=mine, lock=lock, equipped=eq.get(c["type"]) == c["id"])
+                    row.update(for_car=False, owned=mine, lock=lock_of(c, mine), equipped=eq.get(c["type"]) == c["id"])
                 else:
                     row["for_car"] = True
                 items.append(row)
-            look = look_of(avatar, equipped.get("tag"))
-        out = {"items": items, "owned": sorted(owned), "equipped": eq, "look": look, "level": own["level"],
-               "is_vip": bool(own.get("is_vip")), "laurels": own["laurels"]}
-        return self._json({"ok": True, **out} if path != "cosmetics" else out)
+            tag = equipped.get("tag")
+            if tag == "tag_vip" and not vip: tag = None
+            look = look_of(avatar, tag)
+        out = {"items": items, "owned": sorted(owned), "equipped": eq, "look": look, "level": level,
+               "is_vip": vip, "laurels": state["laurels"]}
+        if path == "cosmetics":
+            return self._json(out)
+        return self._json({"ok": True, **({"item_id": body.get("item_id"), "price": price} if price is not None else {}), **out})
+
+    def _car_cosmetic(self, path: str, body: dict, state: dict) -> None:
+        """Шаг 20: POST /api/garage/cosmetic/buy {uid, item_id}, POST /api/garage/cosmetic {uid, slot, item_id}.
+        Пока машина на рынке — 409 car_listed. Сигналы стенда — TEST_SIGNALS (вариант cos=signal)."""
+        with SCENARIO_STATE_LOCK:
+            entry = next((e for e in state["garage"].values() if e.get("uid") == body.get("uid")), None)
+            if entry is None:
+                return self._json({"error": "Этой машины нет в вашем гараже."}, 404)
+            if entry.get("market_price") is not None:
+                return self._json({"error": "Машина выставлена на рынок. Сначала снимите её с продажи.", "code": "car_listed"}, 409)
+            owned = entry.setdefault("cos_owned", [])
+            item = TEST_SIGNALS_BY_ID.get(body.get("item_id")) if body.get("item_id") is not None else None
+            if body.get("item_id") is not None and item is None:
+                return self._json({"error": "Такого предмета нет.", "code": "not_found"}, 404)
+            price = None
+            if path == "garage/cosmetic/buy":
+                if item["price"]["kind"] != "laurels":
+                    return self._json({"error": "Этот предмет бесплатный: его можно сразу надеть.", "code": "not_for_sale"}, 400)
+                if item["id"] in owned:
+                    return self._json({"error": "Этот предмет у вас уже есть.", "code": "already_owned"}, 409)
+                price = item["price"]["amount"]
+                if state["laurels"] < price:
+                    return self._json({"error": f"Не хватает лавров: нужно {price}, у вас {state['laurels']}. Ничего не списано.",
+                                       "code": "not_enough_laurels"}, 400)
+                state["laurels"] -= price
+                owned.append(item["id"])
+            else:
+                if body.get("slot") != "signal":
+                    return self._json({"error": "Неизвестный слот машины.", "code": "wrong_type"}, 400)
+                if item is not None and item["price"]["kind"] != "free" and item["id"] not in owned:
+                    return self._json({"error": "Этого предмета у вас нет.", "code": "not_owned"}, 403)
+                entry["cos_signal"] = item["id"] if item else None
+            car = next((c for c in CATALOG if c["car_id"] == entry["car_id"]), None)
+            out = {"ok": True, "item": garage_item(car, entry)}
+            if price is not None:
+                out.update(item_id=item["id"], price=price, laurels=state["laurels"])
+        return self._json(out)
+
+    def _admin(self, path: str, body: dict, state: dict) -> None:
+        """Шаг 20: тестовая админка стенда (вариант cos=admin). Косметика выдаётся себе по-настоящему
+        (в памяти стенда), другому игроку — только ответ ok."""
+        if path == "admin/laurels":
+            with SCENARIO_STATE_LOCK:
+                state["laurels"] = max(0, state["laurels"] + int(body.get("amount") or 0))
+                return self._json({"ok": True, "laurels": state["laurels"]})
+        if path in ("admin/cosmetic/grant", "admin/cosmetic/remove"):
+            item = COSMETICS_BY_ID.get(body.get("item_id")) or TEST_SIGNALS_BY_ID.get(body.get("item_id"))
+            if item is None:
+                return self._json({"error": "Такого предмета нет."}, 404)
+            if item["price"]["kind"] == "free":
+                return self._json({"error": "Бесплатный предмет и так есть у всех."}, 400)
+            who = body.get("user_id")
+            if who not in (None, PLAYER_ID) and not any(p["id"] == who for p in players(200)):
+                return self._json({"error": "Игрок с таким id не найден."}, 404)
+            if who in (None, PLAYER_ID) and item["type"] in PLAYER_TYPES:
+                with SCENARIO_STATE_LOCK:
+                    owned = state.setdefault("cos_owned", set())
+                    if path.endswith("grant"):
+                        if item["id"] in owned:
+                            return self._json({"error": "Этот предмет у вас уже есть."}, 409)
+                        owned.add(item["id"])
+                    else:
+                        if item["id"] not in owned:
+                            return self._json({"error": "Этого предмета у вас нет."}, 404)
+                        owned.discard(item["id"])
+                        eq = state.setdefault("cos_equipped", {})
+                        if eq.get(item["type"]) == item["id"]: eq.pop(item["type"])
+            return self._json({"ok": True, "item_id": item["id"]})
+        return self._json({"error": "Не найдено (стенд)"}, 404)
 
     def _json(self, data: dict, status: int = 200) -> None:
         data = with_looks(data)   # шаг 20: look/seller_look, как в боевом API
@@ -819,6 +953,15 @@ class PreviewHandler(BaseHTTPRequestHandler):
         except Exception:
             value = ""
         return value.strip("/") if re.fullmatch(r"[a-z0-9/_-]{1,60}", value or "") else ""
+
+    def _cookie_cos(self) -> frozenset:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+            value = cookie.get("preview_cos").value if cookie.get("preview_cos") else ""
+        except Exception:
+            value = ""
+        return frozenset(v for v in value.split(",") if v in COS_VARIANTS)
 
     def _cookie_spin_force(self) -> str | None:
         cookie = SimpleCookie()
@@ -931,6 +1074,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", f"preview_fail={fail}; Path=/; HttpOnly; SameSite=Lax")
         else:   # без fail= (или с пустым) прежний префикс сбрасывается
             self.send_header("Set-Cookie", "preview_fail=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
+        cos = ",".join(v for v in query.get("cos", [""])[0].split(",") if v in COS_VARIANTS)
+        if cos:   # шаг 20: варианты «Оформления»; без cos= сбрасываются
+            self.send_header("Set-Cookie", f"preview_cos={cos}; Path=/; HttpOnly; SameSite=Lax")
+        else:
+            self.send_header("Set-Cookie", "preview_cos=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         if self.command != "HEAD":
@@ -1069,8 +1217,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
         empty = scenario == "empty"
         normal = 180 if scenario == "long" else (0 if empty else 60)
         q = {key: values[0] for key, values in query.items()}
-        preview_state = scenario_state(scenario)
+        cos = self._cookie_cos()
+        preview_state = scenario_state(scenario, cos)
         own = profile(empty)
+        if "vip" in cos: own["is_vip"] = True
+        if "level" in cos: own.update(level=12, xp=4100, xp_into_level=100, xp_for_next=600)
         with SCENARIO_STATE_LOCK:
             for field in ("laurels", "xp", "free_spins", "total_spins", "score", "plates_count"):
                 own[field] = preview_state[field]
@@ -1078,14 +1229,17 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 if preview_state.get(field):
                     own[field] = preview_state[field]
             # шаг 20: вид игрока (аватар и надетый тег), как look в /api/me
-            own["look"] = look_of(own["avatar"], (preview_state.get("cos_equipped") or {}).get("tag"))
+            tag = (preview_state.get("cos_equipped") or {}).get("tag")
+            if tag == "tag_vip" and not own.get("is_vip"): tag = None   # VIP закончился — тег не показывается
+            own["look"] = look_of(own["avatar"], tag)
 
         get_paths = {"me", "cosmetics", "info/odds", "spin/status", "antiskip", "inventory", "market/listings", "market/my", "market/history",
                      "market/favorites", "plates/lookup", "spin/regions", "top", "top/me", "top/search", "top/plates",
                      "cars", "garage", "duels/config", "duels/state", "duels/history", "trades/config", "trades/summary",
                      "trades/incoming", "trades/outgoing", "dm/summary", "dm/threads", "friends", "bonus/daily", "tasks",
                      "snowflake/status", "admin/me", "market/cars/listings", "market/cars/my"}
-        post_paths = {"cosmetics/buy", "cosmetics/equip", "spin", "spin/claim", "antiskip", "antiskip/preview", "antiskip/remove",
+        post_paths = {"cosmetics/buy", "cosmetics/equip", "garage/cosmetic/buy", "garage/cosmetic",
+                      "admin/cosmetic/grant", "admin/cosmetic/remove", "admin/laurels", "spin", "spin/claim", "antiskip", "antiskip/preview", "antiskip/remove",
                       "profile", "register", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
                       "garage/plate", "garage/plate/remove", "profile/car", "duels/preview", "duels/defense", "duels/start", "trades/create",
                       "trades/notify", "dm/send", "dm/hide", "dm/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch",
@@ -1130,12 +1284,19 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 self._json({"error": "Метод не поддерживается (стенд)"}, 405)
             return
 
-        if path == "admin/me": return self._json({"error": "Недоступно в стенде"}, 404)
+        if path == "admin/me":
+            if "admin" in cos: return self._json({"is_admin": True})
+            return self._json({"error": "Недоступно в стенде"}, 404)
+        if path.startswith("admin/"):
+            if "admin" not in cos: return self._json({"error": "Не найдено"}, 404)
+            return self._admin(path, body, preview_state)
+        if path.startswith("garage/cosmetic"):   # шаг 20: косметика машины
+            return self._car_cosmetic(path, body, preview_state)
         if path.startswith("market/cars/"):   # шаг 18В: рынок машин
             return self._car_market(path, q, body, preview_state, own, empty, scenario)
         if path == "me": return self._json({"needs_registration": False, "profile": own})
         if path.startswith("cosmetics"):   # шаг 20: формат как routes/cosmetics._state
-            return self._cosmetics(path, body, preview_state, own)
+            return self._cosmetics(path, body, preview_state, own, cos)
         if path in {"profile", "register"}:
             updated = {**own, "nickname": body.get("nickname", own["nickname"]),
                        "avatar": body.get("avatar", own["avatar"])}
@@ -1569,7 +1730,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 idx = int(owners_plate_id.split(":", 1)[1].split("-")[1])   # «страна:цифры-i[-игрок]»
             except ValueError:
                 idx = 0
-            me = {"id": PLAYER_ID, "nickname": own["nickname"], "avatar": own["avatar"], "level": own["level"], "is_me": True}
+            me = person(PLAYER_ID, own)
             periods, unknown = plate_owner_periods(idx, me)
             try:
                 offset, limit = int(q.get("cursor") or 0), int(q.get("limit") or 20)

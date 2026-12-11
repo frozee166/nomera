@@ -1,6 +1,6 @@
 """Тестовая админка (routes/admin.py): GET /api/admin/me, POST /api/admin/laurels,
 POST /api/admin/car/grant, POST /api/admin/car/remove, POST /api/admin/duels/reset,
-POST /api/admin/cosmetic/grant, POST /api/admin/cosmetic/remove (шаг 20).
+POST /api/admin/cosmetic/grant, POST /api/admin/cosmetic/remove (шаг 20; user_id — игрок, по умолчанию сам админ).
 
 ТОЛЬКО ДЛЯ ТЕСТИРОВАНИЯ. Доступ определяется на сервере: Telegram id из проверенного initData
 должен входить в переменную окружения ADMIN_TG_IDS (числа через запятую). Иначе на ЛЮБОЙ
@@ -176,7 +176,8 @@ async def admin_car_remove(body: CarsIn, uid: int = Depends(admin_only)):
 # ------------------------------------------------------------------ косметика (шаг 20)
 class CosmeticAdminIn(BaseModel):
     item_id: str
-    uid: str | None = None   # машина админа — для косметики машины
+    uid: str | None = None       # машина игрока — для косметики машины
+    user_id: int | None = None   # кому выдать или у кого забрать (фаза 3); нет — сам админ
 
 
 def _cosmetic_item(item_id: str) -> dict:
@@ -188,9 +189,17 @@ def _cosmetic_item(item_id: str) -> dict:
     return item
 
 
+async def _target(session, admin_id: int, user_id: int | None) -> int:
+    """Игрок, которому админ выдаёт предмет или у которого забирает: по умолчанию сам админ."""
+    target = admin_id if user_id is None else user_id
+    if await get_users().find_one({"telegram_id": target}, {"_id": 1}, session=session) is None:
+        raise HTTPException(404, "Игрок с таким id не найден.")
+    return target
+
+
 async def _admin_car(session, uid: int, car_uid: str | None) -> dict:
     if not car_uid or not car_items.is_uid(car_uid):
-        raise HTTPException(400, "Для косметики машины укажите uid своей машины.")
+        raise HTTPException(400, "Для косметики машины укажите uid машины игрока.")
     doc = await get_garage().find_one({"uid": car_uid, "user_id": uid}, session=session)
     if doc is None:
         raise HTTPException(404, ERR_NO_CAR)
@@ -199,16 +208,17 @@ async def _admin_car(session, uid: int, car_uid: str | None) -> dict:
 
 @router.post("/cosmetic/grant")
 async def admin_cosmetic_grant(body: CosmeticAdminIn, uid: int = Depends(admin_only)):
-    """Выдать предмет себе (или на свою машину) бесплатно. Событие cosmetic_granted, source="admin".
-    Уже есть — 409, ничего не меняется."""
+    """Выдать предмет игроку (user_id, по умолчанию себе) или на его машину бесплатно.
+    Событие cosmetic_granted, source="admin". Уже есть — 409, ничего не меняется."""
     item = _cosmetic_item(body.item_id)
     now = datetime.now(timezone.utc)
 
     async def tx(session):
+        who = await _target(session, uid, body.user_id)
         if item["type"] in cd.CAR_TYPES:
-            doc = await _admin_car(session, uid, body.uid)
+            doc = await _admin_car(session, who, body.uid)
             res = await get_garage().update_one(
-                {"_id": doc["_id"], "user_id": uid, "cosmetics.owned": {"$ne": item["id"]}},
+                {"_id": doc["_id"], "user_id": who, "cosmetics.owned": {"$ne": item["id"]}},
                 {"$addToSet": {"cosmetics.owned": item["id"]}}, session=session)
             if res.matched_count == 0:
                 raise HTTPException(409, "Этот предмет уже есть на машине.")
@@ -218,14 +228,14 @@ async def admin_cosmetic_grant(body: CosmeticAdminIn, uid: int = Depends(admin_o
             ref_coll = "garage"
         else:
             inv = get_user_cosmetics()
-            if await inv.find_one({"user_id": uid, "item_id": item["id"]}, {"_id": 1}, session=session):
+            if await inv.find_one({"user_id": who, "item_id": item["id"]}, {"_id": 1}, session=session):
                 raise HTTPException(409, cosmetics.ERR_TEXT[cosmetics.ALREADY_OWNED])
-            res = await inv.insert_one({"user_id": uid, "item_id": item["id"], "acquired_at": now,
+            res = await inv.insert_one({"user_id": who, "item_id": item["id"], "acquired_at": now,
                                         "source": "admin"}, session=session)
             objects, ref, ref_coll = [history.cosmetic_obj(item)], res.inserted_id, "user_cosmetics"
-        await history.record(session, history.COSMETIC_GRANTED, objects, from_id=None, to_id=uid,
+        await history.record(session, history.COSMETIC_GRANTED, objects, from_id=None, to_id=who,
                              source=history.SOURCE_ADMIN, ref_coll=ref_coll, ref_id=ref, created_at=now)
-        await _log(session, uid, "cosmetic_grant", {"item_id": item["id"], "uid": body.uid})
+        await _log(session, uid, "cosmetic_grant", {"item_id": item["id"], "uid": body.uid, "user_id": who})
 
     await iss.run_tx(tx)
     return {"ok": True, "item_id": item["id"]}
@@ -233,20 +243,21 @@ async def admin_cosmetic_grant(body: CosmeticAdminIn, uid: int = Depends(admin_o
 
 @router.post("/cosmetic/remove")
 async def admin_cosmetic_remove(body: CosmeticAdminIn, uid: int = Depends(admin_only)):
-    """Забрать предмет у себя (или со своей машины), лавры НЕ возвращаются. Надетый предмет
+    """Забрать предмет у игрока (user_id, по умолчанию у себя) или с его машины, лавры НЕ возвращаются. Надетый предмет
     снимается в той же транзакции (аватар — на аватар по умолчанию). Событие cosmetic_removed."""
     item = _cosmetic_item(body.item_id)
     now = datetime.now(timezone.utc)
 
     async def tx(session):
+        who = await _target(session, uid, body.user_id)
         if item["type"] in cd.CAR_TYPES:
-            doc = await _admin_car(session, uid, body.uid)
+            doc = await _admin_car(session, who, body.uid)
             slot = cd.CAR_TYPES[item["type"]]
             upd: dict = {"$pull": {"cosmetics.owned": item["id"]}}
             if ((doc.get("cosmetics") or {}).get("equipped") or {}).get(slot) == item["id"]:
                 upd["$unset"] = {f"cosmetics.equipped.{slot}": ""}
             res = await get_garage().update_one(
-                {"_id": doc["_id"], "user_id": uid, "cosmetics.owned": item["id"]}, upd, session=session)
+                {"_id": doc["_id"], "user_id": who, "cosmetics.owned": item["id"]}, upd, session=session)
             if res.matched_count == 0:
                 raise HTTPException(404, "Этого предмета нет на машине.")
             objects = [history.cosmetic_obj(item),
@@ -254,21 +265,21 @@ async def admin_cosmetic_remove(body: CosmeticAdminIn, uid: int = Depends(admin_
             ref, ref_coll = doc["_id"], "garage"
         else:
             gone = await get_user_cosmetics().find_one_and_delete(
-                {"user_id": uid, "item_id": item["id"]}, session=session)
+                {"user_id": who, "item_id": item["id"]}, session=session)
             if gone is None:
                 raise HTTPException(404, cosmetics.ERR_TEXT[cosmetics.NOT_OWNED])
             users = get_users()
             if item["type"] == "avatar":
-                await users.update_one({"telegram_id": uid, "avatar": item["id"]},
+                await users.update_one({"telegram_id": who, "avatar": item["id"]},
                                        {"$set": {"avatar": cd.DEFAULT_AVATAR}}, session=session)
             else:
                 field = f"equipped.{item['type']}"
-                await users.update_one({"telegram_id": uid, field: item["id"]},
+                await users.update_one({"telegram_id": who, field: item["id"]},
                                        {"$unset": {field: ""}}, session=session)
             objects, ref, ref_coll = [history.cosmetic_obj(item)], gone["_id"], "user_cosmetics"
-        await history.record(session, history.COSMETIC_REMOVED, objects, from_id=uid, to_id=None,
+        await history.record(session, history.COSMETIC_REMOVED, objects, from_id=who, to_id=None,
                              source=history.SOURCE_ADMIN, ref_coll=ref_coll, ref_id=ref, created_at=now)
-        await _log(session, uid, "cosmetic_remove", {"item_id": item["id"], "uid": body.uid})
+        await _log(session, uid, "cosmetic_remove", {"item_id": item["id"], "uid": body.uid, "user_id": who})
 
     await iss.run_tx(tx)
     return {"ok": True, "item_id": item["id"]}

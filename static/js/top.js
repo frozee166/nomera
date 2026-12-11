@@ -3,7 +3,7 @@
    Шаг 7Б.1: вкладка «По дуэлям» (победы, мелко: винрейт).
    Шаг 13А: у игрока машина профиля (car, ракурс profile_car_view) и номер, установленный на неё (car_plate).
    Отдельного выбора номера для топа больше нет. */
-import { $, api, esc, laurel, toast, haptic, soon } from './api.js';
+import { $, api, esc, laurel, tagChip, toast, haptic, soon } from './api.js';
 import { avatarSvg } from './profile.js';
 import { renderPlate, badge } from './plate.js';
 import { renderCar, openModal as cvOpenModal } from './car-view.js';
@@ -234,6 +234,9 @@ function bigPlate(it) {
    одной высоты: без машины она пустая, колонки 2 и 3 всегда равны), крупный номер (место под
    него тоже держится), ник, очки, основание с местом. 1-я колонка выше: крупнее аватар и основание. */
 function podium(items) {
+  // Тег (шаг 20) на подиуме — отдельной строкой под ником: колонка узкая. Строка есть у всех трёх,
+  // если тег есть хоть у одного, — высота колонок не скачет
+  const anyTag = items.slice(0, 3).some((it) => it?.look?.tag);
   const slot = (n) => {
     const it = items[n - 1];
     if (!it) return '<div class="pd pd-empty"></div>';
@@ -242,6 +245,7 @@ function podium(items) {
       <span class="pd-car">${it.car ? carVisual(it.car, 'tp-podium-car') : ''}</span>
       <span class="pd-pl">${bigPlate(it)}</span>
       <span class="pd-nick"><span class="tp-nm">${esc(it.nickname)}</span>${vip(it)}</span>
+      ${anyTag ? `<span class="pd-tag">${tagChip(it.look)}</span>` : ''}
       <span class="pd-val">${val(it.value, S.kind, it)}</span>
       <span class="pd-base">${n}</span></button>`;
   };
@@ -263,7 +267,7 @@ function rowHtml(it, i) {
         <span class="tp-pos">${it.place}</span>
         <span class="tp-ava">${avatarSvg(it.avatar)}</span>
         <span class="tp-main">
-          <span class="tp-nick"><span class="tp-nm">${esc(it.nickname)}</span>${vip(it)}${it.is_me ? '<em class="mine">Вы</em>' : ''}</span>
+          <span class="tp-nick"><span class="tp-nm">${esc(it.nickname)}</span>${tagChip(it.look)}${vip(it)}${it.is_me ? '<em class="mine">Вы</em>' : ''}</span>
           <small class="tp-sub"><span>${fmt(n)} ${plural(n, ['номер', 'номера', 'номеров'])} ·</span> <span>${fmt(s)} ${plural(s, ['прокрутка', 'прокрутки', 'прокруток'])}</span></small>
         </span>
         ${value}
@@ -376,7 +380,7 @@ function openSearch() {
       box.innerHTML = found.length ? found.map((it, i) => `
         <button class="tp-row" data-s="${i}">
           <span class="tp-ava">${avatarSvg(it.avatar)}</span>
-          <span class="tp-main"><span class="tp-nick"><span class="tp-nm">${esc(it.nickname)}</span>${vip(it)}${it.is_me ? '<em class="mine">Вы</em>' : ''}</span></span>
+          <span class="tp-main"><span class="tp-nick"><span class="tp-nm">${esc(it.nickname)}</span>${tagChip(it.look)}${vip(it)}${it.is_me ? '<em class="mine">Вы</em>' : ''}</span></span>
           <span class="tp-val"><b>#${fmt(it.place)}</b><small>по очкам</small></span>
         </button>`).join('') : '<div class="hint">Никого не нашли.</div>';
     } catch (e) {

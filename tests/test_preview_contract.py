@@ -90,3 +90,82 @@ def test_preview_cosmetics_state_has_server_fields():
     assert srv.PLAYER_TYPES == __import__("cosmetics_data").PLAYER_TYPES
     assert {i["id"] for i in srv.COSMETICS} == {i["id"] for i in __import__("cosmetics_data").all_items()}
     assert "cosmetics" in srv.garage_item(srv.CATALOG[0], {"price_paid": 100, "bought_at": "x", "uid": "U"})
+
+
+class _Out:
+    """Подмена обработчика стенда: _json запоминает ответ вместо отправки."""
+    def __init__(self):
+        self.res = None
+
+    def _json(self, data, status=200):
+        self.res = (status, data)
+
+
+def _call(srv, meth, *args):
+    out = _Out()
+    getattr(srv.PreviewHandler, meth)(out, *args)
+    return out.res
+
+
+def test_preview_cos_variants_have_own_state():
+    srv = _server()
+    base = srv.scenario_state("full")
+    poor = srv.scenario_state("full", frozenset({"poor"}))
+    owned = srv.scenario_state("full", frozenset({"owned"}))
+    assert poor is not base and owned is not base and srv.scenario_state("full") is base
+    assert poor["laurels"] < base["laurels"]
+    assert "tag_driver" in owned["cos_owned"] and owned["cos_equipped"].get("tag") == "tag_driver"
+    assert "cos_owned" not in base or not base["cos_owned"]
+    assert set(srv.COS_VARIANTS) >= {"owned", "vip", "level", "poor", "signal", "admin"}
+
+
+def test_preview_cosmetic_buy_debits_and_reports_shortage():
+    srv = _server()
+    own = {"is_vip": False, "level": 8, "avatar": "car", "laurels": 0}
+    rich = {"laurels": 500}
+    st, d = _call(srv, "_cosmetics", "cosmetics/buy", {"item_id": "tag_driver"}, rich, own)
+    price = srv.COSMETICS_BY_ID["tag_driver"]["price"]["amount"]
+    assert st == 200 and d["price"] == price and rich["laurels"] == 500 - price == d["laurels"]
+    assert next(i for i in d["items"] if i["id"] == "tag_driver")["owned"] is True
+    poor = {"laurels": 1}
+    st, d = _call(srv, "_cosmetics", "cosmetics/buy", {"item_id": "tag_driver"}, poor, own)
+    assert (st, d["code"]) == (400, "not_enough_laurels") and poor["laurels"] == 1
+    # VIP-предмет без VIP не надевается, с VIP — надевается
+    st, d = _call(srv, "_cosmetics", "cosmetics/equip", {"type": "tag", "item_id": "tag_vip"}, {"laurels": 0}, own)
+    assert (st, d["code"]) == (403, "need_vip")
+    st, d = _call(srv, "_cosmetics", "cosmetics/equip", {"type": "tag", "item_id": "tag_vip"}, {"laurels": 0},
+                  {**own, "is_vip": True})
+    assert st == 200 and d["look"]["tag"]["id"] == "tag_vip"
+
+
+def test_preview_car_cosmetic_blocked_while_listed():
+    srv = _server()
+    sig = next(s for s in srv.TEST_SIGNALS if s["price"]["kind"] == "laurels")
+    car = srv.CATALOG[0]
+    st_listed = {"laurels": 1000, "garage": {car["car_id"]: {"car_id": car["car_id"], "uid": "U1", "market_price": 900,
+                                                             "price_paid": 1, "bought_at": "x"}}}
+    st, d = _call(srv, "_car_cosmetic", "garage/cosmetic/buy", {"uid": "U1", "item_id": sig["id"]}, st_listed)
+    assert (st, d["code"]) == (409, "car_listed") and st_listed["laurels"] == 1000
+    free = {"laurels": 1000, "garage": {car["car_id"]: {"car_id": car["car_id"], "uid": "U2", "price_paid": 1, "bought_at": "x"}}}
+    st, d = _call(srv, "_car_cosmetic", "garage/cosmetic/buy", {"uid": "U2", "item_id": sig["id"]}, free)
+    assert st == 200 and free["laurels"] == 1000 - sig["price"]["amount"]
+    st, d = _call(srv, "_car_cosmetic", "garage/cosmetic", {"uid": "U2", "slot": "signal", "item_id": sig["id"]}, free)
+    assert st == 200 and d["item"]["cosmetics"]["equipped"]["signal"]["id"] == sig["id"]
+
+
+def test_preview_seller_tag_is_not_sent():
+    srv = _server()
+    out = srv.with_looks({"items": [{"seller_nickname": "B", "seller_avatar": "key", "seller_tag": "tag_driver"}]})
+    lot = out["items"][0]
+    assert "seller_tag" not in lot and lot["seller_look"]["tag"]["id"] == "tag_driver"
+
+
+def test_preview_admin_cosmetic_targets_player():
+    srv = _server()
+    state = {"laurels": 0}
+    st, _ = _call(srv, "_admin", "admin/cosmetic/grant", {"item_id": "tag_founder"}, state)
+    assert st == 200 and "tag_founder" in state["cos_owned"]
+    st, _ = _call(srv, "_admin", "admin/cosmetic/grant", {"item_id": "tag_founder", "user_id": 999}, state)
+    assert st == 404
+    st, _ = _call(srv, "_admin", "admin/cosmetic/remove", {"item_id": "tag_founder"}, state)
+    assert st == 200 and "tag_founder" not in state["cos_owned"]

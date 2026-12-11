@@ -1,5 +1,5 @@
 /* Профиль: состояние, шапка, карточка во вкладке «Ещё», окно регистрации/редактирования */
-import { $, api, esc, toast, haptic, soon } from './api.js';
+import { $, api, esc, toast, haptic, soon, applyTheme } from './api.js';
 import { paintProfileCar } from './profile-car.js';
 
 export const state = { profile: null, badge: {}, isAdmin: false, tradeCount: 0, place: null };   // badge: точки-индикаторы по разделам
@@ -26,16 +26,26 @@ const GAME_SECTIONS = [
 ];
 const COLLECTION_SECTIONS = [
   ['garage', 'Мой гараж', 'garage'], ['carshop', 'Магазин авто', 'car'],
-  ['trades', 'Обмены', 'trades'], ['search', 'Поиск', 'search'],
+  ['trades', 'Обмены', 'trades'], ['search', 'Поиск', 'search'], ['looks', 'Оформление', 'palette'],
 ];
 const SOON_SECTIONS = [
   ['shop', 'Магазин', 'shop'], ['chat', 'Чат', 'chat'], ['vip', 'VIP', 'crown'],
 ];
 const ADMIN_SECTION = ['admin', 'Админ', 'admin'];   // в DOM только у админа (state.isAdmin)
 // Работающие разделы (остальные пока серые заглушки «Скоро»)
-const LIVE = { bonuses: 'Задания и награды', duels: 'Заезд на 402 метра', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд', trades: 'Предложения игроков', admin: 'Только для тестов' };
+const LIVE = { bonuses: 'Задания и награды', duels: 'Заезд на 402 метра', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд', trades: 'Предложения игроков', looks: 'Аватар и тег', admin: 'Только для тестов' };
 
 export function setProfile(p) { state.profile = p; renderHeader(); renderMore(); }
+
+/* Аватар для показа (шаг 20): из вида игрока look, иначе старое поле avatar */
+const myAvatar = (p) => p.look?.avatar ?? p.avatar;
+
+/* Ответ косметики (GET/POST /api/cosmetics…): вид и баланс в профиль — шапка (#hdr-ava, лавры),
+   карточка «Мой профиль» и тема документа обновятся через setProfile */
+export function applyLook(r) {
+  if (!state.profile || !r?.look) return;
+  setProfile({ ...state.profile, avatar: r.look.avatar, look: r.look, ...(r.laurels !== undefined ? { laurels: r.laurels } : {}) });
+}
 
 // Админ определяется сервером (GET /api/admin/me); карточка «Админ» появляется только после этого
 export function setAdmin(on) { state.isAdmin = !!on; renderMore(); }
@@ -72,7 +82,8 @@ export function applySpin(r) {
 function renderHeader() {
   const p = state.profile; if (!p) return;
   $('#laurels').textContent = p.laurels;
-  $('#hdr-ava').innerHTML = avatarSvg(p.avatar);
+  $('#hdr-ava').innerHTML = avatarSvg(myAvatar(p));
+  applyTheme(document.documentElement, p.look);   // шаг 20: тема — заготовка, без картинок
   $('#snow-btn').setAttribute('aria-pressed', $('#snow-btn').classList.contains('on'));
 }
 
@@ -98,7 +109,7 @@ function renderMore() {
   $('#more-home').innerHTML = `<h1 class="h1">Все разделы</h1>
     <p class="more-intro">Всё для игры и вашей коллекции — в одном месте.</p>
     <div class="card profile my-prof" data-my-profile role="button" tabindex="0" aria-label="Мой профиль">
-      <div class="big">${avatarSvg(p.avatar)}</div>
+      <div class="big">${avatarSvg(myAvatar(p))}</div>
       <div class="pinfo"><div class="pname">${esc(p.nickname)}</div>
         <div class="profile-caption">Мой профиль <span class="my-prof-go">${iconSvg('next')}</span></div>
         <div class="plvl">Уровень ${p.level} · ${into} / ${need} XP</div>

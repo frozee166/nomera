@@ -14,6 +14,37 @@ export const nickLink = (id, nick) => (id
 export const laurel = (cls = '') => `<svg class="lr${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" aria-label="лавров" role="img"><use href="#i-laurel"/></svg>`;
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/* Тег игрока рядом с ником (шаг 20). look — вид игрока из API (look или seller_look), тег — look.tag
+   {id, title, rarity}. Плашка не переносится и не сжимается (.tag-chip: flex:none, nowrap): в узком месте
+   обрезается ник рядом (у него min-width:0 и ellipsis). Без тега — пустая строка. */
+const TAG_RARITIES = new Set(['common', 'rare', 'epic', 'legendary', 'mythic']);
+export const tagChip = (look) => {
+  const t = look?.tag;
+  if (!t?.title) return '';
+  const r = TAG_RARITIES.has(t.rarity) ? t.rarity : 'common';
+  return `<span class="tag-chip r-${r}" title="${esc(t.title)}">${esc(t.title)}</span>`;
+};
+
+/* Тема игрока (шаг 20, заготовка): data-theme = id надетой темы или default; params.accent (#rgb/#rrggbb)
+   — переменная --th-accent. Свой вид — на корне документа (applyTheme), чужой профиль — на .pp-hero
+   (themeAttrs в разметке). Картинок нет; оформление тем — в CSS по [data-theme="…"]. */
+const HEX = /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i;
+const themeOf = (look) => {
+  const th = look?.theme;
+  const accent = th?.params?.accent;
+  return { id: th?.id || 'default', accent: typeof accent === 'string' && HEX.test(accent) ? accent : null };
+};
+export function applyTheme(el, look) {
+  if (!el) return;
+  const t = themeOf(look);
+  el.dataset.theme = t.id;
+  if (t.accent) el.style.setProperty('--th-accent', t.accent); else el.style.removeProperty('--th-accent');
+}
+export const themeAttrs = (look) => {
+  const t = themeOf(look);
+  return `data-theme="${esc(t.id)}"${t.accent ? ` style="--th-accent:${t.accent}"` : ''}`;
+};
+
 const hf = tg?.HapticFeedback;
 export const haptic = {
   tap: () => hf?.impactOccurred?.('light'),

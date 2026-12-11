@@ -238,7 +238,7 @@ def test_buy_refuses_non_laurel_items(db, item_id, code):
 
 def test_buy_without_laurels_and_rollback(db):
     _user(db)["laurels"] = 10
-    assert _err(lambda: buy("tag_driver"))[0] == 400
+    assert _err(lambda: buy("tag_driver"))[:2] == (400, "not_enough_laurels")   # машинный код для клиента
     assert _user(db)["laurels"] == 10 and not db.user_cosmetics.docs
     _user(db)["laurels"] = 1000
     db.fail_commit = True
@@ -363,12 +363,29 @@ def test_car_cosmetic_rollback(db):
 
 
 # ---------- Админ ----------
-def grant(item_id, car_uid=None):
-    return run(admin_route.admin_cosmetic_grant(admin_route.CosmeticAdminIn(item_id=item_id, uid=car_uid), ME))
+def grant(item_id, car_uid=None, user_id=None):
+    return run(admin_route.admin_cosmetic_grant(
+        admin_route.CosmeticAdminIn(item_id=item_id, uid=car_uid, user_id=user_id), ME))
 
 
-def remove(item_id, car_uid=None):
-    return run(admin_route.admin_cosmetic_remove(admin_route.CosmeticAdminIn(item_id=item_id, uid=car_uid), ME))
+def remove(item_id, car_uid=None, user_id=None):
+    return run(admin_route.admin_cosmetic_remove(
+        admin_route.CosmeticAdminIn(item_id=item_id, uid=car_uid, user_id=user_id), ME))
+
+
+def test_admin_grant_and_remove_for_other_player(db):
+    """Фаза 3: админ выдаёт и забирает предмет у игрока по id; события — на игрока, в журнале — оба id."""
+    grant("tag_founder", user_id=OTHER)
+    assert [(d["user_id"], d["item_id"]) for d in db.user_cosmetics.docs] == [(OTHER, "tag_founder")]
+    assert _events(db, history.COSMETIC_GRANTED)[-1]["to_id"] == OTHER
+    equip("tag", "tag_founder", uid=OTHER)
+    remove("tag_founder", user_id=OTHER)
+    assert not db.user_cosmetics.docs and "tag" not in _user(db, OTHER).get("equipped", {})
+    assert _events(db, history.COSMETIC_REMOVED)[-1]["from_id"] == OTHER
+    assert [(a["action"], a["payload"]["user_id"]) for a in db.admin_log.docs][-2:] == [
+        ("cosmetic_grant", OTHER), ("cosmetic_remove", OTHER)]
+    assert _err(lambda: grant("tag_founder", user_id=999))[0] == 404     # нет такого игрока
+    assert not db.user_cosmetics.docs
 
 
 def test_admin_grant_and_remove_player_item(db):

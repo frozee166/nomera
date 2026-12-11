@@ -1,6 +1,8 @@
 /* Тестовая админка. Экран внутри «Ещё»: openAdmin(box) / closeAdmin(). Только для владельца (ADMIN_TG_IDS).
    API: GET /api/admin/me, POST /api/admin/laurels, POST /api/admin/car/grant, POST /api/admin/car/remove,
-        POST /api/admin/duels/reset, GET /api/cars?page= */
+        POST /api/admin/duels/reset, GET /api/cars?page=,
+        косметика (шаг 20): GET /api/cosmetics (список предметов), POST /api/admin/cosmetic/grant|remove
+        {user_id, item_id, uid?} — игроку по id (пусто — себе); для косметики машины нужен uid машины игрока. */
 import { $, api, esc, laurel, toast, haptic } from './api.js';
 import { applySpin, setAdmin, state } from './profile.js';
 import { emitChanged } from './market.js';
@@ -48,6 +50,23 @@ export function openAdmin(box) {
     </div>
 
     <div class="card ad-sec">
+      <div class="sec-head">Косметика</div>
+      <div class="ad-form">
+        <label for="ad-cos-user">ID игрока <small>(пусто — вы)</small></label>
+        <input id="ad-cos-user" inputmode="numeric" autocomplete="off" placeholder="${esc(state.profile?.telegram_id ?? '')}">
+        <label for="ad-cos-item">Предмет</label>
+        <select id="ad-cos-item"><option value="">Загрузка…</option></select>
+        <div id="ad-cos-car" hidden><label for="ad-cos-uid">UID машины игрока</label>
+          <input id="ad-cos-uid" autocomplete="off" spellcheck="false"></div>
+      </div>
+      <div class="ad-grid ad-cos-btns">
+        <button class="btn" data-act data-cos="grant">Выдать</button>
+        <button class="btn ghost ad-dng" data-act data-cos="remove">Изъять</button>
+      </div>
+      <p class="sub-p ad-note">Изъятие не возвращает лавры; надетый предмет снимается.</p>
+    </div>
+
+    <div class="card ad-sec">
       <div class="sec-head">Дуэли</div>
       <button class="btn" data-act data-reset>Сбросить лимит атак</button>
     </div>
@@ -55,7 +74,45 @@ export function openAdmin(box) {
   paintBal();
   $('#ad-list', box).innerHTML = '<div class="loader">Загрузка…</div>';
   box.onclick = onClick;
+  $('#ad-cos-item', box).onchange = paintCosCar;
   loadCars(true, my);
+  loadCosmetics(my);
+}
+
+/* ---------- Косметика (шаг 20): выдать / изъять у игрока ---------- */
+async function loadCosmetics(my) {
+  const box = A.box; if (!box) return;
+  try {
+    const d = await api('/api/cosmetics');
+    if (my !== A.req || A.box !== box) return;
+    // бесплатное и так есть у всех — его не выдают и не забирают
+    const items = (d.items || []).filter((x) => x.price?.kind !== 'free');
+    $('#ad-cos-item', box).innerHTML = items.length
+      ? items.map((x) => `<option value="${esc(x.id)}" data-car="${x.for_car ? 1 : ''}">${esc(x.title)} · ${esc(x.type)} · ${esc(x.price?.kind)}</option>`).join('')
+      : '<option value="">Нет предметов</option>';
+    paintCosCar();
+  } catch (e) {
+    if (my !== A.req || A.box !== box) return;
+    $('#ad-cos-item', box).innerHTML = `<option value="">${esc(e.message)}</option>`;
+  }
+}
+
+function paintCosCar() {
+  const sel = A.box && $('#ad-cos-item', A.box); if (!sel) return;
+  $('#ad-cos-car', A.box).hidden = !sel.selectedOptions[0]?.dataset.car;
+}
+
+async function cosmetic(kind) {
+  const box = A.box;
+  const raw = $('#ad-cos-user', box).value.trim(), itemId = $('#ad-cos-item', box).value;
+  if (raw && !/^\d{1,15}$/.test(raw)) return toast('ID игрока — только цифры');
+  if (!itemId) return toast('Выберите предмет');
+  const car = !!$('#ad-cos-item', box).selectedOptions[0]?.dataset.car;
+  const uid = $('#ad-cos-uid', box).value.trim();
+  if (car && !uid) return toast('Укажите UID машины игрока');
+  const body = { item_id: itemId, ...(raw ? { user_id: Number(raw) } : {}), ...(car ? { uid } : {}) };
+  if (kind === 'remove' && !(await confirmBox('Изъять предмет?', `Предмет «${$('#ad-cos-item', box).selectedOptions[0].textContent}» будет забран у ${raw ? `игрока ${raw}` : 'вас'}. Лавры не возвращаются.`, 'Изъять'))) return;
+  await act(() => api(`/api/admin/cosmetic/${kind}`, { method: 'POST', body }));
 }
 
 export function closeAdmin() {
@@ -181,5 +238,6 @@ function onClick(e) {
     const it = A.items.find((c) => String(cid(c)) === b.dataset.car);
     return oneCar(+b.dataset.car, !!it?.owned);
   }
+  if (b.dataset.cos) return cosmetic(b.dataset.cos);
   if (b.dataset.reset !== undefined) return act(() => api('/api/admin/duels/reset', { method: 'POST', body: {} }));
 }

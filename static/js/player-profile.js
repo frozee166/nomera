@@ -10,7 +10,7 @@
    возвращает сюда), у номеров «Закрепить / Открепить» (POST /api/inventory/pin), «История», «На складе».
    Шаг 18В: переключатель «Номера N | Машины M»; машины — GET /api/players/{id}/cars (закреплённые первыми),
    карточка открывает общее окно машины (car-item.js): лайк чужой машины, закрепление своей, история владения. */
-import { api, esc, haptic } from './api.js';
+import { api, esc, haptic, tagChip, themeAttrs } from './api.js';
 import { openStashFor } from './inventory.js';
 import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate, renderLargePlate, updatePlateSnow } from './plate.js';
 import { avatarSvg, openSheet, state as profileState } from './profile.js';
@@ -103,9 +103,9 @@ function build(id, kind) {
       tile(plural(c.plates_count || 0, ['Номер', 'Номера', 'Номеров']), c.plates_count || 0),
       tile(plural(c.cars_count || 0, ['Машина', 'Машины', 'Машин']), c.cars_count || 0)].filter(Boolean);
     const plate = c.car && c.car_plate;
-    return `<section class="pp-hero" data-theme="${esc(c.theme || 'default')}">
+    return `<section class="pp-hero" ${themeAttrs(c.look)}>
       <div class="pp-id"><span class="pp-ava">${avatarSvg(c.avatar)}</span>
-        <span class="pp-who"><span class="pp-nick"><span class="pp-nm">${esc(c.nickname)}</span>${vip}</span>
+        <span class="pp-who"><span class="pp-nick"><span class="pp-nm">${esc(c.nickname)}</span>${vip}</span>${c.look?.tag ? `<span class="pp-tag">${tagChip(c.look)}</span>` : ''}
           ${block}<span class="pp-lvl">Уровень ${esc(c.level)}</span>
           ${c.place != null ? `<span class="pp-place">Место ${fmtNum(c.place)} · по ${KIND_LABEL[kind]}</span>` : ''}</span>
         ${S.me ? likeCount(c.likes) : likeBtn(S.playerLike, 'data-like-player')}</div>

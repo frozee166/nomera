@@ -136,3 +136,7 @@ svg.lr.tp-ico{width:16px;height:16px;vertical-align:0}
 .pd-1 .pd-base{height:66px;font-size:32px}
 .pd-3 .pd-base{height:46px;font-size:24px}
 @media(max-width:380px){.pd-ava{width:48px;height:48px;padding:9px}.pd-1 .pd-ava{width:62px;height:62px;padding:12px}}
+/* Тег у ника (шаг 20): на подиуме — своей строкой под ником (колонка узкая), в строках — рядом с ником */
+.pd-tag{display:flex;justify-content:center;max-width:100%;min-height:17px;margin-top:-2px}
+.pd-tag .tag-chip{max-width:100%}
+.tp-nick .tag-chip{max-width:7.5em}
