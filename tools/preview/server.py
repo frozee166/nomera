@@ -37,6 +37,24 @@ COUNTRIES = ["RU", "KZ", "BY", "UA", "GE"]   # как в боевом API (rarit
 RARITY_NAMES = dict(zip(RARITIES, ["Обычный", "Редкий", "Эпический", "Легендарный", "Мифический"]))
 RARITY_WEIGHTS = [78.5, 16, 4.2, 1.1, 0.2]
 SCENARIOS = {"full", "empty", "long", "error"}
+# Шаг 19: в сценарии error эти запросы запуска приложения работают (данные как в full), остальные падают с 500;
+# ?fail=<префикс> (например fail=market) ломает только запросы, путь которых после /api/ начинается с префикса.
+ERROR_STARTUP_PATHS = {"me", "spin/regions", "info/odds", "spin/status", "bonus/daily", "tasks", "admin/me",
+                       "trades/summary", "snowflake/status"}
+# Ежедневный бонус и задания дня: копии routes/bonus.DAILY_REWARDS и routes/tasks.TASKS / ALL_BONUS_LAURELS
+# (стенд не импортирует routes; совпадение сверяет tests/test_preview_contract.py)
+DAILY_REWARDS = (1, 1, 2, 2, 3, 3, 5)
+TASKS = (
+    {"id": "warmup", "title": "Разогреть мотор", "text": "Сделать 20 прокруток", "goal": 20, "laurels": 2, "xp": 25},
+    {"id": "route", "title": "Маршрут дня", "text": "Выбить номера из 3 разных стран", "goal": 3, "laurels": 2, "xp": 25},
+    {"id": "restock", "title": "Пополнить склад", "text": "Получить 3 новых номера", "goal": 3, "laurels": 2, "xp": 25},
+    {"id": "rare_find", "title": "Редкая находка", "text": "Выбить 1 номер редкости rare или выше",
+     "goal": 1, "laurels": 3, "xp": 25},
+    {"id": "big_spin", "title": "Десятка", "text": "Сделать одну прокрутку x10", "goal": 1, "laurels": 2, "xp": 25},
+)
+ALL_BONUS_LAURELS = 5
+# Синтетический прогресс заданий в full/long: одно можно забрать, одно уже забрано, остальные в процессе
+TASK_PROGRESS = {"warmup": 12, "route": 3, "restock": 3, "rare_find": 0, "big_spin": 1}
 CAR_TIER_PRICES = {1: 300, 2: 1000, 3: 3000, 4: 10000, 5: 30000}
 INITIAL_OWNED_CAR_IDS = {1, 5, 8, 12, 19, 21}
 # Шаг 18В: свои машины стенда (по порядку car_id): закреплённые, лайки, на рынке, «старая» без событий,
@@ -206,6 +224,37 @@ def page(items: list, query: dict, default_size: int = 20, max_size: int = 100) 
             "total": total, "pages": max(1, math.ceil(total / per))}
 
 
+def preview_daily(state: dict) -> dict:
+    """Ответ GET /api/bonus/daily стенда: поля как у routes/bonus (daily_state + rewards, cycle, reset_in)."""
+    streak, claimed, cycle = state["daily_streak"], state["daily_claimed"], len(DAILY_REWARDS)
+    if claimed:
+        day, completed, can = max(1, streak), streak, False
+    else:
+        day, completed, can = (1 if streak >= cycle else streak + 1), (0 if streak >= cycle else streak), True
+    now = datetime.now(timezone(timedelta(hours=3)))
+    midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return {"can_claim": can, "day": day, "completed_days": completed, "reward": DAILY_REWARDS[day - 1],
+            "rewards": list(DAILY_REWARDS), "cycle": cycle, "reset_in": int((midnight - now).total_seconds())}
+
+
+def preview_tasks(state: dict, empty: bool) -> dict:
+    """Ответ GET /api/tasks стенда: поля как у routes/tasks.build_tasks_view."""
+    claimed, items = state["tasks_claimed"], []
+    for t in TASKS:
+        value = 0 if empty else TASK_PROGRESS[t["id"]]
+        done, got = value >= t["goal"], t["id"] in claimed
+        items.append({"id": t["id"], "title": t["title"], "text": t["text"], "goal": t["goal"],
+                      "progress": min(value, t["goal"]), "done": done, "claimed": got, "can_claim": done and not got,
+                      "reward": {"laurels": t["laurels"], "xp": t["xp"]}})
+        if t["id"] == "route":
+            items[-1]["countries"] = [] if empty else ["BY", "KZ", "RU"]
+    bonus_got = "all_bonus" in claimed
+    return {"day": datetime.now(timezone(timedelta(hours=3))).date().isoformat(), "tasks": items,
+            "all_bonus": {"laurels": ALL_BONUS_LAURELS, "claimed": bonus_got,
+                          "can_claim": all(i["claimed"] for i in items) and not bonus_got},
+            "reset_in": preview_daily(state)["reset_in"]}
+
+
 def scenario_state(scenario: str) -> dict:
     """Mutable preview-only economy, garage and duel counters, reset with the process."""
     with SCENARIO_STATE_LOCK:
@@ -234,6 +283,9 @@ def scenario_state(scenario: str) -> dict:
                 "plates_count": 0 if empty else 60,
                 "pending": None,
                 "antiskip": [],
+                "daily_streak": 3,       # ежедневный бонус (шаг 19): засчитано дней, забран ли сегодня
+                "daily_claimed": empty,
+                "tasks_claimed": set() if empty else {"big_spin"},
                 "garage": garage,
                 # Машина профиля (шаг 13А): первая из гаража, ракурс сзади, если вид есть
                 "profile_car_id": None if empty else min(garage) if garage else None,
@@ -677,6 +729,15 @@ class PreviewHandler(BaseHTTPRequestHandler):
             value = "full"
         return value if value in SCENARIOS else "full"
 
+    def _cookie_fail(self) -> str:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+            value = cookie.get("preview_fail").value if cookie.get("preview_fail") else ""
+        except Exception:
+            value = ""
+        return value.strip("/") if re.fullmatch(r"[a-z0-9/_-]{1,60}", value or "") else ""
+
     def _cookie_spin_force(self) -> str | None:
         cookie = SimpleCookie()
         try:
@@ -783,6 +844,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", f"preview_spin_force={spin_force}; Path=/; HttpOnly; SameSite=Lax")
         elif "spin_force" in query:
             self.send_header("Set-Cookie", "preview_spin_force=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
+        fail = query.get("fail", [""])[0].strip("/")
+        if re.fullmatch(r"[a-z0-9/_-]{1,60}", fail):
+            self.send_header("Set-Cookie", f"preview_fail={fail}; Path=/; HttpOnly; SameSite=Lax")
+        else:   # без fail= (или с пустым) прежний префикс сбрасывается
+            self.send_header("Set-Cookie", "preview_fail=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         if self.command != "HEAD":
@@ -908,9 +974,16 @@ class PreviewHandler(BaseHTTPRequestHandler):
     def _api(self, path: str, query: dict[str, list[str]], body: dict) -> None:
         method = self.command
         scenario = self._cookie_scenario()
-        if scenario == "error":
+        fail = self._cookie_fail()
+        if fail:
+            broken = path.startswith(fail)
+        else:
+            broken = scenario == "error" and path not in ERROR_STARTUP_PATHS
+        if broken:
             self._json({"error": f"Демонстрационная ошибка API: {path}"}, 500)
             return
+        if scenario == "error":
+            scenario = "full"   # запросы запуска (и всё, что не попало под fail=) отвечают как в full
         empty = scenario == "empty"
         normal = 180 if scenario == "long" else (0 if empty else 60)
         q = {key: values[0] for key, values in query.items()}
@@ -990,8 +1063,12 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if path in {"trades/summary", "dm/summary"}:
             return self._json({"incoming_pending": 3 if not empty else 0, "unread": 2 if not empty else 0,
                                "notify_trades": True, "notify_dm": True})
-        if path == "bonus/daily": return self._json({"can_claim": not empty, "daily_streak": 3, "reward": 100})
-        if path == "tasks": return self._json({"items": [], "tasks": [], "daily_streak": 3, "unclaimed_tasks": 0 if empty else 1})
+        if path == "bonus/daily":   # формат как routes/bonus.daily_status
+            with SCENARIO_STATE_LOCK:
+                return self._json(preview_daily(preview_state))
+        if path == "tasks":   # формат как routes/tasks.build_tasks_view
+            with SCENARIO_STATE_LOCK:
+                return self._json(preview_tasks(preview_state, empty))
         if path == "snowflake/status": return self._json({"available": not empty, "caught": False, "next_in": 0})
         if path == "info/odds": return self._json({"rarities": rarity_data(), "rules_note": "Демонстрационные данные.", "countries": []})
         if path == "spin/regions":
@@ -1765,8 +1842,43 @@ class PreviewHandler(BaseHTTPRequestHandler):
                                "referral_link": "https://t.me/demo_bot?start=ref_demo", "summary": {}, "paid_count": 1,
                                "max_paid": 10, "earned_laurels": 300,
                                "rewards": {"invited": 100, "signup": 100, "activity": 200, "activity_spins": 20}})
-        if path == "bonus/daily/claim": return self._json({"ok": True, "laurels": 4500, "reward": 100})
-        if path == "tasks/claim": return self._json({"ok": True, "laurels": 4500})
+        if path == "bonus/daily/claim":   # формат как routes/bonus.daily_claim
+            with SCENARIO_STATE_LOCK:
+                state = preview_daily(preview_state)
+                if not state["can_claim"]:
+                    return self._json({"error": "Бонус за сегодня уже получен. Приходите завтра!"}, 409)
+                preview_state["laurels"] += state["reward"]
+                preview_state["daily_streak"], preview_state["daily_claimed"] = state["day"], True
+                return self._json({"day": state["day"], "gained": {"laurels": state["reward"]},
+                                   "laurels": preview_state["laurels"], "rewards": list(DAILY_REWARDS),
+                                   "cycle": len(DAILY_REWARDS), "can_claim": False,
+                                   "completed_days": state["day"], "reset_in": state["reset_in"]})
+        if path == "tasks/claim":   # формат как routes/tasks.claim_task
+            task_id = str(body.get("task_id") or "")
+            with SCENARIO_STATE_LOCK:
+                view = preview_tasks(preview_state, empty)
+                item = next((i for i in view["tasks"] if i["id"] == task_id), None)
+                if task_id == "all_bonus":
+                    if view["all_bonus"]["claimed"]:
+                        return self._json({"error": "Награда уже получена."}, 409)
+                    if not view["all_bonus"]["can_claim"]:
+                        return self._json({"error": "Сначала заберите награды за все 5 заданий."}, 400)
+                    gained, xp = ALL_BONUS_LAURELS, 0
+                elif item is None:
+                    return self._json({"error": "Неизвестное задание."}, 400)
+                elif item["claimed"]:
+                    return self._json({"error": "Награда уже получена."}, 409)
+                elif not item["can_claim"]:
+                    return self._json({"error": "Задание ещё не выполнено."}, 400)
+                else:
+                    gained, xp = item["reward"]["laurels"], item["reward"]["xp"]
+                preview_state["tasks_claimed"].add(task_id)
+                preview_state["laurels"] += gained
+                preview_state["xp"] += xp
+                return self._json({"task_id": task_id, "gained": {"laurels": gained, "xp": xp}, "all_bonus_laurels": 0,
+                                   "laurels": preview_state["laurels"], "xp": preview_state["xp"],
+                                   "level": own["level"], "xp_into_level": own["xp_into_level"],
+                                   "xp_for_next": own["xp_for_next"], **preview_tasks(preview_state, empty)})
         if path == "snowflake/catch": return self._json({"ok": True, "laurels": 4300})
 
         print(f"[preview] API не покрыт стендом: {method} /api/{path}")

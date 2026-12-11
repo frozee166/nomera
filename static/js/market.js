@@ -10,7 +10,6 @@ import { sfx } from './sound.js';
 
 /* ---------- Общие мелочи ---------- */
 export const LAU = laurel();        // значок для HTML (шаг 18Д)
-export const LAU_TEXT = '🌿';       // простой текст: toast, диалог
 export const fmtNum = (n) => Number(n).toLocaleString('ru-RU');
 export const fmtDate = (iso) => iso
   ? new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';

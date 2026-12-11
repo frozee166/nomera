@@ -7,7 +7,7 @@
    Ошибки с кодом (already_listed, same_model, own_listing, gone) показываются понятным текстом. */
 import { $, api, esc, nickLink, toast, haptic } from './api.js';
 import { applySpin } from './profile.js';
-import { LAU, LAU_TEXT, busy, fmtDate, fmtNum, hideModal, myLaurels, showModal, syncBal } from './market.js';
+import { LAU, busy, fmtDate, fmtNum, hideModal, myLaurels, showModal, syncBal } from './market.js';
 import { renderCar, carBurst, TIER_ROMAN } from './car-view.js';
 import { openCarHistory } from './plate-history.js';
 import { carsChanged } from './car-item.js';
@@ -285,7 +285,7 @@ function confirmCarBuy(it) {
 }
 
 /* ---------- Снятие с продажи (рынок и окно машины) ---------- */
-export async function cancelCarListing(listingId, { dialog = false } = {}) {
+export async function cancelCarListing(listingId) {
   try {
     await api('/api/market/cars/cancel', { method: 'POST', body: { listing_id: listingId } });
     haptic.ok(); toast('Машина снята с продажи');
@@ -293,7 +293,7 @@ export async function cancelCarListing(listingId, { dialog = false } = {}) {
     return true;
   } catch (e) {
     sfx.play('fail'); haptic.err();
-    if (dialog) infoDialog(carErr(e)); else toast(carErr(e));
+    toast(carErr(e));   // тост поверх окон (шаг 19), отдельный диалог не нужен
     carsChanged();   // состояние могло измениться (уже купили)
     return false;
   }
@@ -371,7 +371,7 @@ function render() {
       try {
         const res = await api('/api/market/cars/list', { method: 'POST', body: { uid: W.car.uid, price: p } });
         hideModal(W.m); sfx.play('success'); haptic.ok();
-        toast(`Машина ${carTitle(W.car)} выставлена за ${fmtNum(res.listing?.price ?? p)} ${LAU_TEXT}`);
+        toast(`Машина ${esc(carTitle(W.car))} выставлена за ${esc(fmtNum(res.listing?.price ?? p))}\u00a0${LAU}`, { html: true });
         carsChanged();
         if (C.mounted) { C.tab = 'my'; C.dirty = true; paintTabs(); paintFilters(); if (C.shown && $('#tab-market')?.classList.contains('active')) { C.dirty = false; load(); } }
         W.onDone?.(res);

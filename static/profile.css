@@ -17,6 +17,7 @@
 .pp-place{justify-self:start;margin-top:2px;padding:5px 11px;border-radius:var(--radius-control);border:1px solid var(--gold-dark);
   background:var(--ok);color:var(--gold);font-weight:800;font-size:12.5px}
 .pp-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.pp-stats.n4{grid-template-columns:1fr 1fr}   /* класс n${tiles.length} в player-profile.js: 4 плитки на вкладках лавров, прокруток, дуэлей */
 .pp-st{padding:10px 6px;border-radius:var(--radius-control);background:var(--bg-2);border:1px solid var(--border);text-align:center;min-width:0}
 .pp-st b{display:block;font-size:17px;color:var(--gold);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
 .pp-st small{display:block;margin-top:2px;font-size:11px;font-weight:700;color:var(--text-dim)}

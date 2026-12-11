@@ -9,7 +9,8 @@ export const nickLink = (id, nick) => (id
   ? `<span class="nick-link" role="button" tabindex="0" data-player-id="${esc(id)}">${esc(nick)}</span>`
   : esc(nick));
 /* Значок лавра (шаг 18Д): та же графика, что в шапке (#i-laurel в index.html). Размер — от размера
-   текста (.lr в style.css), цвет золотой. В простом тексте (toast, диалог, бот) остаётся эмодзи 🌿. */
+   текста (.lr в style.css), цвет золотой. Тост принимает его через toast(…, { html: true }) (шаг 19);
+   эмодзи 🌿 остаётся только в простом тексте бота. */
 export const laurel = (cls = '') => `<svg class="lr${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" aria-label="лавров" role="img"><use href="#i-laurel"/></svg>`;
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -22,11 +23,12 @@ export const haptic = {
   sel: () => hf?.selectionChanged?.(),
 };
 
-// Тост: тёмно-зелёный с золотой рамкой (стили в style.css)
+// Тост: тёмно-зелёный с золотой рамкой (стили в style.css), всегда поверх окон (шаг 19).
+// html: true — text уже собран как HTML (значения внутри экранированы через esc), например со значком laurel()
 let toastTimer;
-export function toast(text) {
+export function toast(text, { html = false } = {}) {
   const t = $('#toast');
-  t.textContent = text;
+  if (html) t.innerHTML = text; else t.textContent = text;
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), 2400);

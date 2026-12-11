@@ -8,7 +8,7 @@ import { openModal } from './car-view.js';
 export const icon = (id) => `<svg aria-hidden="true"><use href="#${id}"></use></svg>`;
 const fmt = (n) => Number(n).toLocaleString('ru-RU');
 
-/* Небольшой диалог с причиной поверх окон (toast оказался бы под затемнением) */
+/* Небольшой диалог с причиной поверх окон: объяснение, которое нужно прочитать и закрыть */
 export function infoDialog(text) {
   return openModal(`<div class="mcard pp-dlg"><p class="pc-why">${esc(text)}</p><button class="btn" data-x>Понятно</button></div>`, { top: true });
 }

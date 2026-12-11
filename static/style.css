@@ -133,11 +133,12 @@ input:focus{border-color:var(--gold)}
 .fatal.err .spinner{display:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-/* Тост: тёмно-зелёный с золотой рамкой */
-.toast{position:fixed;left:50%;bottom:calc(var(--bot) + 96px);transform:translate(-50%,20px);z-index:80;opacity:0;pointer-events:none;
+/* Тост: тёмно-зелёный с золотой рамкой. z-index выше всех окон (.modal 55–85, .sheet 90), шаг 19 */
+.toast{position:fixed;left:50%;bottom:calc(var(--bot) + 96px);transform:translate(-50%,20px);z-index:200;opacity:0;pointer-events:none;
   background:var(--ok);border:1px solid var(--gold);color:var(--text);padding:11px 18px;border-radius:var(--radius-card);font-weight:700;font-size:14px;
   max-width:88%;text-align:center;transition:.3s;box-shadow:0 8px 24px #000a}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+.toast .lr{vertical-align:-.2em}
 
 /* =====================================================================
    ШАГ 2Б: знаки, «Крутить», «Склад»

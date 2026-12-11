@@ -5,11 +5,10 @@
    если сервер недоступен. Пока вкладка скрыта, повторы не идут; при возврате — сразу одна попытка.
    Если /ws не работает, приложение работает как раньше: всё остальное идёт через HTTP API.
    window.__nomeraWs — только на локальном адресе (стенд): состояние и emit(msg) для проверки. */
-import { tg, toast, haptic } from './api.js';
+import { tg, toast, haptic, esc, laurel } from './api.js';
 import { applySpin } from './profile.js';
-import { emitChanged, fmtNum, LAU_TEXT, syncBal } from './market.js';
+import { emitChanged, fmtNum, syncBal } from './market.js';
 import { carsChanged } from './car-item.js';
-import { infoDialog } from './likes.js';
 import { sfx } from './sound.js';
 
 const PING_MS = 25000;            // сервер закрывает соединение после 60 с тишины
@@ -75,14 +74,12 @@ function handle(msg) {
 }
 
 function sold(msg) {
-  const price = `${fmtNum(msg.price ?? 0)} ${LAU_TEXT}`;   // простой текст: диалог или тост
+  const price = `${esc(fmtNum(msg.price ?? 0))}\u00a0${laurel()}`;
   const isCar = msg.kind === 'car';
-  const text = isCar
-    ? `💰 Ваша машина ${msg.car?.title ?? ''} продана за ${price}`.replace('  ', ' ')
-    : `💰 Ваш номер ${msg.plate?.display ?? ''} продан за ${price}`.replace('  ', ' ');
+  const name = esc(isCar ? msg.car?.title ?? '' : msg.plate?.display ?? '');
+  const text = isCar ? `💰 Ваша машина ${name} продана за ${price}` : `💰 Ваш номер ${name} продан за ${price}`;
   sfx.play('coins'); haptic.ok();
-  if (document.querySelector('.modal.show')) infoDialog(text);   // тост оказался бы под затемнением окна
-  else toast(text);
+  toast(text.replace('  ', ' '), { html: true });   // тост поверх окон (шаг 19)
   if (isCar) carsChanged(); else emitChanged();
 }
 

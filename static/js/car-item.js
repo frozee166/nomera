@@ -222,7 +222,7 @@ function build({ uid, mine, item, profileId = null, owner = null, like = null })
   async function cancelMarket() {
     lock(true);
     try {
-      await cancelCarListing(S.item.market_listing_id, { dialog: true });
+      await cancelCarListing(S.item.market_listing_id);
       await refreshMine();
     } catch (e) { fail(e); }
     finally { lock(false); }
