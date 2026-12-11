@@ -387,6 +387,12 @@ option{background:var(--bg-2);color:var(--text)}
 .lb{flex:none;width:auto;margin:0;padding:11px 26px}
 .l-note{font-size:12.5px;font-weight:600;color:var(--text-dim)}
 .l-note b{color:var(--gold)}
+/* Описание номера (шаг 18З, plate.js plateNote): на карточках до 2 строк, в окнах (.full) целиком */
+.pl-note{margin:0;font-size:12.5px;line-height:1.4;font-weight:600;color:var(--text-dim);overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.ic .pl-note{margin:10px 2px 0}
+.pl-note.full{display:block;-webkit-line-clamp:none;line-clamp:none;overflow:visible;max-width:320px;
+  margin:12px auto 0;text-align:center;font-size:13px;color:var(--text)}
 .l-sub{display:flex;align-items:center;gap:8px}
 .fav{width:38px;height:38px;flex:none;border-radius:var(--radius-control);border:1px solid var(--border);background:var(--bg-2);display:grid;place-items:center;color:var(--text-dim)}
 .fav svg{width:19px;height:19px}

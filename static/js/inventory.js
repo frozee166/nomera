@@ -4,7 +4,7 @@
    Действия: POST /api/inventory/pin, /api/inventory/delete; подарок — POST /api/trades/create
    с want=[] (получатель принимает в течение срока обмена, до этого номер остаётся у владельца). */
 import { $, api, esc, haptic, toast } from './api.js';
-import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate } from './plate.js';
+import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, plateNote, renderPlate } from './plate.js';
 import { LAU, busy, cancelListing, emitChanged, fmtNum } from './market.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
 import { avatarSvg, applySpin } from './profile.js';
@@ -103,7 +103,7 @@ function cardHtml(it, k) {
     <div class="ic-plate">${renderPlate(it, 'lg')}</div>
     <div class="ic-meta"><span class="ic-info">${badge(it.rarity)}<span class="ic-date">${esc(receivedText(it))}</span>${tag}</span>
       <span class="ic-tools"><button class="ic-ib" data-gift aria-label="Подарить номер">${icon('i-gift')}</button><button class="ic-ib danger" data-del aria-label="Удалить номер">${icon('i-trash')}</button></span></div>
-    <div class="ic-sep"></div>${sale}</article>`;
+    ${plateNote(it.note)}<div class="ic-sep"></div>${sale}</article>`;
 }
 
 function onCardClick(e) {

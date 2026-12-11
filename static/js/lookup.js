@@ -1,6 +1,6 @@
 /* Окно «Поиск владельца номера»: GET /api/plates/lookup */
 import { $, api, esc, nickLink, haptic } from './api.js';
-import { COUNTRIES, badge, flag } from './plate.js';
+import { COUNTRIES, badge, flag, plateNote } from './plate.js';
 import { LAU, busy, confirmBuy, fmtNum, hideModal, plateHtml, regionOf, showModal } from './market.js';
 import { state } from './profile.js';
 
@@ -47,7 +47,7 @@ export function openLookup() {
     const mine = d.owner_nickname && state.profile &&
       d.owner_nickname.toLowerCase() === String(state.profile.nickname).toLowerCase();
     res.innerHTML = `<div class="lk-card r-${esc(d.rarity)}">
-      <div class="mplate">${plateHtml(it, 'lg')}</div><div class="cen">${badge(d.rarity, 'lg')}</div>
+      <div class="mplate">${plateHtml(it, 'lg')}</div><div class="cen">${badge(d.rarity, 'lg')}</div>${plateNote(d.note, true)}
       <div class="mrow">${flag(d.country)}${esc(COUNTRIES[d.country]?.name ?? d.country)}</div>
       <div class="mrow">Владелец: <b>${mine ? esc(d.owner_nickname) : nickLink(d.owner_id, d.owner_nickname ?? '—')}</b>${mine ? ' <em class="mine">Это вы</em>' : ''}</div>
       ${d.owner_level != null ? `<div class="mrow dim">Уровень ${esc(d.owner_level)}</div>` : ''}
@@ -57,7 +57,7 @@ export function openLookup() {
     : (d.listed ? '<div class="mrow dim">Выставлен на продажу</div>' : '<div class="mrow dim">Не продаётся</div>')}
     </div>`;
     $('#lk-buy', res)?.addEventListener('click', () => confirmBuy(
-      { id: d.listing_id, display: d.display, country: d.country, region: it.region, rarity: d.rarity, price: d.price },
+      { id: d.listing_id, display: d.display, country: d.country, region: it.region, rarity: d.rarity, price: d.price, note: d.note },
       { onDone: search, onFail: search },   // после покупки или ошибки показываем актуальный результат
     ));
     $('#lk-trade', res)?.addEventListener('click', () => { hideModal(m); document.dispatchEvent(new CustomEvent('screen', { detail: { name: 'trades', player: { id: d.owner_id, nickname: d.owner_nickname, level: d.owner_level }, source: 'lookup' } })); });

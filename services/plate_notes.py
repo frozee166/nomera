@@ -2,7 +2,7 @@
 
 Чистые функции, без базы. Тексты — только из data/plate_notes.json (plate_notes_data).
 Приоритет: ручная серия > ручные цифры > автошаблон. Автошаблоны по порядку:
-три одинаковые цифры подряд > круглое > лесенка > зеркальное > три одинаковые буквы серии.
+круглое > три одинаковые цифры подряд > лесенка > зеркальное > три одинаковые буквы серии.
 Проверки цифр общие с правилами редкости (rarity.has_triple, is_round, is_ladder, is_mirror).
 «Три одинаковые буквы» — только у серии из трёх букв (RU, KZ); пара букв не описывается.
 
@@ -13,10 +13,10 @@ import rarity as rr
 
 
 def _auto_kind(digits: str, letters: str) -> str | None:
+    if rr.is_round(digits):          # выше трёх одинаковых: у «3000» всегда есть «000»
+        return "round"
     if rr.has_triple(digits):
         return "triple_digits"
-    if rr.is_round(digits):
-        return "round"
     if rr.is_ladder(digits):
         return "ladder"
     if rr.is_mirror(digits):

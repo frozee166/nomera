@@ -3,7 +3,7 @@
    Сам market.js ничего не импортирует из них: открытие окон идёт через события
    'sell' и 'lookup' (их слушает app.js), поэтому циклических импортов нет. */
 import { $, api, esc, laurel, nickLink, tagChip, toast, haptic, soon } from './api.js';
-import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate } from './plate.js';
+import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, plateNote, renderPlate } from './plate.js';
 import { state, applySpin } from './profile.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
 import { sfx } from './sound.js';
@@ -135,6 +135,7 @@ function card(it, note = '') {
       <button class="l-clock" data-act="clock" aria-label="Последние продажи"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button></div>
     <div class="l-plate">${plateHtml(it, 'md')}</div>
     <div class="l-meta">${badge(it.rarity)}<span>${flag(it.country)}${esc(COUNTRIES[it.country]?.name ?? it.country)}${it.region ? ' · ' + esc(it.region) : ''}</span></div>
+    ${plateNote(it.note)}
     <div class="l-buy"><span class="price">${LAU} ${fmtNum(it.price)}</span>${mine
     ? '<button class="btn ghost lb" data-act="cancel">Снять</button>'
     : '<button class="btn lb" data-act="buy">Купить</button>'}</div>
@@ -164,7 +165,7 @@ export function confirmBuy(it, { onDone, onFail } = {}) {
   const bal = myLaurels(), lack = it.price - bal;
   const m = showModal('mk-buy', `<div class="mcard r-${esc(it.rarity)}"><button class="mx" data-x aria-label="Закрыть">×</button>
     <div class="mt">Покупка номера</div>
-    <div class="mplate">${plateHtml(it, 'lg')}</div>${badge(it.rarity, 'lg')}
+    <div class="mplate">${plateHtml(it, 'lg')}</div>${badge(it.rarity, 'lg')}${plateNote(it.note, true)}
     <p class="ask">Купить номер <b>${esc(it.display)}</b> за <b>${LAU} ${fmtNum(it.price)}</b> лавров?</p>
     <div class="bal-rows"><div class="brow">Ваш баланс<b>${LAU} ${fmtNum(bal)}</b></div>${lack <= 0
     ? `<div class="brow">После покупки останется<b>${LAU} ${fmtNum(bal - it.price)}</b></div>` : ''}</div>

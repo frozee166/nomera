@@ -111,7 +111,7 @@ WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_da
 - `looks.js` — экран «Оформление» (косметика: аватар, тег); тег у ника — `tagChip(look)`, тема — `applyTheme`/`themeAttrs` из `api.js`.
 - `market.js`, `market-sell.js`, `lookup.js`, `car-market.js`, `car-item.js` — рынок номеров и машин, карточка и окно машины.
 - `cars-shop.js`, `garage.js`, `car-view.js` (`renderCar`, `renderCarViewer`, `openModal`, `openStacked`), `quad.js` — машины и окна.
-- `plate.js`, `plate-svg.js` — `renderPlate` (SVG-модель знака в мм), размеры `lg`/`md`/`sm`, `compact`, `rolling`.
+- `plate.js`, `plate-svg.js` — `renderPlate` (SVG-модель знака в мм), размеры `lg`/`md`/`sm`, `compact`, `rolling`; `plateNote` — описание номера `.pl-note`.
 - `trades.js`, `friends.js`, `bonuses.js`, `workshop.js`, `upgrader.js`, `duels.js`, `duel-result.js`, `admin.js`, `realtime.js`, `sound.js` (`sfx.play`, `?sfxdebug=1`).
 
 Стили: `style.css` (общая тема, `.tag-chip`) и по экранам `market`, `cars`, `duels`, `workshop`, `upgrader`, `top`, `odds`, `plate-picker`, `stash`, `profile` (и «Оформление» `.lk-*`), `trades`, `antiskip`, `festive`, `admin`.
@@ -120,7 +120,7 @@ WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_da
 
 - MongoDB: основные коллекции `users`, `plates`, `plate_reservations`, `transactions`, `listings`, `sales`, `favorites`, `garage`, `car_listings`, `trades`, `blocks`, `dm_threads`, `dm_messages`, `reports`, `likes`, `history_events`, `user_cosmetics`, `daily_tasks`, `pending_refs`, `duels`, `upgrade_log`, `admin_log`. Фактический список индексов — `db.py`. Подробнее: docs/mongodb.md.
 - Номер: уникален по `(country, key)`, публичный id `страна:ключ`, `owner_id` — Telegram ID; `source`, `listed`, `installed_on`, `pinned_at`, `likes`. Прокрутка кладёт pending в `users.pending_spin`, в склад номер попадает только через claim. Подробнее: docs/spin.md, docs/economy.md.
-- Описание номера (шаг 18З): поле `note` считает сервер на лету (`services/plate_notes.note_for`, тексты — только `data/plate_notes.json`) и кладёт только в склад, номера игрока, рынок номеров, поиск номера и историю номера; в выборе номеров и компактных видах его нет. Подробнее: docs/economy.md.
+- Описание номера (шаг 18З): поле `note` считает сервер на лету (`services/plate_notes.note_for`, тексты — только `data/plate_notes.json`) и кладёт только в склад, номера игрока, рынок номеров, поиск номера и историю номера; в выборе номеров и компактных видах его нет. Клиент показывает его через `plateNote` (`plate.js`, класс `.pl-note`): на карточках — до 2 строк, в окне покупки, истории и поиске — целиком. Подробнее: docs/economy.md, docs/frontend.md.
 - Машина: запись `garage` с постоянным `uid`; одна модель на игрока; смена владельца — только `car_items.transfer_car`, конец «жизни» — `car_items.end_car`. Подробнее: docs/cars.md.
 - Журнал: каждая выдача/сжигание/удаление/передача номера или машины пишет одно событие `history_events` в той же транзакции. Подробнее: docs/history.md.
 - Топ и профиль: машина профиля `users.profile_car_id`/`profile_car_view`, номер в топе — номер на этой машине (`car_plate`). Подробнее: docs/top.md, docs/likes.md.

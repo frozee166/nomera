@@ -150,9 +150,12 @@ mimetypes.add_type("application/json", ".json")
 
 def _sample_display(country: str, i: int) -> tuple[str, str | None]:
     """Номер стенда в настоящем формате страны (как отдаёт боевой API) и его регион."""
+    # Шаг 18З: номера с ручными описаниями (склад — 5 и 10, рынок — 500 и 505); у «Т512ОР»
+    # самый длинный текст — двухстрочный вариант на 360
+    note_samples = {5: "Т512ОР 77", 10: "А911ВС 77", 500: "О512ОО 77", 505: "А007ВС 77"}
     d3, d4 = f"{i % 999:03d}", f"{(i * 37) % 10000:04d}"
     if country == "RU":
-        return f"А{d3}ВС 77", "77"
+        return note_samples.get(i, f"А{d3}ВС 77"), "77"
     if country == "KZ":
         return f"{d3} ABC 02", "02"
     if country == "BY":

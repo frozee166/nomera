@@ -32,6 +32,10 @@ const FLAGS = {
 };
 export const flag = (c) => `<svg class="fl" viewBox="0 0 30 20" aria-hidden="true">${FLAGS[c] || ''}</svg>`;
 export const badge = (r, cls = '') => `<span class="badge r-${esc(r)} ${esc(cls)}">${RARITY[r]?.name || esc(r)}</span>`;
+/* Описание номера (шаг 18З): note считает сервер. На карточках — до 2 строк с обрезкой,
+   в окнах (full) — целиком. Нет note — ничего, высота карточки не меняется. */
+export const plateNote = (note, full = false) =>
+  note ? `<p class="pl-note${full ? ' full' : ''}"${full ? '' : ` title="${esc(note)}"`}>${esc(note)}</p>` : '';
 
 /* renderPlate(plate, size): plate = {display, country}, size = 'sm' | 'md' | 'lg'.
    Возвращает HTML-строку: SVG-модель знака из plate-svg.js (520×112 мм) в обёртке .pl.

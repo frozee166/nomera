@@ -5,7 +5,7 @@
    Шаг 18В: тот же экран для машины-экземпляра (openCarHistory, GET /api/history/car-item/{uid}/owners):
    сверху машина, «Сейчас в гараже: ник» или «Машины больше нет», способы — магазин, рынок, администратор. */
 import { api, esc, tagChip } from './api.js';
-import { COUNTRIES, flag, renderLargePlate, updatePlateSnow } from './plate.js';
+import { COUNTRIES, flag, plateNote, renderLargePlate, updatePlateSnow } from './plate.js';
 import { avatarSvg } from './profile.js';
 import { openPlayerProfile } from './player-profile.js';
 import { openModal, openStacked, renderCar, TIER_ROMAN } from './car-view.js';
@@ -65,7 +65,7 @@ export function openPlateHistory(plate) {
   return openStacked(`plate:${plate.id}`, () => buildHistory({
     title: 'История номера',
     head: `<div class="mplate ph-plate">${renderLargePlate(plate)}</div>
-      <div class="ph-geo">${flag(plate.country)}<span>${esc(COUNTRIES[plate.country]?.name ?? plate.country)}${plate.region_name ? ` · ${esc(plate.region_name)}` : ''}</span></div>`,
+      <div class="ph-geo">${flag(plate.country)}<span>${esc(COUNTRIES[plate.country]?.name ?? plate.country)}${plate.region_name ? ` · ${esc(plate.region_name)}` : ''}</span></div>${plateNote(plate.note, true)}`,
     url: `/api/history/plate/${encodeURIComponent(plate.id)}/owners`,
     now: (d) => `${d.current.state === 'market' ? 'Сейчас на рынке' : 'Сейчас на складе'}: ${nick(d.current.owner, true)}`,
     how: howText,

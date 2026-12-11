@@ -12,7 +12,7 @@
    карточка открывает общее окно машины (car-item.js): лайк чужой машины, закрепление своей, история владения. */
 import { api, esc, haptic, tagChip, themeAttrs } from './api.js';
 import { openStashFor } from './inventory.js';
-import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, renderPlate, renderLargePlate, updatePlateSnow } from './plate.js';
+import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, plateNote, renderPlate, renderLargePlate, updatePlateSnow } from './plate.js';
 import { avatarSvg, openSheet, state as profileState } from './profile.js';
 import { openModal, openStacked, closeAllModals, renderCarViewer } from './car-view.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
@@ -266,7 +266,7 @@ function build(id, kind) {
       <div class="ic-top"><span class="ic-geo">${flag(it.country)}<span>${esc(placeText(it))}</span></span>${it.pinned ? `<span class="pp-pin" title="Закреплён">${icon('i-pin')}</span>` : ''}</div>
       <div class="ic-plate">${renderPlate(it, 'lg')}</div>
       <div class="ic-meta"><span class="ic-info">${badge(it.rarity)}${tag}</span></div>
-      <div class="ic-sep"></div><div class="pp-acts">${acts}</div></article>`;
+      ${plateNote(it.note)}<div class="ic-sep"></div><div class="pp-acts">${acts}</div></article>`;
   }
 
   function myCardHtml(it, i, tag) {   // свой номер: закрепить, история, на складе; лайки только числом
@@ -275,7 +275,7 @@ function build(id, kind) {
       <div class="ic-top"><span class="ic-geo">${flag(it.country)}<span>${esc(placeText(it))}</span></span><span class="ic-tools">${pin}</span></div>
       <div class="ic-plate">${renderPlate(it, 'lg')}</div>
       <div class="ic-meta"><span class="ic-info">${badge(it.rarity)}${tag}</span></div>
-      <div class="ic-sep"></div><div class="pp-acts">${likeCount(it.likes)}
+      ${plateNote(it.note)}<div class="ic-sep"></div><div class="pp-acts">${likeCount(it.likes)}
         <button class="pp-act" data-hist>${icon('i-history')}<span>История</span></button>
         <button class="pp-act pp-stash" data-stash>${icon('i-stash')}<span>На складе</span></button></div></article>`;
   }

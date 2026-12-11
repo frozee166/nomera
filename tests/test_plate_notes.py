@@ -29,8 +29,8 @@ def test_manual_digits_beat_auto():
 
 
 @pytest.mark.parametrize("plate, kind", [
-    ("А111ВС 77", "triple_digits"),   # и зеркальное, но три одинаковые выше
     ("А500ВС 77", "round"),
+    ("А111ВС 77", "triple_digits"),   # и зеркальное, но три одинаковые выше
     ("А123ВС 77", "ladder"),
     ("А321ВС 77", "ladder"),
     ("А303ВС 77", "mirror"),
@@ -66,8 +66,19 @@ def test_four_digit_countries_use_own_entries():
     assert note_for("UA", "AA 0777 KX") == T["triple_digits"]   # «777» из 3-значных не срабатывает
     assert note_for("BY", "1234 AB-7") == T["ladder"]
     assert note_for("BY", "1221 AB-7") == T["mirror"]
-    # 4-значные круглые всегда содержат «000»: по принятому порядку срабатывает triple_digits
-    assert note_for("UA", "AA 3000 KX") == T["triple_digits"]
+    # круглое выше трёх одинаковых: у 4-значных круглых всегда есть «000»
+    assert note_for("UA", "AA 3000 KX") == T["round"]
+    assert note_for("BY", "1000 AB-7") == T["round"]
+    assert note_for("UA", "AA 0007 KX") == T["triple_digits"]   # три нуля подряд, не круглое
+    assert note_for("UA", "AA 0100 KX") is None                  # ведущий ноль — не круглое
+
+
+@pytest.mark.parametrize("country, plate", [
+    ("RU", "А000ВС 77"), ("KZ", "000 ABC 01"), ("GE", "AB-000-CD"),
+    ("UA", "AA 0000 KX"), ("BY", "0000 AB-7"),
+])
+def test_all_zero_digits_give_no_note(country, plate):
+    assert note_for(country, plate) is None   # такого номера не бывает (rarity.parse отклоняет)
     assert note_for("UA", "AA 5128 KX") is None
 
 

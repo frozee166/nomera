@@ -30,7 +30,7 @@ SERIES_COUNTRIES = ("RU", "KZ")
 SERIES_LEN = 3
 DIGIT_LENGTHS = tuple(sorted({c["digits"] for c in rr.COUNTRIES.values()}))   # (3, 4)
 # Порядок — приоритет автошаблонов (services/plate_notes)
-AUTO_KINDS = ("triple_digits", "round", "ladder", "mirror", "triple_letters")
+AUTO_KINDS = ("round", "triple_digits", "ladder", "mirror", "triple_letters")
 TEXT_MAX = 120
 SENTENCES_MAX = 2
 _SENTENCE_END = re.compile(r"[.!?…](?=\s|$)")
