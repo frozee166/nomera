@@ -316,12 +316,23 @@ const SPIN_STAGGER_MS = 45;       // сдвиг начала торможени�
 const SPIN_STAGGER_MAX = 320;
 let reelRun = null;
 
+/* Ленты барабана. Символ нарисован тремя слоями (светлое и тёмное тиснение со сдвигом и сам знак),
+   у каждого слоя своя копия ленты в окне с теми же x, y. Копии одного символа — одна лента: одна фаза,
+   одно торможение и одно положение, иначе слой тиснения тормозит отдельно и виден «призраком». */
 function reelStrips(track) {
-  return [...track.querySelectorAll('.pgs')].map((g, k) => {
+  const lanes = new Map();
+  for (const g of track.querySelectorAll('.pgs')) {
+    const win = g.parentElement, key = `${win?.getAttribute('x')},${win?.getAttribute('y')}`;
+    const lane = lanes.get(key);
+    if (lane) { lane.gs.push(g); continue; }
     const n = g.children.length;
     const roll = Number.parseFloat(g.style.getPropertyValue('--roll')) || 0;
-    return { g, k, n, pitch: n > 1 ? -roll / (n - 1) : 0, stop: null };
-  });
+    lanes.set(key, { gs: [g], k: lanes.size, n, roll, pitch: n > 1 ? -roll / (n - 1) : 0, stop: null });
+  }
+  // единица смещения в координатах знака на 1 физический пиксель экрана (для движения по целым пикселям)
+  const pl = track.querySelector('.pl'), w = pl?.getBoundingClientRect().width || 0;
+  const unit = w > 0 ? 520 / (w * (window.devicePixelRatio || 1)) : 0;
+  return [...lanes.values()].map((s) => Object.assign(s, { unit }));
 }
 
 function reelMount(track, plate) {
@@ -352,16 +363,24 @@ function reelFrame(now) {
     if (!s.stop && run.landAt != null && now >= run.landAt + Math.min(s.k * SPIN_STAGGER_MS, SPIN_STAGGER_MAX)) {
       reelStop(s, reelX(run, s, now), now);
     }
-    let off;
-    if (s.stop) {
-      const u = s.stop.T > 0 ? Math.min(1, (now - s.stop.t) / s.stop.T) : 1;
-      off = s.stop.o0 + s.stop.D * (1 - (1 - u) ** 3);
-      if (u < 1) moving = true;
+    let y;
+    if (s.stop && now - s.stop.t >= s.stop.T) {
+      y = s.roll;   // ровно положение настоящего символа, как в неподвижном знаке
     } else {
-      off = reelX(run, s, now) % (s.n - 1);
+      let off;
+      if (s.stop) {
+        const u = (now - s.stop.t) / s.stop.T;
+        off = s.stop.o0 + s.stop.D * (1 - (1 - u) ** 3);
+      } else {
+        off = reelX(run, s, now) % (s.n - 1);
+      }
       moving = true;
+      y = -off * s.pitch;
+      // в движении — целыми физическими пикселями от финального положения: последний шаг приходит точно в него
+      if (s.unit) y = s.roll + Math.round((y - s.roll) / s.unit) * s.unit;
     }
-    s.g.style.transform = `translateY(${(-off * s.pitch).toFixed(3)}px)`;
+    const tf = `translateY(${y.toFixed(3)}px)`;
+    for (const g of s.gs) g.style.transform = tf;
   }
   if (run.landAt != null && !moving) { reelFinish(); return; }
   run.raf = requestAnimationFrame(reelFrame);
