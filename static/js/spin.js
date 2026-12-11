@@ -31,17 +31,13 @@ export function mountSpin() {
       valueHtml: countryValue(), animated: true,
       options: Object.entries(COUNTRIES).map(([code, item]) => ({ value: code, label: item.name, leadingHtml: flag(code) })) })}
     ${regionMarkup()}
-    <div class="spin-btns" id="spin-start-actions">
-      <button class="btn spin-main" id="spin-main" data-action="spin">Крутить<small>бесплатно</small></button>
-      <button class="spin-lock" data-action="antiskip" aria-label="Антискип" title="Антискип">${lockIcon}</button>
-    </div>
-    <div class="spin-free-line" id="free-line">Бесплатных осталось: <b id="free-txt">0 / 10</b><span id="free-timer"></span></div>
     <div class="stage" id="spin-stage">
       ${firGarlandSVG()}
       <div class="spin-result-title">Ваш новый номер</div>
       <div class="reel idle" id="reel"><div class="track" id="track"></div><div class="flash"></div></div>
       <div class="res" id="res"></div>
-      <div class="spin-actions" id="spin-actions" hidden></div>
+      <div class="spin-actions" id="spin-actions"></div>
+      <div class="spin-free-line" id="free-line">Бесплатных осталось: <b id="free-txt">0 / 10</b><span id="free-timer"></span></div>
     </div>
     <section class="spin-odds card" id="spin-odds" aria-label="Комбинации гражданских номеров"></section>`;
 
@@ -76,18 +72,10 @@ function updateCountry() {
   });
 }
 
-// Строка запаса стоит под основной кнопкой, а при выпавшем номере — в его карточке под кнопками.
-function placeFreeLine(hasPending) {
-  const line = $('#free-line'), anchor = $(hasPending ? '#spin-actions' : '#spin-start-actions');
-  if (line && anchor && anchor.nextElementSibling !== line) anchor.after(line);
-}
-
 // Сначала используется бесплатный запас, затем лавры — по серверным значениям статуса.
 const cost = () => (st.free > 0 ? 'Бесплатно' : `−1 ${laurel()}`);   // HTML: значок лавра
 function renderStats() {
   $('#free-txt').textContent = `${st.free} / ${st.max}`;
-  const main = $('#spin-main');
-  if (main) main.innerHTML = `Крутить<small>${cost()}</small>`;
   renderTimer(); renderPendingActions();
 }
 
@@ -138,20 +126,22 @@ function remainingLock() {
   return st.pendingDeadline ? Math.max(0, Math.ceil((st.pendingDeadline - performance.now()) / 1000)) : 0;
 }
 
+/* Шаг 18Ж: экран «Крутить» устроен одинаково до и после прокрутки — над карточкой ничего не появляется
+   и не исчезает, поэтому номер не сдвигается при остановке барабана. Строка кнопок в карточке есть всегда:
+   «На склад» неактивна, пока нет выпавшего номера; «Крутить» / «Крутить дальше»; антискип. */
 function renderPendingActions() {
   const actions = $('#spin-actions');
-  if (!actions || !st.pending) return;
-  const locked = Boolean(st.pending.protected && remainingLock() > 0);
-  actions.innerHTML = `<button class="btn spin-claim" data-action="claim" ${st.busy ? 'disabled' : ''}>${stashIcon}<span>На склад</span></button>
-    <button class="btn ghost spin-next" data-action="spin" ${st.busy || locked ? 'disabled' : ''}>${spinIcon}<span>Крутить дальше${locked ? ` · ${remainingLock()}` : ''}<small>${cost()}</small></span></button>
+  if (!actions) return;
+  const pending = st.pending;
+  const locked = Boolean(pending?.protected && remainingLock() > 0);
+  actions.innerHTML = `<button class="btn spin-claim" data-action="claim" ${st.busy || !pending ? 'disabled' : ''}>${stashIcon}<span>На склад</span></button>
+    <button class="btn ghost spin-next" data-action="spin" ${st.busy || locked ? 'disabled' : ''}>${spinIcon}<span>${pending ? 'Крутить дальше' : 'Крутить'}${locked ? ` · ${remainingLock()}` : ''}<small>${cost()}</small></span></button>
     <button class="spin-lock" data-action="antiskip" aria-label="Антискип" title="Антискип" ${st.busy ? 'disabled' : ''}>${lockIcon}</button>`;
 }
 
-function renderPending(pending) {
-  const startActions = $('#spin-start-actions'), actions = $('#spin-actions');
-  if (!startActions || !actions) return;
+function renderPending(pending, fadeIn = false) {
+  if (!$('#spin-actions')) return;
   if (!pending) { idle(); return; }
-  startActions.hidden = true; actions.hidden = false; placeFreeLine(true);
   const plate = pending.plate;
   const reason = pending.matched === 'auto_rarity'
     ? `Автозащита: ${esc((RARITY[plate.rarity]?.name || plate.rarity || '').toLowerCase())}`
@@ -166,6 +156,16 @@ function renderPending(pending) {
   $('#res').innerHTML = `<div class="spin-result-line"><span class="spin-result-rarity ${rarityClass(plate.rarity)}"><i></i>${esc(RARITY[plate.rarity]?.name || plate.rarity)}</span>
     <span class="spin-result-caption">Забрать или испытать удачу ещё раз?</span></div>${protect}`;
   renderPendingActions();
+  if (fadeIn) spinFadeIn();
+}
+
+// Строка редкости и кнопка «На склад» после остановки появляются плавно, без смещения (только opacity).
+let fadeTimer = 0;
+function spinFadeIn() {
+  const els = [$('#res'), $('#spin-actions')].filter(Boolean);
+  els.forEach((el) => { el.classList.remove('spin-in'); void el.offsetWidth; el.classList.add('spin-in'); });
+  clearTimeout(fadeTimer);
+  fadeTimer = setTimeout(() => els.forEach((el) => el.classList.remove('spin-in')), 400);
 }
 
 function idle() {
@@ -175,10 +175,10 @@ function idle() {
   track.style.cssText = '';
   track.innerHTML = `<div class="row">${renderLargePlate(randomPlate(country))}</div>`;
   updatePlateSnow(track);
-  result.innerHTML = '<div class="hint-c">Выбери страну и нажми «Крутить»</div>';
-  const actions = $('#spin-actions'); if (actions) actions.hidden = true;
-  const start = $('#spin-start-actions'); if (start) start.hidden = false;
-  placeFreeLine(false);
+  // та же разметка, что у строки редкости: высота блока под номером одинакова до и после прокрутки
+  result.innerHTML = `<div class="spin-result-line spin-result-idle"><span class="spin-result-rarity" aria-hidden="true"><i></i>Обычный</span>
+    <span class="spin-result-caption">Выбери страну и нажми «Крутить»</span></div>`;
+  renderPendingActions();
 }
 
 function tick() {
@@ -212,8 +212,7 @@ async function loadStatus(force = false) {
 function setBusy(value) {
   st.busy = value;
   const dropdown = $('#dd-btn'); if (dropdown) dropdown.disabled = value;
-  const start = $('#spin-main'), locks = document.querySelectorAll('#tab-spin .spin-lock');
-  if (start) start.disabled = value;
+  const locks = document.querySelectorAll('#tab-spin .spin-lock');
   locks.forEach((button) => { button.disabled = value; });
   setRegionDisabled(value);
   renderPendingActions();
@@ -277,7 +276,7 @@ async function spinOne(confirmSkip) {
     sfx.play(`spin_result_${RARITY_ORDER.includes(result.pending.plate.rarity) ? result.pending.plate.rarity : 'common'}`);
     const rarityRank = rank(result.pending.plate.rarity);
     rarityRank >= 4 ? haptic.heavy() : rarityRank >= 2 ? haptic.ok() : haptic.tap();
-    renderPending(st.pending);
+    renderPending(st.pending, true);
     if (region && result.region_applied === false) toast(`Регион ${region} не подходит этой редкости, выдан случайный`);
     if (result.level > previousLevel) setTimeout(() => toast(`Новый уровень: ${result.level} 🎉`), 900);
   } catch (error) {

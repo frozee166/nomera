@@ -640,6 +640,12 @@ body.modal-open{overflow:hidden}
 /* Шаг 18Г: перебор до ответа сервера — ленты едут по кругу, со сдвигом по символам */
 .pl.jsroll .pgs{transition:none;will-change:transform}
 #res.spin-res-wait{visibility:hidden}
+/* Шаг 18Ж: под номером всегда строка редкости и подпись (до прокрутки — пустая редкость и подсказка): высота одна */
+.spin-result-line .spin-result-caption{flex-basis:100%}
+.spin-result-idle .spin-result-rarity{visibility:hidden}
+#res.spin-in,#spin-actions.spin-in .spin-claim:not(:disabled){animation:spin-in .32s ease-out}
+@keyframes spin-in{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){#res.spin-in,#spin-actions.spin-in .spin-claim{animation:none}}
 .pl.rolling .fx-snowcap{transform:none}
 @media(max-width:359px){
   .stage{padding-left:9px;padding-right:9px}
