@@ -132,11 +132,23 @@ function remainingLock() {
 function renderPendingActions() {
   const actions = $('#spin-actions');
   if (!actions) return;
+  // Кнопки создаются один раз и дальше меняются на месте: пересоздание каждые 250 мс (таймер)
+  // перезапускало переход и анимацию — кнопка «На склад» моргала.
+  if (!actions.firstElementChild) {
+    actions.innerHTML = `<button class="btn spin-claim" data-action="claim" disabled>${stashIcon}<span>На склад</span></button>
+    <button class="btn ghost spin-next" data-action="spin">${spinIcon}<span><b class="spin-next-t"></b><small class="spin-next-c"></small></span></button>
+    <button class="spin-lock" data-action="antiskip" aria-label="Антискип" title="Антискип">${lockIcon}</button>`;
+  }
   const pending = st.pending;
-  const locked = Boolean(pending?.protected && remainingLock() > 0);
-  actions.innerHTML = `<button class="btn spin-claim" data-action="claim" ${st.busy || !pending ? 'disabled' : ''}>${stashIcon}<span>На склад</span></button>
-    <button class="btn ghost spin-next" data-action="spin" ${st.busy || locked ? 'disabled' : ''}>${spinIcon}<span>${pending ? 'Крутить дальше' : 'Крутить'}${locked ? ` · ${remainingLock()}` : ''}<small>${cost()}</small></span></button>
-    <button class="spin-lock" data-action="antiskip" aria-label="Антискип" title="Антискип" ${st.busy ? 'disabled' : ''}>${lockIcon}</button>`;
+  // пока барабан крутится, отсчёт защиты нового номера не показываем: он выдал бы редкость до остановки
+  const lockLeft = !st.busy && pending?.protected ? remainingLock() : 0;
+  const set = (el, prop, value) => { if (el && el[prop] !== value) el[prop] = value; };
+  set(actions.querySelector('.spin-claim'), 'disabled', st.busy || !pending);
+  set(actions.querySelector('.spin-next'), 'disabled', st.busy || lockLeft > 0);
+  set(actions.querySelector('.spin-lock'), 'disabled', st.busy);
+  set(actions.querySelector('.spin-next-t'), 'textContent', `${pending ? 'Крутить дальше' : 'Крутить'}${lockLeft ? ` · ${lockLeft}` : ''}`);
+  const c = actions.querySelector('.spin-next-c'), html = cost();
+  if (c && c.dataset.v !== html) { c.dataset.v = html; c.innerHTML = html; }
 }
 
 function renderPending(pending, fadeIn = false) {
@@ -159,10 +171,10 @@ function renderPending(pending, fadeIn = false) {
   if (fadeIn) spinFadeIn();
 }
 
-// Строка редкости и кнопка «На склад» после остановки появляются плавно, без смещения (только opacity).
+// Строка редкости после остановки появляется плавно, без смещения (только opacity); «На склад» — переходом opacity в CSS.
 let fadeTimer = 0;
 function spinFadeIn() {
-  const els = [$('#res'), $('#spin-actions')].filter(Boolean);
+  const els = [$('#res')].filter(Boolean);
   els.forEach((el) => { el.classList.remove('spin-in'); void el.offsetWidth; el.classList.add('spin-in'); });
   clearTimeout(fadeTimer);
   fadeTimer = setTimeout(() => els.forEach((el) => el.classList.remove('spin-in')), 400);

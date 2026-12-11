@@ -643,9 +643,11 @@ body.modal-open{overflow:hidden}
 /* Шаг 18Ж: под номером всегда строка редкости и подпись (до прокрутки — пустая редкость и подсказка): высота одна */
 .spin-result-line .spin-result-caption{flex-basis:100%}
 .spin-result-idle .spin-result-rarity{visibility:hidden}
-#res.spin-in,#spin-actions.spin-in .spin-claim:not(:disabled){animation:spin-in .32s ease-out}
+#res.spin-in{animation:spin-in .32s ease-out}
+.spin-actions .spin-claim{transition:opacity .32s ease-out}
+.spin-next-t{font:inherit}
 @keyframes spin-in{from{opacity:0}}
-@media(prefers-reduced-motion:reduce){#res.spin-in,#spin-actions.spin-in .spin-claim{animation:none}}
+@media(prefers-reduced-motion:reduce){#res.spin-in{animation:none}.spin-actions .spin-claim{transition:none}}
 .pl.rolling .fx-snowcap{transform:none}
 @media(max-width:359px){
   .stage{padding-left:9px;padding-right:9px}
