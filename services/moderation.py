@@ -21,20 +21,27 @@ def clean_text(text: str) -> str:
     return "".join(ch for ch in text.strip() if unicodedata.category(ch) != "Cc")
 
 
-def check_text(text: str) -> tuple[bool, str | None]:
-    """Проверяет длину, управляющие символы, спам-повторы, ссылки и стоп-слова."""
+def text_problem(text: str) -> tuple[str, str] | None:
+    """Первая проблема текста как (машинный код, текст для игрока) или None (шаг 21).
+    Проверяет длину, управляющие символы, спам-повторы, ссылки и стоп-слова."""
     if not isinstance(text, str):
-        return False, "Сообщение должно быть текстом."
+        return "dm_text_invalid", "Сообщение должно быть текстом."
     value = text.strip()
     if not dc.DM_TEXT_MIN <= len(value) <= dc.DM_TEXT_MAX:
-        return False, f"Сообщение должно содержать от {dc.DM_TEXT_MIN} до {dc.DM_TEXT_MAX} символов."
+        return "dm_text_length", f"Сообщение должно содержать от {dc.DM_TEXT_MIN} до {dc.DM_TEXT_MAX} символов."
     if any(unicodedata.category(ch) == "Cc" for ch in value):
-        return False, "Сообщение содержит недопустимые управляющие символы."
+        return "dm_text_invalid", "Сообщение содержит недопустимые управляющие символы."
     if _REPEAT_RE.search(value):
-        return False, "Нельзя отправлять слишком много одинаковых символов подряд."
+        return "dm_repeat", "Нельзя отправлять слишком много одинаковых символов подряд."
     if not config.ALLOW_LINKS and (_LINK_RE.search(value) or _MENTION_RE.search(value)):
-        return False, "Ссылки и упоминания в сообщениях запрещены."
+        return "dm_links", "Ссылки и упоминания в сообщениях запрещены."
     lowered = value.casefold()
     if any(word and word in lowered for word in config.STOP_WORDS):
-        return False, "Сообщение содержит запрещённое слово."
-    return True, None
+        return "dm_stop_word", "Сообщение содержит запрещённое слово."
+    return None
+
+
+def check_text(text: str) -> tuple[bool, str | None]:
+    """(ok, текст причины) — прежний формат поверх text_problem."""
+    problem = text_problem(text)
+    return (True, None) if problem is None else (False, problem[1])

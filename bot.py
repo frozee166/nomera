@@ -73,6 +73,23 @@ async def notify_trade_offer(bot: Bot, to_id: int, from_nick: str, give: list[st
         log.warning("Не удалось уведомить игрока %s об обмене: %s", to_id, exc)
 
 
+def dm_notice_text(from_nick: str) -> str:
+    """Текст уведомления о личном сообщении (шаг 21): только ник отправителя, без текста сообщения."""
+    return f"💬 Новое сообщение от <b>{html.escape(from_nick or 'игрок')}</b>."
+
+
+async def notify_dm(bot: Bot, to_id: int, from_nick: str) -> None:
+    """Уведомление о личном сообщении с кнопкой «Открыть». Когда слать, решает routes/dm.py
+    (notify_dm, нет живого /ws, не чаще раза в DM_NOTIFY_INTERVAL_SECONDS на получателя).
+    Best effort: ошибка отправки только пишется в лог."""
+    try:
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Открыть", web_app=WebAppInfo(url=config.WEBAPP_URL))]])
+        await bot.send_message(to_id, dm_notice_text(from_nick), reply_markup=keyboard)
+    except Exception as exc:
+        log.warning("Не удалось уведомить игрока %s о личном сообщении: %s", to_id, exc)
+
+
 @router.message(CommandStart())
 async def cmd_start(message: Message, command: CommandObject) -> None:
     # Кнопки web_app работают только в личке с ботом

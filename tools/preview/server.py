@@ -27,6 +27,8 @@ import region_rules  # noqa: E402
 import regions_data  # noqa: E402  (названия регионов для склада, чистый справочник)
 from cars_data import public_views  # noqa: E402  (тот же формат views, что у боевого API)
 from services import plate_notes  # noqa: E402  (шаг 18З: описание номера, чистая функция и data-файл)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dm_stand  # noqa: E402  (шаг 21: моки /api/dm, /api/blocks, /api/reports)
 
 
 def with_note(row: dict) -> dict:
@@ -964,6 +966,15 @@ class PreviewHandler(BaseHTTPRequestHandler):
             value = ""
         return value.strip("/") if re.fullmatch(r"[a-z0-9/_-]{1,60}", value or "") else ""
 
+    def _cookie_dm(self) -> frozenset:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+            value = cookie.get("preview_dm").value if cookie.get("preview_dm") else ""
+        except Exception:
+            value = ""
+        return frozenset(v for v in value.split(",") if v in dm_stand.DM_VARIANTS)
+
     def _cookie_cos(self) -> frozenset:
         cookie = SimpleCookie()
         try:
@@ -1089,6 +1100,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", f"preview_cos={cos}; Path=/; HttpOnly; SameSite=Lax")
         else:
             self.send_header("Set-Cookie", "preview_cos=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
+        dm = ",".join(v for v in query.get("dm", [""])[0].split(",") if v in dm_stand.DM_VARIANTS)
+        if dm:   # шаг 21: варианты личных сообщений (muted); без dm= сбрасываются
+            self.send_header("Set-Cookie", f"preview_dm={dm}; Path=/; HttpOnly; SameSite=Lax")
+        else:
+            self.send_header("Set-Cookie", "preview_dm=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         if self.command != "HEAD":
@@ -1243,16 +1259,23 @@ class PreviewHandler(BaseHTTPRequestHandler):
             if tag == "tag_vip" and not own.get("is_vip"): tag = None   # VIP закончился — тег не показывается
             own["look"] = look_of(own["avatar"], tag)
 
+        if path.split("/")[0] in ("dm", "blocks", "reports"):
+            dm_vars = self._cookie_dm()   # шаг 21: состояние DM своё у сценария и набора вариантов
+            key = scenario if not dm_vars else f"{scenario}|{','.join(sorted(dm_vars))}"
+            st = dm_stand.state_for(key, scenario, look_of)
+            status, data = dm_stand.handle(method, path, q, body, st, {"id": PLAYER_ID}, "muted" in dm_vars)
+            return self._json(data, status)
+
         get_paths = {"me", "cosmetics", "info/odds", "spin/status", "antiskip", "inventory", "market/listings", "market/my", "market/history",
                      "market/favorites", "plates/lookup", "spin/regions", "top", "top/me", "top/search", "top/plates",
                      "cars", "garage", "duels/config", "duels/state", "duels/history", "trades/config", "trades/summary",
-                     "trades/incoming", "trades/outgoing", "dm/summary", "dm/threads", "friends", "bonus/daily", "tasks",
+                     "trades/incoming", "trades/outgoing", "friends", "bonus/daily", "tasks",
                      "snowflake/status", "admin/me", "market/cars/listings", "market/cars/my"}
         post_paths = {"cosmetics/buy", "cosmetics/equip", "garage/cosmetic/buy", "garage/cosmetic",
                       "admin/cosmetic/grant", "admin/cosmetic/remove", "admin/laurels", "spin", "spin/claim", "antiskip", "antiskip/preview", "antiskip/remove",
                       "profile", "register", "market/buy", "market/cancel", "market/favorite", "market/list", "cars/buy", "cars/sell",
                       "garage/plate", "garage/plate/remove", "profile/car", "duels/preview", "duels/defense", "duels/start", "trades/create",
-                      "trades/notify", "dm/send", "dm/hide", "dm/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch",
+                      "trades/notify", "bonus/daily/claim", "tasks/claim", "snowflake/catch",
                       "workshop/craft", "upgrader/preview", "upgrader/run", "inventory/pin", "inventory/delete", "likes",
                       "garage/pin", "market/cars/list", "market/cars/cancel", "market/cars/buy"}
         get_paths.update({"garage/plate-candidates", "workshop/recipes", "upgrader/config"})
@@ -1318,7 +1341,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 updated.update({"laurels": 500, "xp": 0, "level": 1, "free_spins": 10,
                                 "plates_count": 0, "score": 0, "total_spins": 0})
             return self._json({"needs_registration": False, "profile": updated})
-        if path in {"trades/summary", "dm/summary"}:
+        if path == "trades/summary":
             return self._json({"incoming_pending": 3 if not empty else 0, "unread": 2 if not empty else 0,
                                "notify_trades": True, "notify_dm": True})
         if path == "bonus/daily":   # формат как routes/bonus.daily_status
@@ -2095,8 +2118,6 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if path.endswith("/decline"): return self._json({"ok": True, "status": "declined"})
         if path.endswith("/cancel"): return self._json({"ok": True, "status": "cancelled"})
         if path == "trades/notify": return self._json({"ok": True, "notify_trades": bool(body.get("enabled", True))})
-        if path == "dm/threads": return self._json({"items": []})
-        if path.startswith("dm/"): return self._json({"items": [], "messages": [], "ok": True})
         if path == "friends":
             fr = [] if empty else [{"id": PLAYER_ID + 2 + i, "nickname": NAMES[(i + 1) % len(NAMES)], "avatar": "car",
                                     "level": 4 + i, "brought_bonus": i % 2 == 0} for i in range(3)]

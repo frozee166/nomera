@@ -41,16 +41,21 @@ def build_app() -> FastAPI:
     (вместо подписи Telegram initData; сама проверка initData покрыта обычными тестами auth)."""
     import cars_data
     import cosmetics_data
-    from routes import admin, car_market, cars, cosmetics, garage, market, profile, trades
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    import main
+    from routes import admin, blocks, car_market, cars, cosmetics, dm, garage, market, profile, reports, trades
 
     if not cars_data._loaded:
         cars_data.load()   # каталог машин, как при старте main.py
     if not cosmetics_data._loaded:
         cosmetics_data.load()   # каталог косметики (шаг 20); тест может подменить его своим файлом
     app = FastAPI()
-    for r in (profile, cars, garage, car_market, market, trades, cosmetics, admin):
+    for r in (profile, cars, garage, car_market, market, trades, cosmetics, admin, dm, blocks, reports):
         app.include_router(r.router)
-    app.state.bot = None   # без Telegram-уведомлений
+    # Формат ошибок как в main.py: {"error", "code", ...} (шаг 21 проверяет машинные коды DM)
+    app.add_exception_handler(StarletteHTTPException, main.http_error_handler)
+    app.state.bot = None   # без Telegram-уведомлений; тест DM подставляет свой поддельный бот
 
     async def fake_user(x_it_user: str | None = Header(default=None)) -> dict:
         if not x_it_user:
@@ -90,6 +95,7 @@ class Player:
 
     def __init__(self, app: FastAPI, tg_id: int):
         self.id = tg_id
+        self.app = app   # тесту DM — подставить поддельный бот в app.state
         self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://it",
                                       headers={"X-IT-User": str(tg_id)})
 

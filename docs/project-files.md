@@ -60,6 +60,7 @@
 | `tools/check_docs_moved.py` | Шаг 19: проверка переноса AGENTS.md в `docs/` — каждый путь и эндпоинт старого AGENTS.md (по умолчанию из коммита `e05700c`) есть в новом AGENTS.md или `docs/*.md`. Запуск: `python tools/check_docs_moved.py`. |
 | `tools/preview/plates.html`, `stroke.js`, `bounds.js` | Модель номеров на стенде `?scenario=plates`: референс/модель/наложение по странам; `&only=` — `RU`, `UA`, `BY`, `KZ`, `KZG`, `RUREG`, `DIGITS` (строки всех знаков), `GLYPHS`, `STROKE` (замер штриха), `BOUNDS` (знаки внутри пластины и поля с отступом ≥ 1 мм), `SIZES` (знак в приложении: lg, md, sm, 20 px), `ROLL` (лента прокрутки всех стран, остановленная на 0–100 % пути), `QUAD`. Обрезки референсов `tools/preview/ref/` в git не попадают. |
 | `tools/preview/cars_quads.html`, `cars_quads.js` | Отладка номеров `?scenario=cars_quads`: все машины и виды, правка углов с копированием JSON. |
+| `tools/preview/dm_stand.py` | Моки стенда `/api/dm/*`, `/api/blocks`, `/api/reports` (шаг 21): синтетические диалоги сценариев, вариант `?dm=muted`; подробнее — [preview.md](preview.md). |
 | `tests/test_car_views.py` | Проверка `views` в каталоге (включая `content`), размеры WebP, публичный формат машины и его копия в стенде. |
 | `tests/test_car_views_tool.py` | Тесты утилиты видов на синтетических картинках, включая рамку `content` и `--content-only`; без Pillow и numpy пропускаются. |
 | `tests/test_rarity.py` | Тесты классификации и генерации редкости номеров. |

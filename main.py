@@ -109,6 +109,9 @@ async def http_error_handler(request: Request, exc: StarletteHTTPException):
     body = {"error": message}
     if isinstance(getattr(exc, "code", None), str):   # машинный код ошибки (шаг 18Б, рынок машин)
         body["code"] = exc.code
+        extra = getattr(exc, "extra", None)   # доп. поля к коду (шаг 21: until у dm_muted)
+        if isinstance(extra, dict):
+            body.update({k: v for k, v in extra.items() if k not in ("error", "code")})
     return JSONResponse(body, status_code=exc.status_code)
 
 

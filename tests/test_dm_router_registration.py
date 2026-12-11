@@ -19,4 +19,5 @@ def test_dm_block_and_report_routes_are_registered():
 
     route_tree = ast.parse((root / "routes" / "dm.py").read_text(encoding="utf-8"))
     names = {node.name for node in route_tree.body if isinstance(node, ast.AsyncFunctionDef)}
-    assert {"list_threads", "get_dialog", "send_message", "hide_dialog", "dm_summary", "dm_notify"} <= names
+    assert {"list_threads", "get_dialog", "read_dialog", "send_message", "hide_dialog", "dm_summary",
+            "dm_notify"} <= names

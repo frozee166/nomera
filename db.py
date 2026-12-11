@@ -157,6 +157,10 @@ async def connect() -> None:
     # Сообщения и автоматическое удаление через 90 дней
     await _db.dm_messages.create_index([("thread_id", 1), ("created_at", -1)])
     await _db.dm_messages.create_index([("from_id", 1), ("created_at", -1)])
+    # Шаг 21: повтор отправки с тем же client_id не создаёт второе сообщение
+    await _db.dm_messages.create_index(
+        [("from_id", 1), ("client_id", 1)], unique=True,
+        partialFilterExpression={"client_id": {"$type": "string"}})
     await _db.dm_messages.create_index(
         "created_at", expireAfterSeconds=dc.DM_TTL_DAYS * 24 * 3600)
     # Жалобы для очереди модерации и истории репортёра

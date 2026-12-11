@@ -28,11 +28,12 @@ SEND_TIMEOUT_SECONDS = 2
 MAX_PENDING_EVENTS = 100
 MAX_CONNECTIONS_PER_USER = 3
 
-EVENT_TYPES = frozenset({"balance", "trade_incoming", "trade_update", "market_sold"})
+EVENT_TYPES = frozenset({"balance", "trade_incoming", "trade_update", "market_sold",
+                         "dm_message", "dm_read"})   # dm_* — шаг 21
 
 
 def event_message(event_type: str, payload: dict) -> dict:
-    """Build a protocol message; only the four requested personal events are allowed."""
+    """Build a protocol message; only the known personal events (EVENT_TYPES) are allowed."""
     if event_type not in EVENT_TYPES or not isinstance(payload, dict):
         raise ValueError("Unsupported realtime event")
     return {**payload, "type": event_type}
@@ -58,6 +59,21 @@ def market_sold_payload(plate: dict | None, price: int, kind: str = "plate",
     if car is not None:
         out["car"] = dict(car)
     return out
+
+
+def dm_message_payload(message: dict, user: dict, counts: dict) -> dict:
+    """Новое личное сообщение (шаг 21). user — собеседник (у отправителя — получатель),
+    message.client_id — только у отправителя; counts — его непрочитанные после commit."""
+    return {"message": dict(message), "user": dict(user),
+            "unread_threads": int(counts.get("unread_threads", 0)),
+            "unread_messages": int(counts.get("unread_messages", 0))}
+
+
+def dm_read_payload(user_id: int, counts: dict) -> dict:
+    """Диалог с user_id прочитан на одном из устройств игрока (шаг 21)."""
+    return {"user_id": int(user_id),
+            "unread_threads": int(counts.get("unread_threads", 0)),
+            "unread_messages": int(counts.get("unread_messages", 0))}
 
 
 @dataclass(slots=True, eq=False)
@@ -252,8 +268,18 @@ async def publish_car_sold(telegram_id: int, car: dict, price: int) -> None:
     await publish(telegram_id, "market_sold", market_sold_payload(None, price, kind="car", car=car))
 
 
+async def publish_dm_message(telegram_id: int, message: dict, user: dict, counts: dict) -> None:
+    await publish(telegram_id, "dm_message", dm_message_payload(message, user, counts))
+
+
+async def publish_dm_read(telegram_id: int, user_id: int, counts: dict) -> None:
+    await publish(telegram_id, "dm_read", dm_read_payload(user_id, counts))
+
+
 async def build_hello(telegram_user: dict) -> dict:
-    """Use the same profile and trade-summary DTO fields as their HTTP endpoints."""
+    """Use the same profile and trade-summary DTO fields as their HTTP endpoints.
+    Шаг 21: плюс непрочитанные личные сообщения dm_unread_threads / dm_unread_messages."""
+    from routes.dm import unread_counts
     from routes.profile import get_me
     from routes.trades import trades_summary_data
 
@@ -261,6 +287,8 @@ async def build_hello(telegram_user: dict) -> dict:
     message = {"type": "hello", **me}
     if not me.get("needs_registration"):
         message.update(await trades_summary_data(telegram_user["id"]))
+        dm = await unread_counts(telegram_user["id"])
+        message.update(dm_unread_threads=dm["unread_threads"], dm_unread_messages=dm["unread_messages"])
     return message
 
 

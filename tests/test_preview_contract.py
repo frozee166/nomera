@@ -187,3 +187,55 @@ def test_preview_pickers_have_no_note():
     srv = _server()
     assert all("note" not in p for p in srv.plates(60))
     assert "note" not in srv.public_plate(srv.with_note({**srv.plates(366)[365]}))
+
+
+def _dm(scenario="full", key=None, muted=False):
+    srv = _server()
+    st = srv.dm_stand.state_for(key or f"test-{scenario}-{muted}-{id(srv)}", scenario, srv.look_of)
+    me = {"id": srv.PLAYER_ID}
+
+    def call(method, path, q=None, body=None):
+        return srv.dm_stand.handle(method, path, q or {}, body or {}, st, me, muted)
+    return srv.dm_stand, call
+
+
+def test_preview_dm_threads_and_states():
+    dm, call = _dm()
+    st, data = call("GET", "dm/threads")
+    assert st == 200 and data["total"] == 7 and data["items"][0]["user"]["id"] == dm.DM_BASE + 2
+    expired = [t for t in data["items"] if t["expired"]]
+    assert len(expired) == 1 and expired[0]["last_text"] is None
+    assert any(t["user"]["nickname"] is None for t in data["items"])   # удалённый игрок
+    assert call("GET", "dm/summary")[1] == {"unread_threads": 2, "unread_messages": 5, "notify_dm": True}
+    reasons = {n: call("GET", f"dm/with/{dm.DM_BASE + n}")[1]["state"]["reason"] for n in (1, 3, 4, 7)}
+    assert reasons == {1: None, 3: "blocked_by_me", 4: "dm_blocked", 7: "dm_unanswered"}
+    assert call("GET", "dm/summary")[1]["unread_messages"] == 3   # открыли GoldDriver
+    _, long_dm = _dm("long")
+    assert long_dm("GET", "dm/threads")[1]["pages"] == 2
+    _, empty = _dm("empty")
+    assert empty("GET", "dm/threads")[1]["items"] == []
+
+
+def test_preview_dm_pages_send_and_codes():
+    dm, call = _dm()
+    other = dm.DM_BASE + 2
+    first = call("GET", f"dm/with/{other}")[1]
+    assert len(first["items"]) == 30 and len(first["items"][0]["text"]) == 500 and " " not in first["items"][0]["text"]
+    second = call("GET", f"dm/with/{other}", {"before": first["next_before"]})[1]
+    assert len(second["items"]) == 30 and second["items"][0]["id"] < first["items"][-1]["id"]
+    st, sent = call("POST", "dm/send", {}, {"to_id": other, "text": "Привет", "client_id": "abcdefgh-1"})
+    assert st == 200 and sent["message"]["client_id"] == "abcdefgh-1"
+    assert call("POST", "dm/send", {}, {"to_id": other, "text": "Привет", "client_id": "abcdefgh-1"})[1]["duplicate"]
+    newer = call("GET", f"dm/with/{other}", {"after": first["items"][0]["cursor"]})[1]
+    assert [m["text"] for m in newer["items"]] == ["Привет"]
+    assert call("POST", "dm/send", {}, {"to_id": other, "text": "сайт example.com"}) [1]["code"] == "dm_links"
+    assert call("POST", "dm/send", {}, {"to_id": dm.DM_BASE + 4, "text": "Эй"}) == (
+        403, {"error": "Нельзя написать этому игроку.", "code": "dm_blocked"})
+    assert call("GET", f"dm/with/{other}", {"before": "oops"})[1]["code"] == "dm_cursor"
+    assert call("POST", "blocks", {}, {"user_id": other})[0] == 200
+    assert other in [b["id"] for b in call("GET", "blocks")[1]["items"]]
+    assert call("DELETE", f"blocks/{other}")[0] == 200
+    assert call("POST", "reports", {}, {"user_id": other, "kind": "dm", "reason": "spam"})[1] == {"ok": True, "ignored": False}
+    _, muted = _dm(muted=True)
+    st, err = muted("POST", "dm/send", {}, {"to_id": dm.DM_BASE + 1, "text": "Привет"})
+    assert st == 403 and err["code"] == "dm_muted" and err["until"]

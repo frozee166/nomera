@@ -97,7 +97,7 @@ flowchart LR
 | `top.py` | Топ, `/api/top/me`, `/api/top/search`, `/api/top/player/{id}`, `/api/top/plates` |
 | `info.py`, `admin.py` | Правила и шансы; тестовая админка (`ADMIN_TG_IDS`, не-админу 404) |
 
-WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_data":…}`, затем `hello`; события `balance`, `trade_incoming`, `trade_update`, `market_sold`. Уведомления — только после commit; менеджер в памяти одного процесса (при нескольких worker нужен Redis pub/sub). Подробнее: docs/api.md.
+WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_data":…}`, затем `hello`; события `balance`, `trade_incoming`, `trade_update`, `market_sold`, `dm_message`, `dm_read` (шаг 21; в `hello` — `dm_unread_*`). Уведомления — только после commit; менеджер в памяти одного процесса (при нескольких worker нужен Redis pub/sub). Подробнее: docs/api.md.
 
 ## Frontend
 
