@@ -2,6 +2,7 @@
 import { $, api, esc, laurel, toast, haptic } from './api.js';
 import { state, applySpin, setBadge } from './profile.js';
 import { sfx } from './sound.js';
+import { onSync } from './live.js';
 
 // «1 лавр / 2 лавра / 5 лавров»
 export const plural = (n, f) => {
@@ -17,6 +18,9 @@ const B = { daily: null, tasks: null, deadline: 0, root: null, timer: 0, busy: f
 const unclaimed = () => (B.tasks ? B.tasks.tasks.filter((x) => x.can_claim).length + (B.tasks.all_bonus.can_claim ? 1 : 0) : 0);
 function updateBadge() { setBadge('bonuses', !!B.daily?.can_claim || unclaimed() > 0); }
 const setDeadline = (s) => { B.deadline = Date.now() + s * 1000; };
+
+// Шаг 24: бонус или задание забраны на другом устройстве — значок и открытый экран обновляются
+onSync(['profile'], () => refreshBadge());
 
 export async function refreshBadge() {
   try {

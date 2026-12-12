@@ -814,7 +814,9 @@ def ws_context(own: dict, state: dict, n: int, scopes: list[str]) -> dict:
     plate = listing_rows(1)[0]
     plate_lot = with_looks({k: v for k, v in plate.items() if k not in ("is_mine", "is_favorite")}
                            | {"id": f"ws-lot-{n}", "listing_id": f"ws-lot-{n}", "created_at": now})
-    lots = [lot for lot in car_lots(state, own, 60) if not lot["is_mine"]] or [{"id": "carlot-none"}]
+    # Самый новый чужой лот — первый в ленте «новые»: market_cars_removed закрывает видимую карточку
+    lots = sorted((lot for lot in car_lots(state, own, 60) if not lot["is_mine"]),
+                  key=lambda lot: lot["created_at"], reverse=True) or [{"id": "carlot-none"}]
     car_lot = with_looks({k: v for k, v in lots[0].items() if k != "is_mine"}
                          | {"id": f"ws-carlot-{n}", "uid": f"wscar{n:05d}", "created_at": now})
     return {"laurels": own["laurels"], "plate_lot": plate_lot, "car_lot": car_lot,

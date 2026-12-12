@@ -6,6 +6,7 @@
 import { $, api, esc, toast } from './api.js';
 import { renderCarViewer } from './car-view.js';
 import { setMyPlace } from './profile.js';
+import { onSync } from './live.js';
 
 const SAVE_DELAY = 800;
 let node = null, key = '', pending = false, timer = 0, saved = null;
@@ -29,6 +30,11 @@ function saveView(carId, view) {
     }
   }, SAVE_DELAY);
 }
+
+// Шаг 24: машина профиля могла смениться на другом устройстве — блок на открытом «Ещё» перечитывается
+onSync(['cars', 'profile'], () => {
+  if ($('#tab-more')?.classList.contains('active') && !$('#more-home')?.hidden) refreshProfileCar();
+});
 
 export async function refreshProfileCar() {
   if (pending) return;

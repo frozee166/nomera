@@ -6,6 +6,7 @@ import { applySpin } from './profile.js';
 import { renderCar, closeAllModals, keyStatsHtml, cid } from './car-view.js';
 import { openCarWindow, plateLine, PROF_MARK, pinMark, marketMark } from './car-item.js';
 import { likeCount } from './likes.js';
+import { onSync, keepScroll } from './live.js';
 
 const LAU = laurel();
 const G = { box: null, items: [], busy: false, req: 0, profileId: null };
@@ -30,6 +31,8 @@ export async function openGarage(box) {
 
 // Окно машины что-то изменило (номер, профиль, закрепление, продажа): список перечитывается
 document.addEventListener('cars:changed', () => { if (G.box) reload(); });
+// Шаг 24: гараж изменился на другом устройстве (машина, номер на ней, закрепление) — открытый гараж перечитывается
+onSync(['cars', 'plates'], () => { if (G.box && !G.busy) keepScroll(() => reload()); });
 
 export function closeGarage() {
   G.box = null; G.req++;

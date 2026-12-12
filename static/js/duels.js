@@ -7,6 +7,7 @@ import { RARITY } from './plate.js';
 import { renderCar, openModal, closeAllModals, cid } from './car-view.js';
 import { showDuelResult, pick, sec, kmh, hp, K_T100, K_SPEED, K_TIME, K_POWER } from './duel-result.js';
 import { sfx } from './sound.js';
+import { keepScroll } from './live.js';
 
 const LS_CAR = 'duel_car';
 const goScreen = (name) => document.dispatchEvent(new CustomEvent('screen', { detail: name }));
@@ -33,6 +34,11 @@ export function openDuels(box) {
   };
   load(my);
 }
+
+// Шаг 24: на игрока напали (duel_defended) — открытая история дуэлей перечитывается, иначе — при открытии
+document.addEventListener('duels:defended', () => {
+  if (D.box && D.tab === 'hist') keepScroll(buildHist); else D.h.dirty = true;
+});
 
 export function closeDuels() {
   D.obs?.disconnect(); D.obs = null;

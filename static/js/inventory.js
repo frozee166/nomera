@@ -11,6 +11,7 @@ import { avatarSvg, applySpin } from './profile.js';
 import { openModal } from './car-view.js';
 import { refreshTradeSummary } from './trades.js';
 import { openPlateHistory } from './plate-history.js';
+import { onSync } from './live.js';
 
 const PER_PAGE = 30;            // карточек за одну подгрузку (пачка)
 const GIFT_HOURS = 48;          // срок ответа на подарок = срок обмена (trade_config.TRADE_TTL_HOURS)
@@ -70,6 +71,12 @@ export function openStashFor(plate) {
   document.dispatchEvent(new CustomEvent('nav', { detail: 'stash' }));
 }
 export function showInventory() { if (S.dirty) { S.dirty = false; load(true); } }
+// Шаг 24: номера изменились на другом устройстве или второй стороной сделки — открытый склад
+// перечитывает показанные пачки без сброса прокрутки, закрытый — при открытии
+onSync(['plates'], () => {
+  if (!S.mounted) return;
+  if ($('#tab-stash').classList.contains('active') && S.items.length) reloadKeep(); else S.dirty = true;
+});
 
 function renderChips() {
   const c = S.counts || {};

@@ -18,6 +18,7 @@ import { RARITY } from './plate.js';
 import { openModal, closeAllModals } from './car-view.js';
 import { infoDialog } from './likes.js';
 import { sfx } from './sound.js';
+import { onSync, keepScroll } from './live.js';
 
 // Вкладки экрана по порядку. plate_anim — слот без показа (заготовка шага 20); тема — шаг 22
 const TABS = [['avatar', 'Аватар'], ['theme', 'Тема'], ['tag', 'Тег']];
@@ -51,6 +52,9 @@ export function openLooks(box) {
   box.onclick = onClick;
   load();
 }
+
+// Шаг 24: косметика куплена или надета на другом устройстве — открытый экран перечитывается
+onSync(['cosmetics'], () => { if (L.box && !L.busy) keepScroll(load); });
 
 export function closeLooks() {
   applySoftTheme(L.box, null);   // контейнер общий для экранов «Ещё»: фон темы уходит вместе с экраном

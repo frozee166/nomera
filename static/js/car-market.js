@@ -13,6 +13,8 @@ import { openCarHistory } from './plate-history.js';
 import { carsChanged } from './car-item.js';
 import { infoDialog } from './likes.js';
 import { sfx } from './sound.js';
+import { liveFeed } from './market-live.js';
+import { onSync, keepScroll } from './live.js';
 
 const PER = 20;
 const TIERS = [1, 2, 3, 4, 5];
@@ -41,9 +43,43 @@ document.addEventListener('carmarket', (e) => {
   const a = e.detail?.action;
   if (a === 'show') show();
   else if (a === 'hide') C.shown = false;
+  else if (a === 'stale') { if (C.mounted && C.tab === 'all' && !C.dirty) live.stale(); }
   else if (a === 'sell') openCarSell();
 });
 document.addEventListener('cars:changed', () => { C.dirty = true; });
+
+/* ---------- Живая лента (шаг 24): пачки market_batch темы market:cars ---------- */
+const cmOpen = () => C.mounted && C.shown && !!$('#tab-market')?.classList.contains('active') && !box()?.hidden;
+function cmMatches(it) {   // те же условия, что фильтр GET /api/market/cars/listings
+  const f = C.f;
+  if (C.tab !== 'all') return false;
+  if (f.tier && String(it.tier) !== String(f.tier)) return false;
+  const q = f.q.trim().slice(0, 40).toLowerCase();
+  if (q && !String(it.title ?? '').toLowerCase().includes(q)) return false;
+  if (f.min && it.price < Number(f.min)) return false;
+  if (f.max && it.price > Number(f.max)) return false;
+  return true;
+}
+const live = liveFeed('cars', {
+  host: () => box(), list: () => $('#cm-list'), byId: C.byId,
+  isOpen: cmOpen, canInsert: () => C.tab === 'all' && C.f.sort === 'new' && !C.loading,
+  matches: cmMatches,
+  insert(items) {
+    const list = $('#cm-list'); if (!list) return;
+    items.forEach((it) => C.byId.set(it.id, it));
+    C.items.unshift(...items); C.total += items.length;
+    list.insertAdjacentHTML('afterbegin', items.map((it) => card(it).replace('<article class="lcard ccard', '<article class="lcard ccard lc-in')).join(''));
+    mountImages(list); paintCount(); paintEmpty();
+  },
+  removed() { if (C.tab === 'all') { C.total = Math.max(0, C.total - 1); paintCount(); } },
+  reload: () => load(),
+});
+document.addEventListener('ws:resync', () => { if (C.mounted && C.tab === 'all' && !C.dirty) live.stale(); });
+// Мои машины изменились на другом устройстве или лот купили: «Мои» перечитываются
+onSync(['cars'], () => {
+  if (!C.mounted || C.tab === 'all') return;
+  if (cmOpen()) keepScroll(loadMy); else C.dirty = true;
+});
 
 const box = () => $('#mk-cars');
 
@@ -151,6 +187,7 @@ const histRow = (it, right) => `<div class="hrow cm-row t-${esc(it.tier)}"><div 
 /* ---------- Загрузка ---------- */
 function load() {
   clearTimeout(ft);
+  live.reset();
   if (C.tab === 'all') loadPaged(true); else loadMy();
 }
 function query() {
@@ -180,9 +217,11 @@ async function loadPaged(reset) {
     C.page = d.page; C.pages = d.pages; C.total = d.total;
     const list = $('#cm-list');
     if (first) list.innerHTML = '';
-    d.items.forEach((it) => C.byId.set(it.id, it));
-    C.items.push(...d.items);
-    list.insertAdjacentHTML('beforeend', d.items.map((it) => card(it)).join(''));
+    // Живые вставки и закрытия сдвигают страницы на сервере: уже показанные лоты не дублируем
+    const items = first ? d.items : d.items.filter((it) => !C.byId.has(it.id) && !list.querySelector(`[data-id="${CSS.escape(it.id)}"]`));
+    items.forEach((it) => C.byId.set(it.id, it));
+    C.items.push(...items);
+    list.insertAdjacentHTML('beforeend', items.map((it) => card(it)).join(''));
     mountImages(list);
     if (d.laurels !== undefined) syncBal(d.laurels);
     paintCount(); paintEmpty();

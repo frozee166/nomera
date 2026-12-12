@@ -8,6 +8,7 @@ import { firGarlandSVG } from './festive.js';
 import { sfx } from './sound.js';
 import { openModal } from './car-view.js';
 import { openAntiskip } from './antiskip.js';
+import { onSync } from './live.js';
 
 const st = { free: 0, max: 10, regen: 360, deadline: 0, busy: false, warned: false,
   pending: null, pendingDeadline: 0, interval: 0 };
@@ -58,6 +59,9 @@ export function mountSpin() {
   loadStatus();
 }
 
+// Шаг 24: прокрутка или получение номера на другом устройстве — статус (бесплатные, ожидающий номер) перечитывается,
+// но не во время своей прокрутки
+onSync(['profile', 'plates'], () => { if ($('#tab-spin')?.classList.contains('active') && !spinBusy()) loadStatus(); });
 export const showSpin = () => { loadRegions(); return loadStatus(); };  // повторная проверка при каждом возврате на вкладку
 
 const countryValue = () => `${flag(country)}<span>${esc(COUNTRIES[country].name)}</span>`;

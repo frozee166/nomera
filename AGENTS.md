@@ -117,6 +117,12 @@ WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_da
 - `dm.js` (шаг 21) — «Сообщения»: список диалогов и диалог в одном экране (назад: диалог → список → закрыть), бейдж `#dm-badge` из `hello` и `dm_message`/`dm_read`, оптимистичная отправка с `client_id`, плашки блокировки/мута/ожидания ответа, меню (профиль, блок, жалоба, скрыть); стили `dm.css`. Вход: `#messages-btn`, плитка «Сообщения» в «Ещё» (`profile.js` `setDmCount`), «Написать» в профиле игрока.
 - `chat.js` (шаг 23) — общий чат: полноэкранный слой `.ch-layer` (плитка «Чат» в «Ещё», иконка `#i-chats`, без значка), лента с подгрузкой вверх и догрузкой `after`, разделитель «Непрочитанные сообщения» по `read_cursor` и `POST /api/chat/read`, оптимистичная отправка с `client_id`, пауза с отсчётом, плашки (`chat_read_only`, мут, уровень, новый аккаунт), меню (профиль, жалоба, блок; у админа — удалить, мут, сообщения игрока); `realtime.js` `setWsTopics`/`wsSubscribed` — тема `chat:global` только пока чат открыт, опрос раз в 10 с без подписки; стили `chat.css`. Админка — карточка «Чат» в `admin.js`.
 - `trades.js`, `friends.js`, `bonuses.js`, `workshop.js`, `upgrader.js`, `duels.js`, `duel-result.js`, `admin.js`, `realtime.js`, `sound.js` (`sfx.play`, `?sfxdebug=1`).
+- Шаг 24 — живой клиент `/ws`:
+  - `realtime.js`: `hello` с `conn` → заголовок `X-WS-Conn` в `api.js`; ping 25 с и pong 5 с; повтор с джиттером 0–3 с; темы `setWsTopics(owner, list)`; тосты `duel_defended` и «Бонус за друга».
+  - `live.js`: `onSync(scopes, fn)` — экраны перечитываются по `sync` без сброса прокрутки и не во время ввода.
+  - `market-live.js`: `market_batch` — мягкая вставка сверху или кнопка «Новые объявления ↑ (N)» / «Обновить (N)», закрытые лоты помечаются на месте.
+  - Значок обменов опрашивается только без `/ws`.
+  - Контракт с сервером — `tests/test_ws_client.py`.
 
 Стили: `style.css` (общая тема, `.tag-chip`) и по экранам `market`, `cars`, `duels`, `workshop`, `upgrader`, `top`, `odds`, `plate-picker`, `stash`, `profile` (и «Оформление» `.lk-*`), `trades`, `antiskip`, `festive`, `admin`, `dm`, `chat`.
 

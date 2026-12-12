@@ -114,6 +114,7 @@ function showTab(name, silent = false) {
   if (name !== cur) window.scrollTo(0, 0);
   const changed = name !== cur;
   cur = name;
+  if (changed) document.dispatchEvent(new CustomEvent('tab:shown', { detail: name }));   // шаг 24: подписка рынка на /ws
   if (!silent && (changed || name === 'spin')) HOOKS[name]?.();
   if (!silent && name === 'more') { refreshTradeSummary(); refreshProfileCar(); }
   if (!silent && changed) tg?.HapticFeedback?.selectionChanged?.();

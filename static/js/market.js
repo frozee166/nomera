@@ -7,6 +7,9 @@ import { COUNTRIES, RARITY, RARITY_ORDER, badge, flag, plateNote, renderPlate } 
 import { state, applySpin } from './profile.js';
 import { selectRowMarkup, bindSelectRows } from './select-row.js';
 import { sfx } from './sound.js';
+import { liveFeed, normPlate } from './market-live.js';
+import { onSync, keepScroll } from './live.js';
+import { setWsTopics } from './realtime.js';
 
 /* ---------- Общие мелочи ---------- */
 export const LAU = laurel();        // значок для HTML (шаг 18Д)
@@ -203,6 +206,59 @@ const S = {
 };
 let ft;   // таймер задержки перед автозапросом при вводе
 
+/* ---------- Живая лента (шаг 24): пачки market_batch темы market:plates ---------- */
+const tabOpen = () => !!$('#tab-market')?.classList.contains('active');
+const plOpen = () => S.mounted && S.kind === 'plates' && tabOpen();
+function plMatches(it) {   // те же условия, что фильтр GET /api/market/listings
+  const f = S.f;
+  if (S.tab !== 'all') return false;
+  if (f.country && it.country !== f.country) return false;
+  if (f.rarity && it.rarity !== f.rarity) return false;
+  const region = f.region.trim().toUpperCase().slice(0, 8);
+  if (region && String(it.region ?? '').toUpperCase() !== region) return false;
+  const q = normPlate(f.q.slice(0, 32));
+  if (q && !String(it.key ?? '').includes(q)) return false;
+  if (f.min && it.price < Number(f.min)) return false;
+  if (f.max && it.price > Number(f.max)) return false;
+  return true;
+}
+const live = liveFeed('plates', {
+  host: () => $('#mk-plates'), list: () => $('#mk-list'), byId: S.byId,
+  isOpen: plOpen, canInsert: () => S.tab === 'all' && S.f.sort === 'new' && !S.loading,
+  matches: plMatches,
+  insert(items) {
+    const list = $('#mk-list'); if (!list) return;
+    items.forEach((it) => S.byId.set(it.id, it));
+    S.items.unshift(...items); S.total += items.length;
+    list.insertAdjacentHTML('afterbegin', items.map((it) => card(it).replace('<article class="lcard', '<article class="lcard lc-in')).join(''));
+    paintCount(); paintEmpty();
+  },
+  removed() { if (S.tab === 'all') { S.total = Math.max(0, S.total - 1); paintCount(); } },
+  reload: () => loadTab(),
+});
+let leftAt = 0;   // когда ушли с ленты (отписались): вернулись позже STALE_AFTER — лента могла устареть
+const STALE_AFTER = 30000;
+function paintSub() {
+  const on = S.mounted && tabOpen();
+  setWsTopics('market', on ? [S.kind === 'cars' ? 'market:cars' : 'market:plates'] : []);
+  if (!on) { if (!leftAt) leftAt = Date.now(); return; }
+  if (leftAt && Date.now() - leftAt > STALE_AFTER && !S.dirty) {
+    if (S.kind === 'plates' && S.tab === 'all') live.stale();
+    else document.dispatchEvent(new CustomEvent('carmarket', { detail: { action: 'stale' } }));
+  }
+  leftAt = 0;
+}
+document.addEventListener('tab:shown', paintSub);
+document.addEventListener('ws:resync', () => {   // после разрыва пачки могли пропасть
+  if (S.mounted && S.tab === 'all' && !S.dirty) live.stale();
+});
+// Мои лоты и номера изменились на другом устройстве или лот купили: «Мои объявления» перечитываются
+onSync(['plates'], () => {
+  myP = null;
+  if (!S.mounted || S.tab === 'all') return;
+  if (plOpen() && S.tab === 'my') keepScroll(loadMy); else S.dirty = true;
+});
+
 document.addEventListener('market:changed', () => { S.dirty = true; });
 document.addEventListener('market:tab', (e) => {   // например, после выставления номера: «Мои объявления»
   if (!S.mounted) return;
@@ -277,7 +333,7 @@ function paintKind() {
 }
 function setKind(kind) {
   if (S.kind === kind) return;
-  S.kind = kind; paintKind();
+  S.kind = kind; paintKind(); paintSub();
   if (kind === 'plates') document.dispatchEvent(new CustomEvent('carmarket', { detail: { action: 'hide' } }));
 }
 
@@ -357,6 +413,7 @@ function resetFilters() { S.f = { ...DEF }; renderFilters(); loadTab(); }
 /* ---------- Загрузка вкладок ---------- */
 function loadTab() {
   clearTimeout(ft);
+  live.reset();
   if (S.tab === 'all' || S.tab === 'hist') loadPaged(true);
   else if (S.tab === 'my') loadMy();
   else loadFav();
@@ -401,9 +458,11 @@ async function loadPaged(reset) {
     S.page = d.page; S.pages = d.pages; S.total = d.total;
     const list = $('#mk-list');
     if (first) list.innerHTML = '';
-    if (tab === 'all') d.items.forEach((it) => S.byId.set(it.id, it));
-    S.items.push(...d.items);
-    list.insertAdjacentHTML('beforeend', d.items.map((it) => (tab === 'all' ? card(it) : saleRow(it))).join(''));
+    // Живые вставки и закрытия сдвигают страницы на сервере: уже показанные лоты не дублируем
+    const items = tab === 'all' && !first ? d.items.filter((it) => !S.byId.has(it.id) && !$('#mk-list')?.querySelector(`[data-id="${CSS.escape(it.id)}"]`)) : d.items;
+    if (tab === 'all') items.forEach((it) => S.byId.set(it.id, it));
+    S.items.push(...items);
+    list.insertAdjacentHTML('beforeend', items.map((it) => (tab === 'all' ? card(it) : saleRow(it))).join(''));
     if (d.laurels !== undefined) syncBal(d.laurels);
     paintCount(); paintEmpty();
   } catch (e) {

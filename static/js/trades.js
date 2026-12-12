@@ -3,7 +3,8 @@ import { $, api, esc, laurel, nickLink, toast, haptic } from './api.js';
 import { RARITY, RARITY_ORDER, badge, renderPlate } from './plate.js';
 import { avatarSvg, state as profile, setTradeCount, applySpin } from './profile.js';
 import { openPlatePicker } from './plate-picker.js';
-import { openModal } from './car-view.js';
+import { openModal, hasModals } from './car-view.js';
+import { onSync, keepScroll, wsOpen } from './live.js';
 import { sfx } from './sound.js';
 
 const STATUSES = ['accepted', 'declined', 'cancelled', 'expired', 'failed'];
@@ -63,9 +64,17 @@ export async function refreshTradeSummary() {
 export function initTradeBadge() {
   clearInterval(badgeTimer);
   refreshTradeSummary();
-  badgeTimer = setInterval(() => { if (!document.hidden) refreshTradeSummary(); }, 60000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshTradeSummary(); });
+  // Шаг 24: опрос — только запасной путь без /ws; при живом /ws значок ведут trade_incoming/trade_update и hello
+  badgeTimer = setInterval(() => { if (!document.hidden && !wsOpen()) refreshTradeSummary(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !wsOpen()) refreshTradeSummary(); });
 }
+// Обмены изменились (новое предложение, ответ, своё действие на другом устройстве): открытый список
+// перечитывается, если игрок не составляет предложение и не держит открытое окно
+onSync(['trades'], () => {
+  const ctx = current;
+  if (!ctx || !active(ctx) || ctx.creating || hasModals()) return;
+  keepScroll(() => loadPage(ctx, true));
+});
 
 export function closeTrades() {
   serial++;
@@ -119,7 +128,7 @@ async function updateNotify(ctx, input) {
 async function loadPage(ctx, reset) {
   if (!active(ctx) || (ctx.loading && !reset)) return;
   const request = reset ? ++ctx.listToken : ctx.listToken;
-  if (reset) { ctx.loading = false; ctx.obs?.disconnect(); ctx.obs = null; }
+  if (reset) { ctx.loading = false; ctx.creating = false; ctx.obs?.disconnect(); ctx.obs = null; }
   if (!activeList(ctx, request)) return;
   ctx.loading = true;
   const body = $('#tr-body', ctx.box);
@@ -236,6 +245,7 @@ function confirmAccept(m, it) {
 }
 
 function beginCreate(ctx, prefill) {
+  ctx.creating = true;
   ctx.create = { player: prefill?.id ? prefill : null, want: new Map(), give: new Map(), wantLaurels: 0, giveLaurels: 0, config: null, searchReq: 0, listReq: 0, targetPage: 0, targetPages: 1, targetQ: '', targetRarity: '', sending: false };
   if (ctx.create.player) for (const p of ctx.prefillWant || []) ctx.create.want.set(plateId(p), p);
   ctx.prefillWant = [];

@@ -94,13 +94,21 @@ export function toast(text, { html = false } = {}) {
 }
 export const soon = () => { haptic.tap(); toast('Скоро ✨'); };
 
+// Шаг 24: id живого соединения /ws (из hello). Изменяющие запросы несут его в X-WS-Conn — сервер не шлёт
+// sync на то устройство, где сделано действие. Нет /ws — заголовка нет.
+let wsConn = '';
+export function setWsConn(conn) { wsConn = typeof conn === 'string' ? conn.slice(0, 32) : ''; }
+
 // Запрос к API. Ошибки приходят как {"error": "текст"} — бросаем Error с этим текстом
 export async function api(path, opts = {}) {
   let r;
+  const method = opts.method || 'GET';
+  const headers = { 'Authorization': 'tma ' + tg.initData, 'Content-Type': 'application/json' };
+  if (wsConn && method !== 'GET') headers['X-WS-Conn'] = wsConn;
   try {
     r = await fetch(path, {
-      method: opts.method || 'GET',
-      headers: { 'Authorization': 'tma ' + tg.initData, 'Content-Type': 'application/json' },
+      method,
+      headers,
       body: opts.body ? JSON.stringify(opts.body) : undefined,
       signal: opts.signal,
     });

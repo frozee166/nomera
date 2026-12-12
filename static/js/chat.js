@@ -176,7 +176,7 @@ export function openChat(box) {
   c.scroll.addEventListener('scroll', () => onScroll(c), { passive: true });
   c.onVis = () => { if (!document.hidden) { scheduleRead(c); if (c.loaded && !wsSubscribed(TOPIC)) resync(c); } };
   document.addEventListener('visibilitychange', c.onVis);
-  setWsTopics([TOPIC]);
+  setWsTopics('chat', [TOPIC]);
   c.pollTimer = setInterval(() => {   // запасной опрос: только экран открыт, вкладка видна и /ws не подписан
     if (alive(c) && c.loaded && !document.hidden && !wsSubscribed(TOPIC)) resync(c);
   }, POLL_MS);
@@ -186,7 +186,7 @@ export function openChat(box) {
 export function closeChat() {
   const c = C; if (!c) return;
   C = null;
-  setWsTopics([]);
+  setWsTopics('chat', []);
   clearTimeout(c.readTimer); clearInterval(c.pollTimer); clearInterval(c.slowTimer);
   c.unbindVV?.();
   document.removeEventListener('visibilitychange', c.onVis);
