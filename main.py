@@ -24,8 +24,8 @@ import config
 import db
 from services import car_items, race, realtime
 from bot import create_bot, dp
-from routes import (admin, blocks, bonus, car_market, cars, cosmetics, dm, duels, friends, garage, history, info,
-                    inventory, market, players, profile, reports, spin, tasks, top, trades,
+from routes import (admin, blocks, bonus, car_market, cars, chat, cosmetics, dm, duels, friends, garage, history,
+                    info, inventory, market, players, profile, reports, spin, tasks, top, trades,
                     upgrader, workshop)
 
 logging.basicConfig(
@@ -195,6 +195,8 @@ app.include_router(players.router)   # профиль игрока: номера
 app.include_router(car_market.router)   # рынок машин (шаг 18Б)
 app.include_router(cosmetics.router)   # косметика (шаг 20)
 app.include_router(reports.admin_router)
+app.include_router(chat.router)   # общий чат (шаг 23)
+app.include_router(chat.admin_router)
 app.include_router(admin.router)   # тестовая админка: только для ADMIN_TG_IDS, остальным 404
 
 

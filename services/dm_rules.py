@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from bson import ObjectId
 
 import dm_config as dc
+from services import msg_cursor
 from timeutil import _aware
 
 # Машинные коды ошибок (шаг 21): код -> HTTP-статус. Текст для игрока — в самой ошибке.
@@ -92,31 +93,26 @@ def muted_error(until: datetime | None, now: datetime) -> DMError | None:
 
 
 # ---------- Курсор ленты: created_at + _id (переживает удаление сообщения по TTL) ----------
+# Шаг 23: сам курсор — services/msg_cursor.py (общий с чатом); здесь — прежние имена с кодом dm_cursor.
 def encode_cursor(created_at: datetime, oid) -> str:
-    ms = int(_aware(created_at).timestamp() * 1000)
-    return f"{ms}_{oid}"
+    return msg_cursor.encode(created_at, oid)
 
 
 def decode_cursor(value) -> tuple[datetime, ObjectId]:
     try:
-        ms, _, oid = str(value).partition("_")
-        if not ms.isdigit() or not ObjectId.is_valid(oid):
-            raise ValueError
-        return datetime.fromtimestamp(int(ms) / 1000, tz=timezone.utc), ObjectId(oid)
-    except (ValueError, OverflowError, OSError):
+        return msg_cursor.decode(value)
+    except ValueError:
         raise DMError("Некорректный курсор сообщений.", "dm_cursor")
 
 
 def before_filter(cursor: str) -> dict:
     """Сообщения строго старше курсора (порядок created_at ↓, _id ↓)."""
-    at, oid = decode_cursor(cursor)
-    return {"$or": [{"created_at": {"$lt": at}}, {"created_at": at, "_id": {"$lt": oid}}]}
+    return msg_cursor.before(*decode_cursor(cursor))
 
 
 def after_filter(cursor: str) -> dict:
     """Сообщения строго новее курсора — догрузка после переподключения."""
-    at, oid = decode_cursor(cursor)
-    return {"$or": [{"created_at": {"$gt": at}}, {"created_at": at, "_id": {"$gt": oid}}]}
+    return msg_cursor.after(*decode_cursor(cursor))
 
 
 # ---------- Список диалогов и состояние диалога ----------

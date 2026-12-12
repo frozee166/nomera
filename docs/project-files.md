@@ -30,6 +30,7 @@
 | `race_config.py` | Параметры симуляции физики, калибровки и бонуса номера. |
 | `trade_config.py` | TTL торгового предложения, лимиты номеров/лавров/запросов, статусы и тип операции для журнала. |
 | `dm_config.py` | Лимиты личных сообщений, срок хранения сообщений, блокировок и жалоб/мута. |
+| `chat_config.py` | Общий чат (шаг 23): комнаты и темы `/ws`, хранение 7 дней, длина текста, кто может писать (уровень 3, аккаунт старше суток), повтор текста, пауза по умолчанию и её пределы, кеш настроек, пачки `chat_batch`. |
 | `history_config.py` | Журнал событий (шаг 13Б): `PRICE_VISIBILITY` (видимость цен: `all`/`participants`/`none`), валюта, размер страницы и лимит запросов чтения истории. |
 | `cars_plate_anchors.json` | Координаты/размеры номерной плашки на изображениях, структурно связаны с `car_id` и именем изображения. Прямых ссылок на файл из Python/JS в текущем дереве не найдено. |
 | `data/cars_catalog.json` | Каталог машин: ID, название, изображение, tier, характеристики, разметка номера `plate` и необязательные виды `views`. Загружается `cars_data.py`. |
@@ -61,6 +62,7 @@
 | `tools/check_docs_moved.py` | Шаг 19: проверка переноса AGENTS.md в `docs/` — каждый путь и эндпоинт старого AGENTS.md (по умолчанию из коммита `e05700c`) есть в новом AGENTS.md или `docs/*.md`. Запуск: `python tools/check_docs_moved.py`. |
 | `tools/preview/plates.html`, `stroke.js`, `bounds.js` | Модель номеров на стенде `?scenario=plates`: референс/модель/наложение по странам; `&only=` — `RU`, `UA`, `BY`, `KZ`, `KZG`, `RUREG`, `DIGITS` (строки всех знаков), `GLYPHS`, `STROKE` (замер штриха), `BOUNDS` (знаки внутри пластины и поля с отступом ≥ 1 мм), `SIZES` (знак в приложении: lg, md, sm, 20 px), `ROLL` (лента прокрутки всех стран, остановленная на 0–100 % пути), `QUAD`. Обрезки референсов `tools/preview/ref/` в git не попадают. |
 | `tools/preview/cars_quads.html`, `cars_quads.js` | Отладка номеров `?scenario=cars_quads`: все машины и виды, правка углов с копированием JSON. |
+| `tools/preview/chat_stand.py` | Моки стенда `/api/chat*`, `/api/admin/chat/*` и жалоб `kind=chat` (шаг 23): лента сценариев, варианты `?chat=muted,lowlevel,newacc,readonly,slow,blocked,unread,admin`. |
 | `tools/preview/dm_stand.py` | Моки стенда `/api/dm/*`, `/api/blocks`, `/api/reports` (шаг 21): синтетические диалоги сценариев, вариант `?dm=muted`; подробнее — [preview.md](preview.md). |
 | `tests/test_car_views.py` | Проверка `views` в каталоге (включая `content`), размеры WebP, публичный формат машины и его копия в стенде. |
 | `tests/test_car_views_tool.py` | Тесты утилиты видов на синтетических картинках, включая рамку `content` и `--content-only`; без Pillow и numpy пропускаются. |

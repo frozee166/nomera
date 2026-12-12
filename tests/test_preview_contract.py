@@ -285,3 +285,69 @@ def test_preview_dm_pages_send_and_codes():
     _, muted = _dm(muted=True)
     st, err = muted("POST", "dm/send", {}, {"to_id": dm.DM_BASE + 1, "text": "Привет"})
     assert st == 403 and err["code"] == "dm_muted" and err["until"]
+
+
+# ---------- Шаг 23: общий чат на стенде ----------
+def _chat(variants=(), scenario="full"):
+    srv = _server()
+    me = {"id": srv.PLAYER_ID, "nickname": "Demo_Racer", "avatar": "car", "look": srv.look_of("car"),
+          "level": 8, "is_vip": False}
+    people = [p for p in srv.players(12) if not p["is_me"]]
+    st = srv.chat_stand.state_for(f"test-{scenario}-{sorted(variants)}-{id(srv)}", scenario,
+                                  frozenset(variants), people, me)
+
+    def call(method, path, q=None, body=None):
+        return srv.chat_stand.handle(method, path, q or {}, body or {}, st, {"id": srv.PLAYER_ID})
+    return srv, call
+
+
+def test_preview_chat_matches_server_format():
+    from datetime import datetime, timezone
+
+    from bson import ObjectId
+
+    from routes.chat import public_message
+    from services import chat_rules
+    srv, call = _chat()
+    status, feed = call("GET", "chat")
+    assert status == 200 and len(feed["items"]) == 50 and feed["next_before"]
+    now = datetime.now(timezone.utc)
+    real_state = chat_rules.chat_state({"xp": 0}, now, chat_rules.normalize_settings(None), False)
+    assert set(feed["state"]) == set(real_state)
+    real_msg = public_message({"_id": ObjectId(), "room": "global", "from_id": 1, "text": "x", "created_at": now},
+                              None, {}, now)
+    assert set(feed["items"][0]) - {"client_id"} == set(real_msg)
+    assert set(feed["items"][0]["user"]) == set(real_msg["user"])
+    assert set(feed) == {"room", "items", "next_before", "has_more_after", "read_cursor", "state", "blocked_ids"}
+    # 6 непрочитанных: курсор прочитанного — седьмое сверху
+    assert [i["cursor"] for i in feed["items"]].index(feed["read_cursor"]) == 6
+    status, body = call("POST", "chat/send", body={"text": "смотри t.me/x"})
+    assert status == 400 and body["code"] == "chat_links"
+    assert call("POST", "chat/send", body={"text": "Привет"})[0] == 200
+    status, body = call("POST", "chat/send", body={"text": "Ещё"})
+    assert status == 429 and body["code"] == "chat_slow" and body["retry_after"] >= 1
+    assert call("GET", "admin/chat/settings")[0] == 404   # не админ
+
+
+def test_preview_chat_variants():
+    expected = {"readonly": "chat_read_only", "muted": "chat_muted", "lowlevel": "chat_level",
+                "newacc": "chat_new_account"}
+    for variant, code in expected.items():
+        _, call = _chat({variant})
+        assert call("GET", "chat")[1]["state"]["reason"] == code
+        status, body = call("POST", "chat/send", body={"text": "тест"})
+        assert body["code"] == code and status == chat_rules_status(code)
+    _, call = _chat({"unread", "blocked", "admin", "readonly"})
+    feed = call("GET", "chat")[1]
+    assert feed["has_more_after"] is True and feed["blocked_ids"]
+    assert not any(i["from_id"] in feed["blocked_ids"] for i in feed["items"])
+    assert call("POST", "chat/send", body={"text": "админ"})[0] == 200   # админу «только чтение» не мешает
+    assert call("POST", "admin/chat/delete", body={"message_id": feed["items"][0]["id"]})[1]["already"] is False
+    assert feed["items"][0]["id"] not in [i["id"] for i in call("GET", "chat")[1]["items"]]
+    _, call = _chat(scenario="empty")
+    assert call("GET", "chat")[1]["items"] == []
+
+
+def chat_rules_status(code):
+    from services import chat_rules
+    return chat_rules.CODES[code]

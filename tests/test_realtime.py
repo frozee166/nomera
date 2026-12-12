@@ -78,6 +78,7 @@ def test_notify_without_subscribers_and_bad_socket_does_not_block_others():
         bad.fail_send = True
 
         await manager.notify_user(99, "balance", {"laurels": 12, "reason": "car_sell"})
+        await manager.drain()   # шаг 23: доставка — через очередь и задачу записи соединения
 
         assert good.sent[-1] == {"type": "balance", "laurels": 12, "reason": "car_sell"}
         assert manager.connection_count(99) == 1

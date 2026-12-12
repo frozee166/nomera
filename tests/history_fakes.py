@@ -201,7 +201,8 @@ class Coll:
     async def insert_one(self, doc, session=None):
         if "_id" not in doc:
             doc["_id"] = ObjectId()
-        if isinstance(self.unique, tuple):
+        # Поле без значения не участвует (частичный индекс, шаг 23: chat_messages.client_id)
+        if isinstance(self.unique, tuple) and all(doc.get(f) is not None for f in self.unique):
             key = tuple(doc.get(f) for f in self.unique)
             if any(tuple(d.get(f) for f in self.unique) == key for d in self.docs):
                 raise DuplicateKeyError(f"dup {self.unique}")
@@ -228,8 +229,14 @@ class Coll:
         return _Res(matched_count=len(docs), modified_count=len(docs))
 
     async def find_one_and_update(self, flt, upd, projection=None, return_document=False,
-                                  session=None, sort=None):
+                                  session=None, sort=None, upsert=False):
         doc = self._first(flt, sort)
+        if doc is None and upsert:   # шаг 23: admin_settings — документ по _id создаётся при первой записи
+            doc = {k: copy.deepcopy(v) for k, v in flt.items() if not k.startswith("$") and not isinstance(v, dict)}
+            doc.setdefault("_id", ObjectId())
+            self.docs.append(doc)
+            self._apply(doc, upd)
+            return project(doc if return_document else None, projection)
         if doc is None:
             return None
         before = copy.deepcopy(doc)
@@ -283,9 +290,10 @@ COLLECTIONS = {
     "get_history_events": "history_events", "get_admin_log": "admin_log",
     "get_daily_tasks": "daily_tasks", "get_blocks": "blocks", "get_likes": "likes",
     "get_car_listings": "car_listings", "get_user_cosmetics": "user_cosmetics",
+    "get_chat_messages": "chat_messages", "get_admin_settings": "admin_settings", "get_reports": "reports",
 }
 UNIQUE = {"history_events": "dedup_key", "likes": ("user_id", "kind", "target"),
-          "user_cosmetics": ("user_id", "item_id")}
+          "user_cosmetics": ("user_id", "item_id"), "chat_messages": ("from_id", "client_id")}
 
 
 class FakeDB:

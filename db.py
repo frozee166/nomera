@@ -1,6 +1,7 @@
 """Подключение к MongoDB Atlas (motor) и доступ к коллекциям users, plates, plate_reservations,
 transactions, daily_tasks, pending_refs, listings, sales, favorites, upgrade_log, garage, duels,
-trades, blocks, dm_threads, dm_messages, reports, admin_log, history_events, likes и car_listings.
+trades, blocks, dm_threads, dm_messages, reports, admin_log, history_events, likes, car_listings,
+chat_messages и admin_settings (шаг 23).
 get_client() нужен рынку: сделки выполняются в транзакциях (client.start_session)."""
 import logging
 from datetime import datetime, timezone
@@ -11,6 +12,7 @@ from motor.motor_asyncio import (
     AsyncIOMotorDatabase,
 )
 
+import chat_config as cc
 import config
 import dm_config as dc
 
@@ -163,6 +165,17 @@ async def connect() -> None:
         partialFilterExpression={"client_id": {"$type": "string"}})
     await _db.dm_messages.create_index(
         "created_at", expireAfterSeconds=dc.DM_TTL_DAYS * 24 * 3600)
+    # Общий чат (шаг 23): лента комнаты, сообщения игрока, client_id против дублей, TTL 7 дней
+    await _db.chat_messages.create_index([("room", 1), ("created_at", -1), ("_id", -1)])
+    await _db.chat_messages.create_index([("from_id", 1), ("created_at", -1), ("_id", -1)])
+    await _db.chat_messages.create_index(
+        [("from_id", 1), ("client_id", 1)], unique=True,
+        partialFilterExpression={"client_id": {"$type": "string"}})
+    await _db.chat_messages.create_index(
+        "created_at", expireAfterSeconds=cc.CHAT_TTL_DAYS * 24 * 3600)
+    # Жалобы на сообщения чата: одна жалоба репортёра на одно сообщение
+    await _db.reports.create_index([("reporter_id", 1), ("message_id", 1)],
+                                   partialFilterExpression={"message_id": {"$type": "objectId"}})
     # Жалобы для очереди модерации и истории репортёра
     await _db.reports.create_index([("status", 1), ("created_at", -1)])
     await _db.reports.create_index([("reporter_id", 1), ("created_at", -1)])
@@ -338,6 +351,20 @@ def get_reports() -> AsyncIOMotorCollection:
     if _db is None:
         raise RuntimeError("База данных ещё не инициализирована")
     return _db.reports
+
+
+def get_chat_messages() -> AsyncIOMotorCollection:
+    """Сообщения общего чата (шаг 23): room, from_id, text, created_at, client_id, deleted_*."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.chat_messages
+
+
+def get_admin_settings() -> AsyncIOMotorCollection:
+    """Настройки, которые админ меняет без деплоя (шаг 23: документ _id="chat")."""
+    if _db is None:
+        raise RuntimeError("База данных ещё не инициализирована")
+    return _db.admin_settings
 
 
 def make_transaction_doc(user_id: int, type_: str, laurels: int = 0, xp: int = 0,

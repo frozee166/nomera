@@ -1,4 +1,8 @@
-"""In-process, per-user WebSocket events for the single FastAPI worker."""
+"""In-process, per-user WebSocket events for the single FastAPI worker.
+
+Шаг 23: у каждого соединения своя очередь и задача записи; темы подписки ({"type": "sub",
+"topics": [...]}, только ALLOWED_TOPICS — сейчас chat:global) и пачки сообщений чата chat_batch
+раз в CHAT_BATCH_WINDOW_SECONDS. Несколько worker — нужен общий канал (Redis pub/sub), см. docs/api.md."""
 from __future__ import annotations
 
 import asyncio
@@ -13,6 +17,7 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
+import chat_config as cc
 import config
 import trade_config as tc
 from auth import validate_init_data
@@ -27,6 +32,9 @@ MAX_CLIENT_MESSAGES_PER_WINDOW = 60
 SEND_TIMEOUT_SECONDS = 2
 MAX_PENDING_EVENTS = 100
 MAX_CONNECTIONS_PER_USER = 3
+MAX_TOPICS_PER_CONNECTION = 4
+# Темы подписки (шаг 23): только публичные ленты; подписка не даёт доступа к приватным данным
+ALLOWED_TOPICS = frozenset(cc.CHAT_TOPICS)
 
 EVENT_TYPES = frozenset({"balance", "trade_incoming", "trade_update", "market_sold",
                          "dm_message", "dm_read"})   # dm_* — шаг 21
@@ -76,21 +84,44 @@ def dm_read_payload(user_id: int, counts: dict) -> dict:
             "unread_messages": int(counts.get("unread_messages", 0))}
 
 
+def chat_batch_message(room: str, messages: list[dict], deleted: list[str], more: bool) -> dict:
+    """Пачка живых сообщений комнаты чата (шаг 23): новые (по порядку), удалённые id и more —
+    в окне было больше CHAT_BATCH_MAX сообщений, остальное клиент догружает по after."""
+    return {"type": "chat_batch", "room": str(room), "messages": [dict(m) for m in messages],
+            "deleted": [str(i) for i in deleted], "more": bool(more)}
+
+
+def chat_settings_message(settings: dict) -> dict:
+    """Админ сменил настройки чата (шаг 23): «только чтение» и пауза — сразу у открытых чатов."""
+    return {"type": "chat_settings", "read_only": bool(settings.get("read_only")),
+            "slow_seconds": int(settings.get("slow_seconds") or 0)}
+
+
 @dataclass(slots=True, eq=False)
 class _Connection:
+    """Соединение: своя очередь исходящих (не больше MAX_PENDING_EVENTS) и своя задача записи
+    (шаг 23). publish только кладёт в очередь и не ждёт сеть: медленный клиент никого не тормозит,
+    переполнение очереди закрывает его соединение (1013), клиент переподключится и получит hello."""
     websocket: WebSocket
+    telegram_id: int = 0
     connected_at: float = field(default_factory=time.monotonic)
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     ready: bool = False
-    pending: deque[dict] = field(default_factory=deque)
+    closed: bool = False
+    queue: deque[dict] = field(default_factory=deque)
+    wakeup: asyncio.Event = field(default_factory=asyncio.Event)
+    idle: asyncio.Event = field(default_factory=asyncio.Event)
+    writer: asyncio.Task | None = None
+    topics: set[str] = field(default_factory=set)
 
 
 class ConnectionManager:
-    """Tracks at most three authenticated sockets per Telegram user."""
+    """Tracks at most three authenticated sockets per Telegram user and topic subscriptions."""
 
     def __init__(self, max_connections: int = MAX_CONNECTIONS_PER_USER):
         self.max_connections = max(1, int(max_connections))
         self._connections: dict[int, OrderedDict[int, _Connection]] = {}
+        self._topics: dict[str, set[_Connection]] = {}
         self._lock = RLock()
 
     def _snapshot(self, telegram_id: int) -> list[_Connection]:
@@ -101,8 +132,13 @@ class ConnectionManager:
         with self._lock:
             return len(self._connections.get(telegram_id, {}))
 
+    def subscriber_count(self, topic: str) -> int:
+        with self._lock:
+            return len(self._topics.get(topic, ()))
+
     async def connect(self, telegram_id: int, websocket: WebSocket) -> _Connection:
-        connection = _Connection(websocket)
+        connection = _Connection(websocket, telegram_id=telegram_id)
+        connection.idle.set()
         evicted: list[_Connection] = []
         with self._lock:
             sockets = self._connections.setdefault(telegram_id, OrderedDict())
@@ -113,17 +149,59 @@ class ConnectionManager:
             if not sockets:
                 self._connections.pop(telegram_id, None)
         for old in evicted:
+            self._forget(old)
             await self._safe_close(old, code=1013, reason="Слишком много подключений")
         return connection
+
+    def _forget(self, connection: _Connection) -> None:
+        """Убрать соединение из тем, очистить очередь и остановить задачу записи."""
+        with self._lock:
+            connection.closed = True
+            for topic in connection.topics:
+                subs = self._topics.get(topic)
+                if subs is not None:
+                    subs.discard(connection)
+                    if not subs:
+                        self._topics.pop(topic, None)
+            connection.topics.clear()
+            connection.queue.clear()
+        connection.idle.set()
+        connection.wakeup.set()
+        writer = connection.writer
+        if writer is not None and writer is not asyncio.current_task() and not writer.done():
+            writer.cancel()
 
     async def disconnect(self, telegram_id: int, connection: _Connection) -> None:
         with self._lock:
             sockets = self._connections.get(telegram_id)
-            if sockets is None:
-                return
-            sockets.pop(id(connection), None)
-            if not sockets:
-                self._connections.pop(telegram_id, None)
+            if sockets is not None:
+                sockets.pop(id(connection), None)
+                if not sockets:
+                    self._connections.pop(telegram_id, None)
+        self._forget(connection)
+
+    def set_topics(self, connection: _Connection, topics) -> list[str]:
+        """Заменить набор тем соединения (шаг 23). Неизвестные темы молча отбрасываются,
+        больше MAX_TOPICS_PER_CONNECTION — лишние тоже. Возвращает принятые темы."""
+        wanted: list[str] = []
+        for topic in topics:
+            if isinstance(topic, str) and topic in ALLOWED_TOPICS and topic not in wanted:
+                wanted.append(topic)
+            if len(wanted) >= MAX_TOPICS_PER_CONNECTION:
+                break
+        with self._lock:
+            if connection.closed:
+                return []
+            for topic in connection.topics - set(wanted):
+                subs = self._topics.get(topic)
+                if subs is not None:
+                    subs.discard(connection)
+                    if not subs:
+                        self._topics.pop(topic, None)
+            for topic in wanted:
+                self._topics.setdefault(topic, set()).add(connection)
+            connection.topics = set(wanted)
+        return wanted
 
     async def _safe_close(self, connection: _Connection, code: int, reason: str) -> None:
         try:
@@ -135,23 +213,70 @@ class ConnectionManager:
             pass
 
     async def send_hello(self, telegram_id: int, connection: _Connection, message: dict) -> bool:
-        """Send the snapshot before queued events so a just-authenticated socket is ordered."""
+        """Send the snapshot before queued events so a just-authenticated socket is ordered.
+        Шаг 23: события, пришедшие до снимка, ждут в очереди; после снимка запускается задача записи."""
         try:
             async with connection.send_lock:
                 await asyncio.wait_for(connection.websocket.send_json(message), SEND_TIMEOUT_SECONDS)
-                while True:
-                    with self._lock:
-                        if connection.pending:
-                            pending = list(connection.pending)
-                            connection.pending.clear()
-                        else:
-                            connection.ready = True
-                            return True
-                    for event in pending:
-                        await asyncio.wait_for(connection.websocket.send_json(event), SEND_TIMEOUT_SECONDS)
         except Exception:
             await self.disconnect(telegram_id, connection)
             return False
+        with self._lock:
+            if connection.closed:
+                return False
+            connection.ready = True
+            connection.writer = asyncio.create_task(self._writer(connection))
+        return True
+
+    async def _writer(self, connection: _Connection) -> None:
+        """Задача записи соединения: шлёт очередь по порядку; ошибка или таймаут — закрытие 1011."""
+        try:
+            while not connection.closed:
+                with self._lock:
+                    message = connection.queue.popleft() if connection.queue else None
+                    if message is None:
+                        connection.idle.set()
+                        connection.wakeup.clear()
+                if message is None:
+                    await connection.wakeup.wait()
+                    continue
+                if not await self.send(connection, message):
+                    await self.disconnect(connection.telegram_id, connection)
+                    await self._safe_close(connection, 1011, "Ошибка доставки события")
+                    return
+        except asyncio.CancelledError:
+            pass
+        finally:
+            connection.idle.set()
+
+    def _enqueue(self, connection: _Connection, message: dict) -> bool:
+        """Положить сообщение в очередь соединения; False — очередь переполнена."""
+        with self._lock:
+            if connection.closed:
+                return True
+            if len(connection.queue) >= MAX_PENDING_EVENTS:
+                return False
+            connection.queue.append(message)
+            connection.idle.clear()
+            connection.wakeup.set()
+        return True
+
+    async def _deliver(self, connections: list[_Connection], message: dict) -> None:
+        overflow = [c for c in connections if not self._enqueue(c, message)]
+        for connection in overflow:
+            await self.disconnect(connection.telegram_id, connection)
+            await self._safe_close(connection, 1013, "Слишком много событий")
+
+    async def drain(self, timeout: float = 2.0) -> None:
+        """Дождаться, пока очереди готовых соединений опустеют (для тестов и остановки)."""
+        with self._lock:
+            live = [c for sockets in self._connections.values() for c in sockets.values()
+                    if c.ready and not c.closed]
+        if live:
+            try:
+                await asyncio.wait_for(asyncio.gather(*(c.idle.wait() for c in live)), timeout)
+            except asyncio.TimeoutError:
+                pass
 
     async def send(self, connection: _Connection, message: dict) -> bool:
         async def send_locked() -> None:
@@ -168,34 +293,25 @@ class ConnectionManager:
         """Best-effort personal delivery. A failed socket is removed without affecting peers."""
         try:
             message = event_message(event_type, payload)
-            ready: list[_Connection] = []
-            overflow: list[_Connection] = []
-            with self._lock:
-                for connection in self._connections.get(telegram_id, {}).values():
-                    if connection.ready:
-                        ready.append(connection)
-                    elif len(connection.pending) < MAX_PENDING_EVENTS:
-                        connection.pending.append(message)
-                    else:
-                        overflow.append(connection)
-            for connection in overflow:
-                await self.disconnect(telegram_id, connection)
-                await self._safe_close(connection, 1013, "Слишком много событий")
-            results = await asyncio.gather(
-                *(self.send(connection, message) for connection in ready),
-                return_exceptions=True,
-            )
-            for connection, result in zip(ready, results):
-                if result is not True:
-                    await self.disconnect(telegram_id, connection)
-                    await self._safe_close(connection, 1011, "Ошибка доставки события")
+            await self._deliver(self._snapshot(telegram_id), message)
         except Exception:
             log.exception("Не удалось отправить WebSocket-событие %s пользователю %s", event_type, telegram_id)
+
+    async def broadcast(self, topic: str, message: dict) -> None:
+        """Сообщение всем подписчикам темы (шаг 23); только в очереди, без ожидания сети."""
+        try:
+            with self._lock:
+                connections = list(self._topics.get(topic, ()))
+            await self._deliver(connections, message)
+        except Exception:
+            log.exception("Не удалось разослать WebSocket-сообщение теме %s", topic)
 
     async def close_all(self) -> None:
         with self._lock:
             connections = [conn for sockets in self._connections.values() for conn in sockets.values()]
             self._connections.clear()
+        for conn in connections:
+            self._forget(conn)
         await asyncio.gather(
             *(self._safe_close(conn, 1001, "Сервер останавливается") for conn in connections),
             return_exceptions=True,
@@ -276,6 +392,79 @@ async def publish_dm_read(telegram_id: int, user_id: int, counts: dict) -> None:
     await publish(telegram_id, "dm_read", dm_read_payload(user_id, counts))
 
 
+class ChatBatcher:
+    """Копит живые сообщения и удаления комнат чата и раз в window секунд шлёт подписчикам темы
+    одну пачку chat_batch (шаг 23): при потоке сообщений у клиента не больше ~4 пачек в секунду."""
+
+    def __init__(self, mgr: ConnectionManager, window: float = cc.CHAT_BATCH_WINDOW_SECONDS,
+                 max_items: int = cc.CHAT_BATCH_MAX):
+        self.manager = mgr
+        self.window = window
+        self.max_items = max_items
+        self._buffers: dict[str, dict] = {}
+        self._tasks: dict[str, asyncio.Task] = {}
+
+    def add(self, room: str, message: dict | None = None, deleted: str | None = None) -> None:
+        buf = self._buffers.setdefault(room, {"messages": [], "deleted": []})
+        if message is not None:
+            buf["messages"].append(message)
+        if deleted is not None:
+            buf["deleted"].append(deleted)
+        if room not in self._tasks:
+            self._tasks[room] = asyncio.create_task(self._flush_later(room))
+
+    async def _flush_later(self, room: str) -> None:
+        try:
+            await asyncio.sleep(self.window)
+        finally:
+            self._tasks.pop(room, None)
+        await self.flush(room)
+
+    async def flush(self, room: str) -> None:
+        buf = self._buffers.pop(room, None)
+        if not buf or (not buf["messages"] and not buf["deleted"]):
+            return
+        if self.manager.subscriber_count(cc.topic(room)) == 0:
+            return
+        msgs = buf["messages"]
+        message = chat_batch_message(room, msgs[:self.max_items], buf["deleted"][:cc.CHAT_BATCH_DELETED_MAX],
+                                     more=len(msgs) > self.max_items)
+        await self.manager.broadcast(cc.topic(room), message)
+
+    async def flush_all(self) -> None:
+        for task in list(self._tasks.values()):
+            task.cancel()
+        self._tasks.clear()
+        for room in list(self._buffers):
+            await self.flush(room)
+
+
+chat_batcher = ChatBatcher(manager)
+
+
+def publish_chat_message(room: str, message: dict) -> None:
+    """Новое сообщение чата (после commit): попадёт в ближайшую пачку chat_batch."""
+    try:
+        chat_batcher.add(room, message=message)
+    except Exception:
+        log.exception("Не удалось поставить сообщение чата в пачку")
+
+
+def publish_chat_deleted(room: str, message_id: str) -> None:
+    """Админ удалил сообщение (после commit): id попадёт в ближайшую пачку chat_batch."""
+    try:
+        chat_batcher.add(room, deleted=message_id)
+    except Exception:
+        log.exception("Не удалось поставить удаление сообщения чата в пачку")
+
+
+async def publish_chat_settings(settings: dict) -> None:
+    """Новые настройки чата — сразу всем, у кого открыт чат (любая комната)."""
+    message = chat_settings_message(settings)
+    for topic in cc.CHAT_TOPICS:
+        await manager.broadcast(topic, message)
+
+
 async def build_hello(telegram_user: dict) -> dict:
     """Use the same profile and trade-summary DTO fields as their HTTP endpoints.
     Шаг 21: плюс непрочитанные личные сообщения dm_unread_threads / dm_unread_messages."""
@@ -322,7 +511,7 @@ async def _close_websocket(websocket: WebSocket, code: int, reason: str) -> None
 
 
 async def serve_websocket(websocket: WebSocket) -> None:
-    """Authenticate the first frame, send a private snapshot, then accept ping only."""
+    """Authenticate the first frame, send a private snapshot, then accept ping and sub (шаг 23)."""
     origin = websocket.headers.get("origin")
     if _origin_mismatch(origin):
         # Telegram WebView Origin varies across clients; valid initData remains authoritative.
@@ -389,8 +578,17 @@ async def serve_websocket(websocket: WebSocket) -> None:
                 message = json.loads(raw)
             except (json.JSONDecodeError, TypeError):
                 message = None
-            if not isinstance(message, dict) or message.get("type") != "ping":
-                await _close_websocket(websocket, 1008, "Поддерживается только ping")
+            mtype = message.get("type") if isinstance(message, dict) else None
+            if mtype == "sub" and isinstance(message.get("topics"), list):
+                # Шаг 23: набор тем заменяется целиком; [] — отписка от всех
+                accepted = manager.set_topics(connection, message["topics"][:MAX_TOPICS_PER_CONNECTION * 4])
+                if not await manager.send(connection, {"type": "subbed", "topics": accepted}):
+                    await manager.disconnect(telegram_id, connection)
+                    await manager._safe_close(connection, 1011, "Ошибка отправки ответа")
+                    return
+                continue
+            if mtype != "ping":
+                await _close_websocket(websocket, 1008, "Поддерживаются только ping и sub")
                 return
             if not await manager.send(connection, {"type": "pong"}):
                 await manager.disconnect(telegram_id, connection)
@@ -407,4 +605,5 @@ async def serve_websocket(websocket: WebSocket) -> None:
 
 
 async def shutdown() -> None:
+    await chat_batcher.flush_all()
     await manager.close_all()

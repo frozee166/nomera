@@ -98,6 +98,22 @@ def look_fields(doc: dict | None) -> dict:
     return {"avatar": look["avatar"] if look else None, "look": look}
 
 
+# Проекция users для player_card: ник, XP (уровень) и вид игрока
+CARD_FIELDS = {"telegram_id": 1, "nickname": 1, "xp": 1, **LOOK_FIELDS}
+
+
+def player_card(user: dict | None, now=None, user_id: int | None = None) -> dict:
+    """Карточка игрока в ленте сообщений (личные сообщения — шаг 21, общий чат — шаг 23):
+    id, ник, вид (look_fields), уровень и VIP. Прочие поля профиля не раскрываются.
+    Игрока нет (удалён) — карточка с ником None и видом по умолчанию для user_id."""
+    if user is None:
+        return {"id": user_id, "nickname": None, "avatar": None, "look": None, "level": None, "vip": False}
+    from routes.profile import level_info   # лениво: routes.profile импортирует этот модуль
+    xp = max(0, int(user.get("xp", 0) or 0))
+    return {"id": user["telegram_id"], "nickname": user.get("nickname"),
+            **look_fields(user), "level": level_info(xp)["level"], "vip": is_vip_active(user, now)}
+
+
 async def load_people(users, ids) -> dict:
     """Игроки для карточек с видом: {telegram_id: документ с ником и LOOK_FIELDS}.
     users — коллекция users (вызывающий передаёт get_users())."""

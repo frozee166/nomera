@@ -29,6 +29,7 @@ from cars_data import public_views  # noqa: E402  (тот же формат view
 from services import plate_notes  # noqa: E402  (шаг 18З: описание номера, чистая функция и data-файл)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dm_stand  # noqa: E402  (шаг 21: моки /api/dm, /api/blocks, /api/reports)
+import chat_stand  # noqa: E402  (шаг 23: моки /api/chat, /api/admin/chat, жалобы kind=chat)
 
 
 def with_note(row: dict) -> dict:
@@ -1008,6 +1009,15 @@ class PreviewHandler(BaseHTTPRequestHandler):
             value = ""
         return frozenset(v for v in value.split(",") if v in dm_stand.DM_VARIANTS)
 
+    def _cookie_chat(self) -> frozenset:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+            value = cookie.get("preview_chat").value if cookie.get("preview_chat") else ""
+        except Exception:
+            value = ""
+        return frozenset(v for v in value.split(",") if v in chat_stand.CHAT_VARIANTS)
+
     def _cookie_cos(self) -> frozenset:
         cookie = SimpleCookie()
         try:
@@ -1138,6 +1148,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", f"preview_dm={dm}; Path=/; HttpOnly; SameSite=Lax")
         else:
             self.send_header("Set-Cookie", "preview_dm=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
+        chat = ",".join(v for v in query.get("chat", [""])[0].split(",") if v in chat_stand.CHAT_VARIANTS)
+        if chat:   # шаг 23: варианты общего чата; без chat= сбрасываются
+            self.send_header("Set-Cookie", f"preview_chat={chat}; Path=/; HttpOnly; SameSite=Lax")
+        else:
+            self.send_header("Set-Cookie", "preview_chat=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         if self.command != "HEAD":
@@ -1293,6 +1308,19 @@ class PreviewHandler(BaseHTTPRequestHandler):
             # шаг 20: вид игрока (аватар и надетый тег), как look в /api/me
             # шаг 22: и надетая тема; VIP закончился — VIP-тег и VIP-тема не показываются
             own["look"] = own_look(own["avatar"], preview_state.get("cos_equipped"), bool(own.get("is_vip")))
+
+        if chat_stand.is_chat_path(path, body):
+            # шаг 23: состояние чата своё у сценария и набора вариантов; admin из ?cos= тоже даёт админку чата
+            chat_vars = self._cookie_chat() | ({"admin"} if "admin" in cos else set())
+            key = scenario if not chat_vars else f"{scenario}|{','.join(sorted(chat_vars))}"
+            long_nick = {"id": PLAYER_ID + 990, "nickname": "ОченьДлинныйНик7", "avatar": "crown", "level": 41,
+                         "look": look_of("crown", "tag_collector"), "is_vip": True}
+            people = [long_nick, *(p for p in players(12) if not p["is_me"])]
+            me_card = {"id": PLAYER_ID, "nickname": own["nickname"], "avatar": own["avatar"],
+                       "look": own.get("look"), "level": own.get("level", 12), "is_vip": bool(own.get("is_vip"))}
+            st = chat_stand.state_for(key, scenario, frozenset(chat_vars), people, me_card)
+            status, data = chat_stand.handle(method, path, q, body, st, {"id": PLAYER_ID})
+            return self._json(data, status)
 
         if path.split("/")[0] in ("dm", "blocks", "reports"):
             dm_vars = self._cookie_dm()   # шаг 21: состояние DM своё у сценария и набора вариантов

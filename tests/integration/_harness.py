@@ -44,15 +44,18 @@ def build_app() -> FastAPI:
     from starlette.exceptions import HTTPException as StarletteHTTPException
 
     import main
-    from routes import admin, blocks, car_market, cars, cosmetics, dm, garage, market, profile, reports, trades
+    from routes import (admin, blocks, car_market, cars, chat, cosmetics, dm, garage, market, profile, reports,
+                        trades)
 
     if not cars_data._loaded:
         cars_data.load()   # каталог машин, как при старте main.py
     if not cosmetics_data._loaded:
         cosmetics_data.load()   # каталог косметики (шаг 20); тест может подменить его своим файлом
     app = FastAPI()
-    for r in (profile, cars, garage, car_market, market, trades, cosmetics, admin, dm, blocks, reports):
+    for r in (profile, cars, garage, car_market, market, trades, cosmetics, admin, dm, blocks, reports, chat):
         app.include_router(r.router)
+    app.include_router(reports.admin_router)
+    app.include_router(chat.admin_router)   # шаг 23: модерация чата
     # Формат ошибок как в main.py: {"error", "code", ...} (шаг 21 проверяет машинные коды DM)
     app.add_exception_handler(StarletteHTTPException, main.http_error_handler)
     app.state.bot = None   # без Telegram-уведомлений; тест DM подставляет свой поддельный бот

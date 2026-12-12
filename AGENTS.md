@@ -72,9 +72,9 @@ flowchart LR
 - `region_rules.py`, `regions_data.py`, `regions_table.md` — выбор региона прокрутки, справочник кодов, `region_name`.
 - `plate_rules.py` — единое условие свободного номера (не на рынке, не на машине).
 - `referral.py`, `timeutil.py` (день по Москве).
-- Конфиги: `game_config.py` (мастерская, апгрейдер, топ, склад, профиль, гараж), `market_rules.py`, `car_config.py`, `cars_data.py` (загрузка и проверка каталога), `duel_config.py`, `race_config.py`, `trade_config.py`, `dm_config.py`, `history_config.py` (видимость цен в истории).
+- Конфиги: `game_config.py` (мастерская, апгрейдер, топ, склад, профиль, гараж), `market_rules.py`, `car_config.py`, `cars_data.py` (загрузка и проверка каталога), `duel_config.py`, `race_config.py`, `trade_config.py`, `dm_config.py`, `chat_config.py` (общий чат, шаг 23), `history_config.py` (видимость цен в истории).
 
-`services/`: `cosmetics.py` (вид игрока `public_look`/`LOOK_FIELDS`, доступ и надевание косметики), `vip.py` (`is_vip_active` — единая проверка VIP), `score.py` (очки коллекции), `race.py` (физика), `duel_rules.py`, `trade_rules.py`, `antiskip_rules.py`, `dm_rules.py`, `moderation.py`, `blocks.py` (`is_blocked`, `block_flags`), `likes.py`, `history.py` (`record` внутри транзакции, периоды владения), `car_items.py` (`uid`, `end_car`, `transfer_car`, `fill_missing_uids`), `top_car.py` (машина профиля/топа), `plate_filters.py` (фильтры склада и профиля, шаг 19), `plate_notes.py` (`note_for` — описание номера, шаг 18З), `timing.py` (замер этапов spin/claim), `realtime.py` (`/ws` в памяти одного процесса).
+`services/`: `cosmetics.py` (вид игрока `public_look`/`LOOK_FIELDS`, карточка автора `player_card`, доступ и надевание косметики), `chat_rules.py`, `chat_settings.py` (правила чата и переключатели админа с кешем, шаг 23), `msg_cursor.py` (курсор сообщений DM и чата), `vip.py` (`is_vip_active` — единая проверка VIP), `score.py` (очки коллекции), `race.py` (физика), `duel_rules.py`, `trade_rules.py`, `antiskip_rules.py`, `dm_rules.py`, `moderation.py`, `blocks.py` (`is_blocked`, `block_flags`), `likes.py`, `history.py` (`record` внутри транзакции, периоды владения), `car_items.py` (`uid`, `end_car`, `transfer_car`, `fill_missing_uids`), `top_car.py` (машина профиля/топа), `plate_filters.py` (фильтры склада и профиля, шаг 19), `plate_notes.py` (`note_for` — описание номера, шаг 18З), `timing.py` (замер этапов spin/claim), `realtime.py` (`/ws` в памяти одного процесса).
 
 `routes/` (префикс `/api`):
 
@@ -91,14 +91,15 @@ flowchart LR
 | `workshop.py`, `upgrader.py` | Мастерская и апгрейдер (транзакции, сжигание номеров) |
 | `cars.py`, `garage.py` | Магазин машин; гараж, номер на машине, `POST /api/garage/pin` |
 | `duels.py` | Дуэли (физика — `services/race.py`) |
-| `trades.py`, `blocks.py`, `dm.py`, `reports.py` | Обмены (и подарки), блокировки, личные сообщения, жалобы (+ admin) |
+| `trades.py`, `blocks.py`, `dm.py`, `reports.py` | Обмены (и подарки), блокировки, личные сообщения, жалобы (+ admin; шаг 23 — `kind=chat`) |
+| `chat.py` | Общий чат (шаг 23): `GET /api/chat`, `POST /api/chat/send`, `/read`; админ `/api/admin/chat/*` (settings, delete, mute, user/{id}) |
 | `history.py` | `/api/history/plate|car|car-item|player/…` и `/owners` |
 | `players.py` | `GET /api/players/{id}/plates|cars`, `POST /api/likes` |
 | `cosmetics.py` | Косметика: `GET /api/cosmetics`, `POST /api/cosmetics/buy`, `/equip`, `POST /api/garage/cosmetic/buy`, `POST /api/garage/cosmetic` |
 | `top.py` | Топ, `/api/top/me`, `/api/top/search`, `/api/top/player/{id}`, `/api/top/plates` |
 | `info.py`, `admin.py` | Правила и шансы; тестовая админка (`ADMIN_TG_IDS`, не-админу 404) |
 
-WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_data":…}`, затем `hello`; события `balance`, `trade_incoming`, `trade_update`, `market_sold`, `dm_message`, `dm_read` (шаг 21; в `hello` — `dm_unread_*`). Уведомления — только после commit; менеджер в памяти одного процесса (при нескольких worker нужен Redis pub/sub). Подробнее: docs/api.md.
+WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_data":…}`, затем `hello`; события `balance`, `trade_incoming`, `trade_update`, `market_sold`, `dm_message`, `dm_read` (шаг 21; в `hello` — `dm_unread_*`); шаг 23 — подписка на темы `{"type":"sub","topics":["chat:global"]}` → `subbed`, пачки `chat_batch` подписчикам и `chat_settings` всем; у каждого соединения своя очередь (переполнение — 1013). Уведомления — только после commit; менеджер в памяти одного процесса (при нескольких worker нужен Redis pub/sub). Подробнее: docs/api.md.
 
 ## Frontend
 
@@ -120,7 +121,7 @@ WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_da
 
 ## Данные и механики (кратко)
 
-- MongoDB: основные коллекции `users`, `plates`, `plate_reservations`, `transactions`, `listings`, `sales`, `favorites`, `garage`, `car_listings`, `trades`, `blocks`, `dm_threads`, `dm_messages`, `reports`, `likes`, `history_events`, `user_cosmetics`, `daily_tasks`, `pending_refs`, `duels`, `upgrade_log`, `admin_log`. Фактический список индексов — `db.py`. Подробнее: docs/mongodb.md.
+- MongoDB: основные коллекции `users`, `plates`, `plate_reservations`, `transactions`, `listings`, `sales`, `favorites`, `garage`, `car_listings`, `trades`, `blocks`, `dm_threads`, `dm_messages`, `chat_messages`, `admin_settings`, `reports`, `likes`, `history_events`, `user_cosmetics`, `daily_tasks`, `pending_refs`, `duels`, `upgrade_log`, `admin_log`. Фактический список индексов — `db.py`. Подробнее: docs/mongodb.md.
 - Номер: уникален по `(country, key)`, публичный id `страна:ключ`, `owner_id` — Telegram ID; `source`, `listed`, `installed_on`, `pinned_at`, `likes`. Прокрутка кладёт pending в `users.pending_spin`, в склад номер попадает только через claim. Подробнее: docs/spin.md, docs/economy.md.
 - Описание номера (шаг 18З): поле `note` считает сервер на лету (`services/plate_notes.note_for`, тексты — только `data/plate_notes.json`) и кладёт только в склад, номера игрока, рынок номеров, поиск номера и историю номера; в выборе номеров и компактных видах его нет. Клиент показывает его через `plateNote` (`plate.js`, класс `.pl-note`): на карточках — до 2 строк, в окне покупки, истории и поиске — целиком. Подробнее: docs/economy.md, docs/frontend.md.
 - Машина: запись `garage` с постоянным `uid`; одна модель на игрока; смена владельца — только `car_items.transfer_car`, конец «жизни» — `car_items.end_car`. Подробнее: docs/cars.md.
@@ -150,7 +151,8 @@ WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_da
 - Каталог машин участвует в магазине, рендере, гараже и физике дуэлей: меняйте JSON вместе с проверками `cars_data.py`.
 - Обмен не резервирует номера и лавры до принятия; не вводите резервацию без согласования market, garage, workshop, upgrader и всех мест с `free_plate_filter()`.
 - Блокировки проверяются в обе стороны для DM, обменов и лайков; accept обмена перепроверяет блок внутри транзакции.
-- `dm_messages` истекают по TTL; новые поля `users` читаются с безопасными значениями по умолчанию.
+- `dm_messages` и `chat_messages` (7 дней) истекают по TTL; новые поля `users` читаются с безопасными значениями по умолчанию.
+- Чат (шаг 23): блокировка скрывает сообщения только у того, кто заблокировал (фильтр на сервере); мут `chat_muted_until` — только чат, `muted_until` — чат и DM; темп и «только чтение» — только сервер (`services/chat_rules.py`, `admin_settings`); живые события чата — после commit, пачками.
 - Снимок жалобы на диалог — приватный текст: только через скрытый admin API.
 - Обмены: API `routes/trades.py`, UI `static/js/trades.js`; при изменениях согласуйте `api.js`, `plate-picker.js`, профиль и ошибки.
 - `/ws` рассчитан на один процесс; источник истины — MongoDB, `hello` даёт снимок при переподключении.

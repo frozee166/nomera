@@ -18,7 +18,6 @@ import issuing as iss
 from auth import get_current_user
 from db import get_dm_messages, get_dm_threads, get_users
 from services import blocks, cosmetics, dm_rules as rules, realtime
-from services.vip import is_vip_active
 from timeutil import moscow_day
 
 log = logging.getLogger("nomer-club.dm")
@@ -125,12 +124,8 @@ def _public_message(doc: dict, uid: int) -> dict:
 
 
 def _user_card(user: dict, now: datetime) -> dict:
-    is_vip = is_vip_active(user, now)   # шаг 20: общая проверка (services/vip.py) вместо своей копии
-    xp = max(0, int(user.get("xp", 0) or 0))
-    # Уровень хранится как вычисляемая характеристика; не раскрываем прочие поля профиля.
-    from routes.profile import level_info
-    return {"id": user["telegram_id"], "nickname": user.get("nickname"),
-            **cosmetics.look_fields(user), "level": level_info(xp)["level"], "vip": is_vip}
+    # Шаг 23: общая карточка игрока с чатом (services/cosmetics.player_card)
+    return cosmetics.player_card(user, now)
 
 
 def _iso(value):
