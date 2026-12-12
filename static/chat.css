@@ -1,0 +1,127 @@
+/* Общий чат (шаг 23, фаза 3): слой .ch-layer, лента, разделители, плашки, меню сообщения, окна админа.
+   Классы ставит static/js/chat.js динамически: .me/.them, .head, .sending/.failed, .over, .kb, .gone, .del,
+   .chat_read_only/.chat_muted/.chat_level/.chat_new_account, body.ch-open — не удалять как «неиспользуемые».
+   Общие с личными сообщениями классы меню и жалобы (.dm-menu, .dm-mi, .dm-report, .dm-reason…) — в dm.css. */
+
+body.ch-open .nav{display:none}
+body.ch-open{overflow:hidden}
+.ch-layer{position:fixed;left:0;right:0;top:0;height:100vh;height:100dvh;z-index:50;display:flex;flex-direction:column;
+  background:radial-gradient(120% 36% at 50% 0,var(--bg-glow) 0,var(--bg) 72%) var(--bg);animation:tabIn .2s ease}
+.ch-head{flex:none;display:flex;align-items:center;gap:10px;padding:calc(var(--top) + 8px) 10px 8px;border-bottom:1px solid var(--border);background:var(--bg-2)}
+.ch-back{flex:none;width:38px;height:38px;display:grid;place-items:center;border-radius:var(--radius-control);color:var(--gold);background:var(--card);border:1px solid var(--border)}
+.ch-back svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.ch-title{min-width:0;display:grid;gap:1px}
+.ch-title b{font-size:16px;font-weight:800;color:var(--text)}
+.ch-title small{font-size:11px;color:var(--text-dim)}
+
+.ch-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:8px 10px 10px}
+.ch-msgs{display:flex;flex-direction:column;gap:3px;max-width:640px;min-height:100%;margin:0 auto}
+.ch-msgs>:first-child{margin-top:auto}   /* короткая лента прижата к полю ввода */
+.ch-note{align-self:center;margin:6px 0;font-size:11px;color:var(--text-dim)}
+.ch-msgs>.ch-hello{display:flex;flex-direction:column;align-items:center;gap:6px;margin:auto 24px;color:var(--text-dim);font-size:13px;text-align:center;line-height:1.4}
+.ch-hello b{color:var(--text);font-size:15px}
+.ch-hello svg{width:38px;height:38px;stroke:var(--gold);fill:none;stroke-width:1.6;stroke-linejoin:round;margin-bottom:4px}
+.ch-err{margin:30px 4px}
+.ch-err .btn{width:auto;padding:10px 26px;margin-top:6px}
+
+/* Скелет */
+.ch-sk{display:flex;flex-direction:column;gap:12px;padding-top:20px}
+.ch-sk i{display:flex;align-items:flex-end;gap:8px}
+.ch-sk i.me{justify-content:flex-end}
+.ch-sk b,.ch-sk s{display:block;background:linear-gradient(100deg,var(--card) 20%,var(--card-2) 45%,var(--card) 70%);background-size:220% 100%;animation:stash-shimmer 1.35s linear infinite}
+.ch-sk b{flex:none;width:32px;height:32px;border-radius:var(--radius-circle)}
+.ch-sk s{height:44px;width:60%;border-radius:var(--radius-card)}
+.ch-sk i.me b{display:none}
+.ch-sk i.me s{width:42%;height:36px}
+
+/* Разделители дней и непрочитанных */
+.ch-day{align-self:center;margin:10px 0 6px;position:sticky;top:0;z-index:1}
+.ch-day span{display:block;padding:3px 10px;border-radius:var(--radius-badge);background:var(--bg-2);border:1px solid var(--border);font-size:11px;font-weight:700;color:var(--text-dim)}
+.ch-unread{margin:10px -10px 6px;padding:5px 0;text-align:center;background:var(--card);border-top:1px solid var(--gold-dark);border-bottom:1px solid var(--gold-dark)}
+.ch-unread span{font-size:12px;font-weight:800;color:var(--gold)}
+
+/* Сообщение: чужие слева с аватаром, свои справа без аватара */
+.ch-msg{display:flex;align-items:flex-end;gap:7px;min-width:0;max-width:100%}
+.ch-msg.head{margin-top:6px}
+.ch-msg.me{justify-content:flex-end}
+.ch-ava,.ch-ava-gap{flex:none;width:32px;height:32px;align-self:flex-start}
+.ch-ava{border-radius:var(--radius-circle);border:1px solid var(--gold-dark);background:var(--card-2);padding:5px;color:var(--gold);display:grid;place-items:center;overflow:hidden}
+.ch-ava svg{width:100%;height:100%}
+.ch-ava .ava-img{width:calc(100% + 10px);height:calc(100% + 10px);margin:-5px;object-fit:cover;border-radius:var(--radius-circle)}
+.ch-ava:disabled{opacity:.6}
+.ch-body{display:flex;flex-direction:column;min-width:0;max-width:calc(100% - 39px)}
+.ch-msg.me .ch-body{align-items:flex-end;max-width:82%}
+.ch-msg.them .ch-body{align-items:flex-start;max-width:min(82%,calc(100% - 39px))}
+.ch-bub{position:relative;max-width:100%;min-width:0;padding:7px 11px 6px;border-radius:var(--radius-card);font-size:14.5px;line-height:1.38;
+  white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;cursor:default}
+.ch-msg.them .ch-bub{background:var(--card);border:1px solid var(--border)}
+.ch-msg.them.head .ch-bub{border-top-left-radius:var(--radius-6px)}
+.ch-msg.me .ch-bub{background:var(--ok);border:1px solid var(--gold-dark);border-bottom-right-radius:var(--radius-6px)}
+.ch-who{display:flex;max-width:100%;min-width:0;margin:0 0 2px;padding:0;color:var(--gold);text-align:left;font-size:13px}
+.ch-who:disabled{color:var(--text-dim)}
+.ch-nick{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+.ch-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800}
+.ch-nm.gone{color:var(--text-dim);font-weight:700;font-style:italic}
+.ch-nick .tp-vip,.ch-nick .tag-chip{flex:none}
+.ch-nick .tag-chip{max-width:7em}
+.ch-meta{float:right;display:inline-flex;gap:6px;margin:6px 0 -2px 10px;font-size:10.5px;color:var(--text-dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ch-msg.sending .ch-bub{opacity:.7}
+.ch-msg.failed .ch-bub{border-color:var(--danger)}
+.ch-st.fail{color:#e39a92;font-weight:700}
+.ch-retry{margin-top:3px;padding:3px 8px;font-size:12px;font-weight:800;color:var(--gold)}
+
+.ch-new{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--ch-foot-h,72px) + 10px);z-index:2;padding:8px 14px;white-space:nowrap;
+  border-radius:var(--radius-badge);background:var(--card-2);border:1px solid var(--gold-dark);color:var(--gold);font-weight:800;font-size:12.5px;box-shadow:0 6px 18px #0008}
+.ch-new[hidden]{display:none}
+
+/* Низ: поле ввода или плашка */
+.ch-foot{flex:none;padding:8px 10px calc(var(--bot) + 8px);border-top:1px solid var(--border);background:var(--bg-2)}
+.ch-layer.kb .ch-foot{padding-bottom:8px}   /* клавиатура открыта: системный отступ снизу не нужен */
+.ch-comp{display:flex;align-items:flex-end;gap:8px;max-width:640px;margin:0 auto}
+.ch-comp textarea{flex:1;min-width:0;resize:none;display:block;max-height:calc(1.4em * 5 + 20px);min-height:42px;padding:10px 12px;overflow-y:auto;
+  border-radius:var(--radius-control);border:1px solid var(--border);background:var(--bg);color:var(--text);font:600 15px/1.4 var(--font-ui);outline:0}
+.ch-comp textarea:focus{border-color:var(--gold)}
+.ch-send{flex:none;width:42px;height:42px;display:grid;place-items:center;border-radius:var(--radius-control);background:var(--gold);color:#171711;transition:.15s}
+.ch-send svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round}
+.ch-send:disabled{opacity:.4}
+.ch-send:active:not(:disabled){transform:scale(.94)}
+.ch-err-t{max-width:640px;margin:0 auto 6px;padding:7px 10px;border-radius:var(--radius-sm);background:#3a2422;border:1px solid var(--danger);color:#f0c8c2;font-size:12.5px;line-height:1.35}
+.ch-err-t[hidden],.ch-slow[hidden],.ch-count[hidden]{display:none}
+.ch-under{display:flex;justify-content:space-between;gap:10px;max-width:640px;margin:0 auto}
+.ch-under:has(> [hidden]:first-child + [hidden]){display:none}
+.ch-slow{margin-top:5px;font-size:11.5px;font-weight:700;color:var(--gold);font-variant-numeric:tabular-nums}
+.ch-count{margin:5px 0 0 auto;font-size:11px;color:var(--text-dim);font-variant-numeric:tabular-nums}
+.ch-count.over{color:#e39a92;font-weight:800}
+.ch-plate{max-width:640px;margin:0 auto;display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 12px;text-align:center;
+  border-radius:var(--radius-card);background:var(--card);border:1px solid var(--border);font-size:14px}
+.ch-plate small{font-size:12px;color:var(--text-dim)}
+.ch-plate.chat_muted{border-color:var(--danger)}
+.ch-plate.chat_read_only{border-color:var(--gold-dark)}
+
+/* Меню сообщения и окна админа (основа — .dm-menu/.dm-report из dm.css) */
+.ch-quote{margin:6px 0 0;padding:6px 9px;border-left:2px solid var(--gold-dark);border-radius:var(--radius-sm);background:var(--bg-2);
+  font-size:12.5px;line-height:1.35;color:var(--text-dim);overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.ch-quote.r{margin:0 0 12px}
+.ch-adm-cap{margin:6px 8px 2px;padding-top:8px;border-top:1px solid var(--border);font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--text-dim)}
+.ch-mute .dm-menu-who{border:0;margin:0 0 10px;padding:0}
+.ch-hours{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ch-hours .btn{margin:0;padding:11px 4px}
+.ch-mute .btn.ghost{margin-top:8px}
+.ch-u-who{display:grid;gap:4px;padding:0 2px 10px;border-bottom:1px solid var(--border);margin-bottom:8px}
+.ch-u-who small{font-size:12px;color:var(--text-dim)}
+.ch-u-body{display:grid;gap:6px}
+.ch-u-row{display:grid;gap:3px;padding:9px 11px;border-radius:var(--radius-card);background:var(--card);border:1px solid var(--border);font-size:13.5px;overflow-wrap:anywhere}
+.ch-u-row time{font-size:11px;color:var(--text-dim)}
+.ch-u-row.del{opacity:.6;border-style:dashed}
+.ch-u-row small{font-size:11px;font-weight:800;color:#e39a92}
+.ch-u-more{margin:10px 0 calc(var(--bot) + 12px)}
+
+/* Карточка «Чат» в тестовой админке */
+.ad-chat-row{display:flex;align-items:center;gap:10px;padding:8px 0}
+.ad-chat-row+.ad-chat-row{border-top:1px solid var(--border)}
+.ad-chat-row>span,.ad-chat-row>label{flex:1;min-width:0;display:grid;gap:2px;margin:0}
+.ad-chat-row b{font-size:14px;color:var(--text)}
+.ad-chat-row small{font-size:12px;color:var(--text-dim);font-weight:600}
+.ad-chat-row input[type=number]{flex:none;width:76px;margin:0;text-align:center}
+
+@media(prefers-reduced-motion:reduce){.ch-sk b,.ch-sk s{animation:none}.ch-layer{animation:none}}

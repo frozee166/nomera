@@ -1332,7 +1332,13 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 found = next((p for p in players(200) if str(p["id"]) == str(target) and not p["is_me"]), None)
                 if found:
                     dm_stand.add_person(st, found)
+            if path == "blocks" and method == "POST":   # шаг 23: блок автора из меню сообщения общего чата
+                card = chat_stand.person((body or {}).get("user_id"))
+                if card:
+                    dm_stand.add_person(st, {**card, "is_vip": card["vip"]})
             status, data = dm_stand.handle(method, path, q, body, st, {"id": PLAYER_ID}, "muted" in dm_vars)
+            if status == 200 and (path == "blocks" and method == "POST" or path.startswith("blocks/") and method == "DELETE"):
+                chat_stand.set_block(data.get("user_id"), method == "POST")   # шаг 23: блок скрывает автора и в чате
             return self._json(data, status)
 
         get_paths = {"me", "cosmetics", "info/odds", "spin/status", "antiskip", "inventory", "market/listings", "market/my", "market/history",

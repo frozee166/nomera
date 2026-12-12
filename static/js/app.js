@@ -28,6 +28,7 @@ import { openPlayerProfile, openMyProfile } from './player-profile.js';
 import './car-market.js';   // рынок машин: слушает событие 'carmarket' (шаг 18В)
 import { startRealtime } from './realtime.js';
 import { openDm, closeDm, backDm } from './dm.js';   // личные сообщения (шаг 21)
+import { openChat, closeChat } from './chat.js';   // общий чат (шаг 23)
 
 // ВАЖНО: адрес запроса профиля. Должен совпадать с тем, что уже есть на бэкенде (см. «Проверь» в ответе).
 const ME_URL = '/api/me';
@@ -123,7 +124,8 @@ function showTab(name, silent = false) {
 const SCREENS = { bonuses: { open: openBonuses, close: closeBonuses }, friends: { open: openFriends }, trades: { open: openTrades, close: closeTrades }, workshop: { open: openWorkshop, close: closeWorkshop }, upgrader: { open: openUpgrader, close: closeUpgrader }, odds: { open: openOdds, close: closeOdds },
   carshop: { open: openCarShop, close: closeCarShop }, garage: { open: openGarage, close: closeGarage }, duels: { open: openDuels, close: closeDuels },
   looks: { open: openLooks, close: closeLooks }, admin: { open: openAdmin, close: closeAdmin },
-  dm: { open: openDm, close: closeDm, back: backDm } };   // «Сообщения» (шаг 21): back закрывает диалог, затем экран
+  dm: { open: openDm, close: closeDm, back: backDm },   // «Сообщения» (шаг 21): back закрывает диалог, затем экран
+  chat: { open: openChat, close: closeChat } };        // «Чат» (шаг 23): полноэкранный слой, «Назад» закрывает экран
 let sub = null, subBack = null;   // subBack: куда вернуть «Назад» (шаг 17Б: гараж из своего профиля -> профиль)
 function openScreen(detail) {
   const name = typeof detail === 'string' ? detail : detail?.name;
@@ -202,7 +204,8 @@ $('#nav').onclick = (e) => {
   if (b.dataset.tab === 'more' && cur === 'more' && sub) closeScreen();   // повторное нажатие на «Ещё» = к списку разделов
   else showTab(b.dataset.tab);
 };
-document.addEventListener('screen', (e) => openScreen(e.detail));   // из сетки «Все разделы»
+document.addEventListener('screen', (e) => openScreen(e.detail));
+document.addEventListener('screen-back', () => closeScreen(true));   // кнопка «Назад» в своей шапке экрана (чат, шаг 23)   // из сетки «Все разделы»
 // Системная «Назад»: сначала закрываем окно выбора номеров (без изменений), затем окна машин, иначе выходим из экрана
 /* Ник-ссылка (api.js nickLink, шаг 17): открывает профиль игрока. Фаза захвата: строка или карточка
    под ником своё действие не выполняет. Enter/пробел — для клавиатуры. */

@@ -2,7 +2,9 @@
    API: GET /api/admin/me, POST /api/admin/laurels, POST /api/admin/car/grant, POST /api/admin/car/remove,
         POST /api/admin/duels/reset, GET /api/cars?page=,
         косметика (шаг 20): GET /api/cosmetics (список предметов), POST /api/admin/cosmetic/grant|remove
-        {user_id, item_id, uid?} — игроку по id (пусто — себе); для косметики машины нужен uid машины игрока. */
+        {user_id, item_id, uid?} — игроку по id (пусто — себе); для косметики машины нужен uid машины игрока.
+   Чат (шаг 23): GET|POST /api/admin/chat/settings {read_only?, slow_seconds?} — применяется сразу, всем приходит
+        событие chat_settings; каждое изменение пишется в журнал админа на сервере. */
 import { $, api, esc, laurel, toast, haptic } from './api.js';
 import { applySpin, setAdmin, state } from './profile.js';
 import { emitChanged } from './market.js';
@@ -66,6 +68,16 @@ export function openAdmin(box) {
       <p class="sub-p ad-note">Изъятие не возвращает лавры; надетый предмет снимается.</p>
     </div>
 
+    <div class="card ad-sec" id="ad-chat">
+      <div class="sec-head">Чат</div>
+      <div class="ad-chat-row"><span><b>Только чтение</b><small>Игроки читают, но не пишут</small></span>
+        <label class="tr-switch"><input id="ad-chat-ro" type="checkbox" disabled aria-label="Только чтение"><i></i></label></div>
+      <div class="ad-chat-row"><label for="ad-chat-slow"><b>Пауза, секунды</b><small id="ad-chat-hint">Между сообщениями одного игрока</small></label>
+        <input id="ad-chat-slow" type="number" inputmode="numeric" min="0" step="1" disabled>
+        <button class="btn ad-btn" type="button" data-act data-chat-slow disabled>Сохранить</button></div>
+      <p class="sub-p ad-note" id="ad-chat-err" hidden></p>
+    </div>
+
     <div class="card ad-sec">
       <div class="sec-head">Дуэли</div>
       <button class="btn" data-act data-reset>Сбросить лимит атак</button>
@@ -75,8 +87,51 @@ export function openAdmin(box) {
   $('#ad-list', box).innerHTML = '<div class="loader">Загрузка…</div>';
   box.onclick = onClick;
   $('#ad-cos-item', box).onchange = paintCosCar;
+  $('#ad-chat-ro', box).onchange = (e) => chatSettings({ read_only: e.target.checked });
+  $('#ad-chat-slow', box).onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); saveSlow(); } };
   loadCars(true, my);
   loadCosmetics(my);
+  loadChat(my);
+}
+
+/* ---------- Чат (шаг 23): «только чтение» и пауза ---------- */
+function paintChat(d) {
+  const box = A.box; if (!box) return;
+  const ro = $('#ad-chat-ro', box), slow = $('#ad-chat-slow', box);
+  ro.checked = !!d.read_only; ro.disabled = false;
+  slow.value = String(d.slow_seconds ?? 0); slow.disabled = false;
+  $('[data-chat-slow]', box).disabled = false;
+  $('#ad-chat-err', box).hidden = true;
+}
+async function loadChat(my) {
+  const box = A.box; if (!box) return;
+  try {
+    const d = await api('/api/admin/chat/settings');
+    if (my !== A.req || A.box !== box) return;
+    paintChat(d);
+  } catch (e) {
+    if (my !== A.req || A.box !== box) return;
+    const err = $('#ad-chat-err', box); err.textContent = e.message; err.hidden = false;
+  }
+}
+async function chatSettings(body) {
+  const box = A.box; if (!box) return;
+  const ro = $('#ad-chat-ro', box);
+  ro.disabled = true;
+  try {
+    const d = await api('/api/admin/chat/settings', { method: 'POST', body });
+    if (A.box !== box) return;
+    paintChat(d); haptic.ok();
+    toast('read_only' in body ? (d.read_only ? 'Чат только для чтения' : 'Писать в чат снова можно') : `Пауза: ${d.slow_seconds} с`);
+  } catch (e) {
+    haptic.err(); toast(e.message);
+    if (A.box === box) loadChat(A.req);   // вернуть то, что на сервере
+  }
+}
+function saveSlow() {
+  const raw = $('#ad-chat-slow', A.box).value.trim();
+  if (!/^\d{1,4}$/.test(raw)) return toast('Пауза — целое число секунд');
+  chatSettings({ slow_seconds: Number(raw) });
 }
 
 /* ---------- Косметика (шаг 20): выдать / изъять у игрока ---------- */
@@ -240,4 +295,5 @@ function onClick(e) {
   }
   if (b.dataset.cos) return cosmetic(b.dataset.cos);
   if (b.dataset.reset !== undefined) return act(() => api('/api/admin/duels/reset', { method: 'POST', body: {} }));
+  if (b.dataset.chatSlow !== undefined) return saveSlow();
 }

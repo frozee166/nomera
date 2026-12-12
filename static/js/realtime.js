@@ -1,7 +1,9 @@
 /* Живые события сервера (/ws, шаг 18В, фаза 3). Клиент слушает события:
    balance     — новый баланс лавров (шапка и рынок);
    market_sold — продан мой лот (номер или машина): диалог поверх открытых окон, иначе тост;
-   dm_message, dm_read и dm_unread_* в hello — личные сообщения (шаг 21), их разбирает dm.js.
+   dm_message, dm_read и dm_unread_* в hello — личные сообщения (шаг 21), их разбирает dm.js;
+   chat_batch, chat_settings — общий чат (шаг 23), их разбирает chat.js. Темы подписки ({"type":"sub"}) задаёт
+   setWsTopics: чат подписывается на chat:global, пока его экран открыт; после каждого hello подписка повторяется.
    Одно соединение на приложение. При разрыве — повтор с растущей паузой (2 с → 60 с), без спама,
    если сервер недоступен. Пока вкладка скрыта, повторы не идут; при возврате — сразу одна попытка.
    Если /ws не работает, приложение работает как раньше: всё остальное идёт через HTTP API.
@@ -12,10 +14,23 @@ import { emitChanged, fmtNum, syncBal } from './market.js';
 import { carsChanged } from './car-item.js';
 import { sfx } from './sound.js';
 import { dmEvent, dmHello } from './dm.js';
+import { chatEvent, chatHello } from './chat.js';
 
 const PING_MS = 25000;            // сервер закрывает соединение после 60 с тишины
 const RETRY_MIN = 2000, RETRY_MAX = 60000;
-const W = { ws: null, state: 'idle', retry: RETRY_MIN, timer: 0, ping: 0, started: false, log: [] };
+const W = { ws: null, state: 'idle', retry: RETRY_MIN, timer: 0, ping: 0, started: false, log: [], topics: [], subbed: [] };
+
+/* Темы живых событий (шаг 23): список заменяется целиком, [] — отписка. Сервер подтверждает {type:'subbed'}. */
+export function setWsTopics(list) {
+  W.topics = [...(list || [])];
+  W.subbed = W.subbed.filter((t) => W.topics.includes(t));
+  sendTopics();
+}
+export const wsSubscribed = (topic) => W.state === 'open' && W.subbed.includes(topic);
+function sendTopics() {
+  if (W.state !== 'open' || !W.ws) return;
+  try { W.ws.send(JSON.stringify({ type: 'sub', topics: W.topics })); } catch { /* разрыв обработает onclose */ }
+}
 
 export function startRealtime() {
   if (W.started || !tg?.initData || !('WebSocket' in window)) return;
@@ -45,6 +60,9 @@ function connect() {
       clearInterval(W.ping);
       W.ping = setInterval(() => { try { ws.send('{"type":"ping"}'); } catch { /* разрыв обработает onclose */ } }, PING_MS);
       dmHello(msg);   // снимок непрочитанных личных сообщений (бейдж) и догрузка открытого диалога
+      W.subbed = [];
+      if (W.topics.length) sendTopics();   // повторная подписка после переподключения
+      chatHello();    // догрузка пропущенного в открытом чате (after)
       return;
     }
     handle(msg);
@@ -54,6 +72,7 @@ function connect() {
     clearInterval(W.ping);
     if (W.ws === ws) W.ws = null;
     W.state = 'closed';
+    W.subbed = [];
     schedule();
   };
 }
@@ -75,8 +94,13 @@ function handle(msg) {
     sold(msg);
   } else if (msg.type === 'dm_message' || msg.type === 'dm_read') {
     dmEvent(msg);   // личные сообщения (шаг 21): бейдж, список, открытый диалог — dm.js
+  } else if (msg.type === 'subbed') {
+    W.subbed = Array.isArray(msg.topics) ? msg.topics.filter((t) => W.topics.includes(t)) : [];
+  } else if (msg.type === 'chat_batch' || msg.type === 'chat_settings') {
+    chatEvent(msg);   // общий чат (шаг 23): пачки сообщений и удалений, переключатели админа — chat.js
   } else if (msg.type === 'hello') {
     dmHello(msg);   // только через __nomeraWs.emit на стенде; настоящий hello разбирает onmessage
+    chatHello();
   }
 }
 
@@ -96,6 +120,7 @@ if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
     get state() { return W.state; },
     get retryMs() { return W.retry; },
     get log() { return W.log.slice(); },
+    get topics() { return W.topics.slice(); },
     emit: (msg) => handle(msg),
   };
 }

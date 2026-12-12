@@ -119,6 +119,30 @@ def state_for(key: str, scenario: str, variants: frozenset, people: list[dict], 
         return _STATES[key]
 
 
+def set_block(user_id, on: bool) -> None:
+    """Блок из /api/blocks (моки dm_stand) скрывает автора и в чате — во всех состояниях стенда."""
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return
+    with _LOCK:
+        for st in _STATES.values():
+            (st["blocked"].add if on else st["blocked"].discard)(uid)
+
+
+def person(user_id) -> dict | None:
+    """Автор чата стенда по id (для блока из меню сообщения: моки /api/blocks знают только людей DM)."""
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return None
+    with _LOCK:
+        for st in _STATES.values():
+            if uid in st["people"]:
+                return dict(st["people"][uid])
+    return None
+
+
 def _key(m: dict) -> tuple:
     return (int(m["created_at"].timestamp() * 1000), m["id"])
 

@@ -43,14 +43,14 @@ const GAME_SECTIONS = [
 ];
 const COLLECTION_SECTIONS = [
   ['garage', 'Мой гараж', 'garage'], ['carshop', 'Магазин авто', 'car'],
-  ['trades', 'Обмены', 'trades'], ['dm', 'Сообщения', 'chat'], ['search', 'Поиск', 'search'], ['looks', 'Оформление', 'palette'],
+  ['trades', 'Обмены', 'trades'], ['dm', 'Сообщения', 'chat'], ['chat', 'Чат', 'chats'], ['search', 'Поиск', 'search'], ['looks', 'Оформление', 'palette'],
 ];
 const SOON_SECTIONS = [
   ['shop', 'Магазин', 'shop'], ['vip', 'VIP', 'crown'],
 ];
 const ADMIN_SECTION = ['admin', 'Админ', 'admin'];   // в DOM только у админа (state.isAdmin)
 // Работающие разделы (остальные пока серые заглушки «Скоро»)
-const LIVE = { bonuses: 'Задания и награды', duels: 'Заезд на 402 метра', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд', trades: 'Предложения игроков', dm: 'Личная переписка', looks: 'Аватар, тема и тег', admin: 'Только для тестов' };
+const LIVE = { bonuses: 'Задания и награды', duels: 'Заезд на 402 метра', friends: 'Бонусы за друзей', search: 'Найти номер в игре', workshop: 'Крафт номеров', upgrader: 'Рискните ради редкости', odds: 'Форматы и редкости', top: 'Лучшие коллекционеры', garage: 'Ваши машины и номера', carshop: 'Коллекция легенд', trades: 'Предложения игроков', dm: 'Личная переписка', chat: 'Общий чат клуба', looks: 'Аватар, тема и тег', admin: 'Только для тестов' };
 
 export function setProfile(p) { state.profile = p; renderHeader(); renderMore(); }
 
