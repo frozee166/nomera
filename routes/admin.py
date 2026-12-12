@@ -25,7 +25,7 @@ import issuing as iss
 from auth import get_current_user
 from db import (get_admin_log, get_garage, get_plates, get_transactions, get_user_cosmetics, get_users,
                 make_transaction_doc)
-from services import car_items, cosmetics, history
+from services import car_items, cosmetics, history, realtime
 from services.realtime import publish_balance
 
 log = logging.getLogger("nomer-club.admin")
@@ -136,7 +136,9 @@ async def admin_car_grant(body: CarsIn, uid: int = Depends(admin_only)):
         await _log(session, uid, "car_grant", {"car_id": "all" if is_all else ids[0], "granted": len(new)})
         return len(new)
 
-    return {"ok": True, "granted": await iss.run_tx(tx)}
+    granted = await iss.run_tx(tx)
+    realtime.publish_sync(uid, ("cars",))   # шаг 24: гараж на других устройствах
+    return {"ok": True, "granted": granted}
 
 
 @router.post("/car/remove")
@@ -147,15 +149,20 @@ async def admin_car_remove(body: CarsIn, uid: int = Depends(admin_only)):
     ids, is_all = _target_ids(body.car_id)
     garage, plates = get_garage(), get_plates()
 
+    listings: list = []   # лоты изъятых машин: после commit уходят из открытых лент (шаг 24)
+
     async def tx(session):
         now = datetime.now(timezone.utc)
         gflt = {"user_id": uid} if is_all else {"user_id": uid, "car_id": ids[0]}
         removed = 0
+        listings.clear()   # колбэк может повториться
         for doc in [d async for d in garage.find(gflt, session=session)]:
             # Кто удалил запись, тот и завершает «жизнь» машины: двойное изъятие невозможно
             if await garage.find_one_and_delete({"_id": doc["_id"]}, session=session) is None:
                 continue
             removed += 1
+            if doc.get("listing_id") is not None:
+                listings.append(doc["listing_id"])
             await car_items.end_car(session, uid, doc)
             await history.record(session, history.CAR_REMOVED,
                                  [history.car_obj(cars_data.get_car(doc["car_id"]) or {"car_id": doc["car_id"]},
@@ -170,7 +177,11 @@ async def admin_car_remove(body: CarsIn, uid: int = Depends(admin_only)):
         await _log(session, uid, "car_remove", {"car_id": "all" if is_all else ids[0], "removed": removed})
         return removed
 
-    return {"ok": True, "removed": await iss.run_tx(tx)}
+    removed = await iss.run_tx(tx)
+    realtime.publish_sync(uid, ("cars", "plates", "profile"))   # шаг 24
+    for listing_id in listings:
+        realtime.publish_market_removed("cars", listing_id, "removed")
+    return {"ok": True, "removed": removed}
 
 
 # ------------------------------------------------------------------ косметика (шаг 20)
@@ -236,8 +247,11 @@ async def admin_cosmetic_grant(body: CosmeticAdminIn, uid: int = Depends(admin_o
         await history.record(session, history.COSMETIC_GRANTED, objects, from_id=None, to_id=who,
                              source=history.SOURCE_ADMIN, ref_coll=ref_coll, ref_id=ref, created_at=now)
         await _log(session, uid, "cosmetic_grant", {"item_id": item["id"], "uid": body.uid, "user_id": who})
+        return who
 
-    await iss.run_tx(tx)
+    who = await iss.run_tx(tx)
+    # Шаг 24: у цели (не обязательно админ) меняются косметика, вид в профиле и машины
+    realtime.publish_sync(who, ("cosmetics", "profile", "cars"), own=who == uid)
     return {"ok": True, "item_id": item["id"]}
 
 
@@ -280,8 +294,10 @@ async def admin_cosmetic_remove(body: CosmeticAdminIn, uid: int = Depends(admin_
         await history.record(session, history.COSMETIC_REMOVED, objects, from_id=who, to_id=None,
                              source=history.SOURCE_ADMIN, ref_coll=ref_coll, ref_id=ref, created_at=now)
         await _log(session, uid, "cosmetic_remove", {"item_id": item["id"], "uid": body.uid, "user_id": who})
+        return who
 
-    await iss.run_tx(tx)
+    who = await iss.run_tx(tx)
+    realtime.publish_sync(who, ("cosmetics", "profile", "cars"), own=who == uid)   # шаг 24
     return {"ok": True, "item_id": item["id"]}
 
 

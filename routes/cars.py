@@ -29,6 +29,7 @@ import issuing as iss
 from auth import get_current_user
 from db import get_garage, get_transactions, get_users, make_transaction_doc
 from services import car_items, history
+from services import realtime
 from services.realtime import publish_balance
 
 log = logging.getLogger("nomer-club.cars")
@@ -197,6 +198,7 @@ async def buy_car(body: CarIn, tg: dict = Depends(get_current_user)):
         # Страховка: индекс сработал раньше проверки. Транзакция откатилась, лавры не списаны
         raise HTTPException(409, ERR_OWNED)
     await publish_balance(uid, "car_buy", laurels)
+    realtime.publish_sync(uid, ("cars", "profile"))   # шаг 24: гараж; первая машина встаёт в профиль
     return {"ok": True, "car": cars_data.public_car(car, owned=True), "price": price,
             "laurels": laurels}
 
@@ -253,5 +255,8 @@ async def sell_car(body: CarIn, tg: dict = Depends(get_current_user)):
 
     out = await iss.run_tx(tx)
     await publish_balance(uid, "car_sell", out["laurels"])
+    # Шаг 24: машина ушла (выставленную продать магазину нельзя — лот рынка не закрывается),
+    # номер с неё вернулся на склад, профиль мог потерять машину
+    realtime.publish_sync(uid, ("cars", "plates", "profile"))
     return {"ok": True, "car_id": car_id, "payout": out["payout"], "laurels": out["laurels"],
             "released_plate": iss.public_plate(out["released"]) if out["released"] else None}

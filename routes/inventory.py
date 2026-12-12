@@ -22,7 +22,7 @@ import issuing as iss
 import trade_config as tc
 from auth import get_current_user
 from db import get_garage, get_plates, get_trades, get_users
-from services import history, likes
+from services import history, likes, realtime
 from services.score import recalc_score
 
 router = APIRouter(prefix="/api", tags=["inventory"])
@@ -105,6 +105,7 @@ async def pin_plate(body: PinIn, tg: dict = Depends(get_current_user)):
                                             session=session)
 
     count = await iss.run_tx(tx)
+    realtime.publish_sync(uid, ("plates",))   # шаг 24
     return {"ok": True, "id": f"{country}:{key}", "pinned": body.pinned,
             "pinned_count": count, "pin_limit": gc.INVENTORY_PIN_LIMIT}
 
@@ -150,6 +151,7 @@ async def delete_plate(body: DeleteIn, tg: dict = Depends(get_current_user)):
         return {"car_id": car_id, "score": score}
 
     out = await iss.run_tx(tx)
+    realtime.publish_sync(uid, ("plates", "cars") if out["car_id"] else ("plates",))   # шаг 24
     score = out["score"] or {"score": 0, "plates_count": 0}
     return {"ok": True, "id": pid, "uninstalled_car_id": out["car_id"],
             "score": score["score"], "plates_count": score["plates_count"]}

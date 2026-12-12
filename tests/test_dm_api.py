@@ -118,9 +118,12 @@ def test_dm_events_on_ws():
     user = {"id": 1, "nickname": "A", "avatar": "car", "look": {}, "level": 3, "vip": False}
     out = realtime.event_message("dm_message", realtime.dm_message_payload(
         msg, user, {"unread_threads": 1, "unread_messages": 2}))
+    assert isinstance(out.pop("at"), int)   # шаг 24: время сервера
     assert out == {"type": "dm_message", "message": msg, "user": user,
                    "unread_threads": 1, "unread_messages": 2}
-    assert realtime.event_message("dm_read", realtime.dm_read_payload(7, {})) == {
+    read = realtime.event_message("dm_read", realtime.dm_read_payload(7, {}))
+    read.pop("at")
+    assert read == {
         "type": "dm_read", "user_id": 7, "unread_threads": 0, "unread_messages": 0}
 
 

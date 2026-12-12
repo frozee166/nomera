@@ -20,34 +20,47 @@ class FakeSocket:
             raise RuntimeError("socket is broken")
         self.sent.append(message)
 
+    async def send_text(self, text):   # шаг 24: события идут готовым текстом; at не сравниваем
+        msg = json.loads(text)
+        msg.pop("at", None)
+        await self.send_json(msg)
+
     async def close(self, code=1000, reason=""):
         self.closed = (code, reason)
 
 
+def _no_at(message):
+    """Шаг 24: у события есть at (время сервера, мс); в сравнениях формата его убираем."""
+    out = dict(message)
+    assert isinstance(out.pop("at"), int)
+    return out
+
+
 def test_event_payload_formats():
-    assert realtime.event_message("balance", realtime.balance_payload(175, "market_buy")) == {
+    assert realtime.event_message("balance", realtime.balance_payload(5, "referral_bonus", 30))["gained"] == 30
+    assert _no_at(realtime.event_message("balance", realtime.balance_payload(175, "market_buy"))) == {
         "type": "balance", "laurels": 175, "reason": "market_buy",
     }
-    assert realtime.event_message(
+    assert _no_at(realtime.event_message(
         "trade_incoming",
         realtime.trade_incoming_payload("abc", {"id": 7, "nickname": "Driver"}, 2),
-    ) == {
+    )) == {
         "type": "trade_incoming", "trade_id": "abc",
         "from": {"id": 7, "nickname": "Driver"}, "incoming_total": 2,
     }
-    assert realtime.event_message("trade_update", realtime.trade_update_payload("abc", "accepted", 0)) == {
+    assert _no_at(realtime.event_message("trade_update", realtime.trade_update_payload("abc", "accepted", 0))) == {
         "type": "trade_update", "trade_id": "abc", "status": "accepted", "incoming_total": 0,
     }
-    assert realtime.event_message(
+    assert _no_at(realtime.event_message(
         "market_sold", realtime.market_sold_payload({"id": "RU:A1", "display": "A1"}, 500),
-    ) == {
+    )) == {
         "type": "market_sold", "plate": {"id": "RU:A1", "display": "A1"}, "price": 500,
         "kind": "plate",
     }
     car = {"uid": "abcdefghij", "car_id": 1, "title": "ВАЗ", "tier": 1}
-    assert realtime.event_message(
+    assert _no_at(realtime.event_message(
         "market_sold", realtime.market_sold_payload(None, 700, kind="car", car=car),
-    ) == {"type": "market_sold", "plate": None, "price": 700, "kind": "car", "car": car}
+    )) == {"type": "market_sold", "plate": None, "price": 700, "kind": "car", "car": car}
 
 
 def test_connection_limit_evicts_oldest_and_disconnect_cleans_up():
@@ -113,14 +126,18 @@ def test_websocket_auth_hello_ping_and_notify_user_event(monkeypatch):
     with TestClient(app) as client:
         with client.websocket_connect("/ws") as websocket:
             websocket.send_json({"type": "auth", "init_data": "signed-init-data"})
-            assert websocket.receive_json() == {
+            hello = websocket.receive_json()
+            # шаг 24: proto, conn (id соединения для X-WS-Conn) и at добавляет serve_websocket
+            assert hello.pop("proto") == realtime.PROTO and len(hello.pop("conn")) >= 16
+            assert isinstance(hello.pop("at"), int)
+            assert hello == {
                 "type": "hello", "needs_registration": False,
                 "profile": {"laurels": 25}, "incoming_pending": 1, "notify_trades": True,
             }
             websocket.send_json({"type": "ping"})
             assert websocket.receive_json() == {"type": "pong"}
             assert client.post("/_test/publish").json() == {"ok": True}
-            assert websocket.receive_json() == {
+            assert _no_at(websocket.receive_json()) == {
                 "type": "balance", "laurels": 30, "reason": "daily_bonus",
             }
     assert realtime.manager.connection_count(user_id) == 0

@@ -99,7 +99,7 @@ flowchart LR
 | `top.py` | Топ, `/api/top/me`, `/api/top/search`, `/api/top/player/{id}`, `/api/top/plates` |
 | `info.py`, `admin.py` | Правила и шансы; тестовая админка (`ADMIN_TG_IDS`, не-админу 404) |
 
-WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_data":…}`, затем `hello`; события `balance`, `trade_incoming`, `trade_update`, `market_sold`, `dm_message`, `dm_read` (шаг 21; в `hello` — `dm_unread_*`); шаг 23 — подписка на темы `{"type":"sub","topics":["chat:global"]}` → `subbed`, пачки `chat_batch` подписчикам и `chat_settings` всем; у каждого соединения своя очередь (переполнение — 1013). Уведомления — только после commit; менеджер в памяти одного процесса (при нескольких worker нужен Redis pub/sub). Подробнее: docs/api.md.
+WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_data":…}`, затем `hello`; события `balance`, `trade_incoming`, `trade_update`, `market_sold`, `dm_message`, `dm_read` (шаг 21; в `hello` — `dm_unread_*`); шаг 23 — подписка на темы `{"type":"sub","topics":["chat:global"]}` → `subbed`, пачки `chat_batch` подписчикам и `chat_settings` всем; у каждого соединения своя очередь (переполнение — 1013); шаг 24 — протокол 2 (`proto`, `conn`, `at`), `sync {scopes}` своих данных на другие устройства (без соединения из заголовка `X-WS-Conn`), `market_batch` подписчикам `market:plates|cars`, `duel_defended`, `balance.gained` (реферальный бонус). Уведомления — только после commit; менеджер в памяти одного процесса (при нескольких worker нужен Redis pub/sub). Подробнее: docs/api.md.
 
 ## Frontend
 
@@ -157,6 +157,7 @@ WebSocket `/ws`: auth первым сообщением `{"type":"auth","init_da
 - Снимок жалобы на диалог — приватный текст: только через скрытый admin API.
 - Обмены: API `routes/trades.py`, UI `static/js/trades.js`; при изменениях согласуйте `api.js`, `plate-picker.js`, профиль и ошибки.
 - `/ws` рассчитан на один процесс; источник истины — MongoDB, `hello` даёт снимок при переподключении.
+- Шаг 24: каждый изменяющий маршрут либо публикует `realtime.publish_sync` (после commit, с областями), либо стоит в исключениях с причиной — реестр `tests/test_sync_coverage.py` (там же `balance` и пачки рынков). Новый маршрут, новое изменение лавров или закрытие лота — решите, что публиковать; для второй стороны — `own=False`.
 
 ## Правила разработки и тестирования
 

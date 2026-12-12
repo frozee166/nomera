@@ -15,7 +15,7 @@ import cars_data
 import issuing as iss
 from auth import get_current_user
 from db import get_garage, get_plates, get_user_cosmetics, get_users, log_transaction
-from services import cosmetics, top_car
+from services import cosmetics, realtime, top_car
 from services.vip import is_vip_active  # noqa: F401  (реэкспорт для маршрутов)
 
 log = logging.getLogger("nomer-club.profile")
@@ -224,6 +224,7 @@ async def update_profile(body: ProfileIn, tg: dict = Depends(get_current_user)):
     if doc is None:
         raise HTTPException(404, "Профиль не найден. Сначала пройдите регистрацию.")
     profile = public_profile(doc, await _flags(doc))
+    realtime.publish_sync(tg["id"], ("profile",))   # шаг 24: ник и аватар на других устройствах
     return {"profile": await _with_cars(profile, tg["id"])}
 
 
@@ -272,6 +273,7 @@ async def set_profile_car(body: ProfileCarIn, tg: dict = Depends(get_current_use
                                      {"$unset": {"profile_car_id": "", "profile_car_view": ""}})
         if res.matched_count == 0:
             raise HTTPException(404, ERR_NO_PROFILE)
+        realtime.publish_sync(uid, ("profile", "cars"))   # шаг 24
         return public_profile_car(None, None, None)
 
     car = cars_data.get_car(body.car_id)
@@ -304,4 +306,5 @@ async def set_profile_car(body: ProfileCarIn, tg: dict = Depends(get_current_use
         return view, plate
 
     view, plate = await iss.run_tx(tx)
+    realtime.publish_sync(uid, ("profile", "cars"))   # шаг 24
     return public_profile_car(car, plate, view)

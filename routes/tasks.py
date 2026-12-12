@@ -18,6 +18,7 @@ import rarity as rr
 from auth import get_current_user
 from db import get_daily_tasks, get_users, log_transaction
 from routes.profile import level_info
+from services import realtime
 from timeutil import moscow_day, seconds_until_reset
 
 log = logging.getLogger("nomer-club.tasks")
@@ -293,6 +294,9 @@ async def claim_task(body: ClaimIn, tg: dict = Depends(get_current_user)):
             raise HTTPException(400, "Сначала заберите награды за все 5 заданий.")
         raise HTTPException(400, "Задание ещё не выполнено.")
 
+    # Шаг 24 (после записи): баланс и уровень/задания — на другие устройства игрока
+    await realtime.publish_balance(uid, "task", after["laurels"])
+    realtime.publish_sync(uid, ("profile",))
     return {
         "task_id": task_id,
         "gained": {"laurels": gained_laurels + bonus_laurels, "xp": gained_xp},

@@ -33,6 +33,7 @@ from db import get_duels, get_garage, get_plates, get_users, make_transaction_do
 from routes.profile import is_vip_active, level_info
 from services import cosmetics
 from services import duel_rules as dr
+from services import realtime
 from services.realtime import publish_balance
 from timeutil import moscow_day, seconds_until_reset
 
@@ -459,6 +460,13 @@ async def start_duel(body: CarIn, tg: dict = Depends(get_current_user)):
     after, duel_id = await iss.run_tx(tx)
     if laurels:
         await publish_balance(uid, "duel_win" if won else "duel_lose", after["laurels"])
+    realtime.publish_sync(uid, ("profile",))   # шаг 24: XP, уровень и попытки дуэлей
+    if opp["user_id"] is not None:
+        # Шаг 24: защитнику — тост «на вас напали» (баланс защитника не меняется; с ограничением частоты)
+        await realtime.publish_duel_defended(
+            opp["user_id"], str(duel_id),
+            {"id": uid, "nickname": user.get("nickname"), **cosmetics.look_fields(user)},
+            not won)
 
     return {
         "ok": True,

@@ -22,7 +22,7 @@ from db import get_listings, get_plate_reservations, get_plates, get_users, log_
 from issuing import generate_pending_plate, public_plate, run_tx
 from services.antiskip_rules import (make_pending, parse_plate, pending_for_claim,
                                      pending_status, replacement_error, request_mode)
-from services import history, plate_filters, plate_notes
+from services import history, plate_filters, plate_notes, realtime
 from services.score import recalc_score
 from services.timing import Stages
 from routes import tasks
@@ -339,6 +339,10 @@ async def spin(body: SpinIn, tg: dict = Depends(get_current_user)):
     try:
         res = await _spin_manual(body, tg["id"], region, t)
         status = "ok" if not isinstance(res, JSONResponse) else f"http{res.status_code}"
+        if isinstance(res, dict):
+            # Шаг 24 (после commit): баланс и бесплатные прокрутки — на другие устройства игрока
+            await realtime.publish_balance(tg["id"], "spin", res.get("laurels"))
+            realtime.publish_sync(tg["id"], ("profile",))
         return res
     except HTTPException as e:
         status = f"http{e.status_code}"
@@ -357,6 +361,8 @@ async def claim_pending_spin(tg: dict = Depends(get_current_user)):
     try:
         res = await _claim(uid, t)
         status = "ok" if not isinstance(res, JSONResponse) else f"http{res.status_code}"
+        if isinstance(res, dict):
+            realtime.publish_sync(uid, ("plates", "profile"))   # шаг 24: номер попал на склад
         return res
     except HTTPException as e:
         status = f"http{e.status_code}"

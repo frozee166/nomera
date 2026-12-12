@@ -2,12 +2,20 @@
 
 Шаг 23: у каждого соединения своя очередь и задача записи; темы подписки ({"type": "sub",
 "topics": [...]}, только ALLOWED_TOPICS — сейчас chat:global) и пачки сообщений чата chat_batch
-раз в CHAT_BATCH_WINDOW_SECONDS. Несколько worker — нужен общий канал (Redis pub/sub), см. docs/api.md."""
+раз в CHAT_BATCH_WINDOW_SECONDS. Несколько worker — нужен общий канал (Redis pub/sub), см. docs/api.md.
+
+Шаг 24 (протокол proto 2): у каждого события с данными есть at (время сервера, мс); hello несёт
+proto и conn — id соединения, клиент шлёт его заголовком X-WS-Conn, и рассылка sync пропускает
+это соединение (своё действие на этом устройстве). Личное sync {scopes} склеивается по игроку
+в окне SYNC_WINDOW_SECONDS; темы market:plates / market:cars — пачки market_batch; личное
+duel_defended — не чаще DUEL_DEFENDED_NOTIFY_SECONDS. Сообщение сериализуется один раз на рассылку."""
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
+import secrets
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
@@ -19,6 +27,7 @@ from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 import chat_config as cc
 import config
+import duel_config as dc
 import trade_config as tc
 from auth import validate_init_data
 
@@ -33,22 +42,47 @@ SEND_TIMEOUT_SECONDS = 2
 MAX_PENDING_EVENTS = 100
 MAX_CONNECTIONS_PER_USER = 3
 MAX_TOPICS_PER_CONNECTION = 4
+PROTO = 2                       # версия протокола (шаг 24), клиент видит её в hello
+CONN_HEADER = "x-ws-conn"       # заголовок HTTP с conn из hello (шаг 24)
+SYNC_WINDOW_SECONDS = 1.0       # склейка sync одного игрока
+MARKET_BATCH_WINDOW_SECONDS = 1.0
+MARKET_BATCH_MAX = 50           # больше лотов за окно — more, клиент перечитывает ленту
+# Темы рынков (шаг 24): рынок номеров и рынок машин
+MARKET_TOPICS = {"plates": "market:plates", "cars": "market:cars"}
+MARKET_REMOVE_REASONS = frozenset({"sold", "cancelled", "removed"})
 # Темы подписки (шаг 23): только публичные ленты; подписка не даёт доступа к приватным данным
-ALLOWED_TOPICS = frozenset(cc.CHAT_TOPICS)
+ALLOWED_TOPICS = frozenset(cc.CHAT_TOPICS) | frozenset(MARKET_TOPICS.values())
+# Области sync (шаг 24): какие свои данные перечитать; данных в событии нет
+SYNC_SCOPES = frozenset({"plates", "cars", "cosmetics", "profile", "trades"})
 
 EVENT_TYPES = frozenset({"balance", "trade_incoming", "trade_update", "market_sold",
-                         "dm_message", "dm_read"})   # dm_* — шаг 21
+                         "dm_message", "dm_read",          # dm_* — шаг 21
+                         "sync", "duel_defended"})         # шаг 24
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def dumps(message: dict) -> str:
+    """Одна сериализация на рассылку (шаг 24): текст кладётся в очереди всех получателей."""
+    return json.dumps(message, ensure_ascii=False, separators=(",", ":"))
 
 
 def event_message(event_type: str, payload: dict) -> dict:
-    """Build a protocol message; only the known personal events (EVENT_TYPES) are allowed."""
+    """Build a protocol message; only the known personal events (EVENT_TYPES) are allowed.
+    Шаг 24: at — время сервера в мс."""
     if event_type not in EVENT_TYPES or not isinstance(payload, dict):
         raise ValueError("Unsupported realtime event")
-    return {**payload, "type": event_type}
+    return {**payload, "type": event_type, "at": now_ms()}
 
 
-def balance_payload(laurels: int, reason: str) -> dict:
-    return {"laurels": int(laurels), "reason": str(reason)}
+def balance_payload(laurels: int, reason: str, gained: int | None = None) -> dict:
+    """gained (шаг 24) — сколько начислено, если клиенту нужен тост (бонус за друга)."""
+    out = {"laurels": int(laurels), "reason": str(reason)}
+    if gained is not None:
+        out["gained"] = int(gained)
+    return out
 
 
 def trade_incoming_payload(trade_id: str, sender: dict, incoming_total: int) -> dict:
@@ -84,17 +118,37 @@ def dm_read_payload(user_id: int, counts: dict) -> dict:
             "unread_messages": int(counts.get("unread_messages", 0))}
 
 
+def sync_payload(scopes) -> dict:
+    """Свои данные изменились (шаг 24): клиент перечитывает области scopes при показе экрана."""
+    return {"scopes": sorted({s for s in scopes if s in SYNC_SCOPES})}
+
+
+def duel_defended_payload(duel_id: str, attacker: dict, won: bool) -> dict:
+    """На игрока напали в дуэли (шаг 24). attacker — публичная карточка (id, ник, аватар, look),
+    won — победил ли защитник. Баланс защитника не меняется, это только уведомление."""
+    return {"duel_id": str(duel_id), "attacker": dict(attacker), "won": bool(won)}
+
+
 def chat_batch_message(room: str, messages: list[dict], deleted: list[str], more: bool) -> dict:
     """Пачка живых сообщений комнаты чата (шаг 23): новые (по порядку), удалённые id и more —
     в окне было больше CHAT_BATCH_MAX сообщений, остальное клиент догружает по after."""
     return {"type": "chat_batch", "room": str(room), "messages": [dict(m) for m in messages],
-            "deleted": [str(i) for i in deleted], "more": bool(more)}
+            "deleted": [str(i) for i in deleted], "more": bool(more), "at": now_ms()}
 
 
 def chat_settings_message(settings: dict) -> dict:
     """Админ сменил настройки чата (шаг 23): «только чтение» и пауза — сразу у открытых чатов."""
     return {"type": "chat_settings", "read_only": bool(settings.get("read_only")),
-            "slow_seconds": int(settings.get("slow_seconds") or 0)}
+            "slow_seconds": int(settings.get("slow_seconds") or 0), "at": now_ms()}
+
+
+def market_batch_message(market: str, added: list[dict], removed: list[dict], more: bool) -> dict:
+    """Пачка рынка (шаг 24): added — новые лоты в публичном виде (как в ленте, is_mine и
+    is_favorite клиент ставит сам), removed — [{id, reason: sold|cancelled|removed}]; more —
+    за окно было больше MARKET_BATCH_MAX изменений, клиент перечитывает ленту."""
+    return {"type": "market_batch", "market": str(market), "added": [dict(a) for a in added],
+            "removed": [{"id": str(r["id"]), "reason": str(r["reason"])} for r in removed],
+            "more": bool(more), "at": now_ms()}
 
 
 @dataclass(slots=True, eq=False)
@@ -108,11 +162,13 @@ class _Connection:
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     ready: bool = False
     closed: bool = False
-    queue: deque[dict] = field(default_factory=deque)
+    queue: deque[str | dict] = field(default_factory=deque)   # шаг 24: обычно готовый текст
     wakeup: asyncio.Event = field(default_factory=asyncio.Event)
     idle: asyncio.Event = field(default_factory=asyncio.Event)
     writer: asyncio.Task | None = None
     topics: set[str] = field(default_factory=set)
+    # Шаг 24: id соединения для hello и заголовка X-WS-Conn; случайный, знает только владелец
+    conn_id: str = field(default_factory=lambda: secrets.token_urlsafe(12))
 
 
 class ConnectionManager:
@@ -249,7 +305,7 @@ class ConnectionManager:
         finally:
             connection.idle.set()
 
-    def _enqueue(self, connection: _Connection, message: dict) -> bool:
+    def _enqueue(self, connection: _Connection, message: str | dict) -> bool:
         """Положить сообщение в очередь соединения; False — очередь переполнена."""
         with self._lock:
             if connection.closed:
@@ -262,7 +318,10 @@ class ConnectionManager:
         return True
 
     async def _deliver(self, connections: list[_Connection], message: dict) -> None:
-        overflow = [c for c in connections if not self._enqueue(c, message)]
+        if not connections:
+            return
+        text = dumps(message)   # шаг 24: одна сериализация на всех получателей
+        overflow = [c for c in connections if not self._enqueue(c, text)]
         for connection in overflow:
             await self.disconnect(connection.telegram_id, connection)
             await self._safe_close(connection, 1013, "Слишком много событий")
@@ -278,10 +337,18 @@ class ConnectionManager:
             except asyncio.TimeoutError:
                 pass
 
-    async def send(self, connection: _Connection, message: dict) -> bool:
+    def connection_ids(self, telegram_id: int) -> set[str]:
+        """conn_id соединений игрока (шаг 24): проверка, что X-WS-Conn принадлежит ему."""
+        with self._lock:
+            return {c.conn_id for c in self._connections.get(telegram_id, {}).values()}
+
+    async def send(self, connection: _Connection, message: str | dict) -> bool:
         async def send_locked() -> None:
             async with connection.send_lock:
-                await connection.websocket.send_json(message)
+                if isinstance(message, str):
+                    await connection.websocket.send_text(message)
+                else:
+                    await connection.websocket.send_json(message)
 
         try:
             await asyncio.wait_for(send_locked(), SEND_TIMEOUT_SECONDS)
@@ -334,8 +401,11 @@ async def publish(telegram_id: int, event_type: str, payload: dict) -> None:
         log.exception("Не удалось опубликовать WebSocket-событие %s пользователю %s", event_type, telegram_id)
 
 
-async def publish_balance(telegram_id: int, reason: str, laurels: int | None = None) -> None:
+async def publish_balance(telegram_id: int, reason: str, laurels: int | None = None,
+                          gained: int | None = None) -> None:
     try:
+        if manager.connection_count(telegram_id) == 0:
+            return   # шаг 24: игрок без /ws — не читаем баланс из базы зря
         if laurels is None:
             from db import get_users
             user = await get_users().find_one({"telegram_id": telegram_id}, {"laurels": 1})
@@ -344,7 +414,7 @@ async def publish_balance(telegram_id: int, reason: str, laurels: int | None = N
             laurels = user.get("laurels")
         if laurels is None:
             return
-        await publish(telegram_id, "balance", balance_payload(laurels, reason))
+        await publish(telegram_id, "balance", balance_payload(laurels, reason, gained))
     except Exception:
         log.exception("Не удалось подготовить WebSocket-событие balance для пользователя %s", telegram_id)
 
@@ -465,6 +535,197 @@ async def publish_chat_settings(settings: dict) -> None:
         await manager.broadcast(topic, message)
 
 
+# ---------- Шаг 24: sync, рынки, дуэли ----------
+# conn из заголовка X-WS-Conn текущего HTTP-запроса (OriginConnMiddleware); только строка до 32 символов
+ORIGIN_CONN: contextvars.ContextVar[str | None] = contextvars.ContextVar("ws_origin_conn", default=None)
+
+
+class OriginConnMiddleware:
+    """Чистый ASGI middleware (шаг 24): кладёт X-WS-Conn запроса в ORIGIN_CONN на время запроса.
+    Значение ничего не разрешает: publish_sync лишь пропускает соединение с этим id, и только
+    среди соединений самого игрока, который сделал действие (own=True)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        token = None
+        for key, value in scope.get("headers") or ():
+            if key == CONN_HEADER.encode():
+                raw = value.decode("latin-1").strip()
+                token = raw if 0 < len(raw) <= 32 else None
+                break
+        reset = ORIGIN_CONN.set(token)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            ORIGIN_CONN.reset(reset)
+
+
+class SyncCoalescer:
+    """Склейка sync одного игрока (шаг 24): все области за окно уходят одним событием на каждое
+    соединение; соединение, с которого пришло действие (origin), не получает его области."""
+
+    def __init__(self, mgr: ConnectionManager, window: float = SYNC_WINDOW_SECONDS):
+        self.manager = mgr
+        self.window = window
+        self._pending: dict[int, list[tuple[frozenset, str | None]]] = {}
+        self._tasks: dict[int, asyncio.Task] = {}
+
+    def add(self, telegram_id: int, scopes, origin: str | None = None) -> None:
+        clean = frozenset(s for s in scopes if s in SYNC_SCOPES)
+        if not clean:
+            return
+        self._pending.setdefault(telegram_id, []).append((clean, origin))
+        if telegram_id not in self._tasks:
+            self._tasks[telegram_id] = asyncio.create_task(self._flush_later(telegram_id))
+
+    async def _flush_later(self, telegram_id: int) -> None:
+        try:
+            await asyncio.sleep(self.window)
+        finally:
+            self._tasks.pop(telegram_id, None)
+        await self.flush(telegram_id)
+
+    async def flush(self, telegram_id: int) -> None:
+        entries = self._pending.pop(telegram_id, None)
+        if not entries:
+            return
+        for connection in self.manager._snapshot(telegram_id):
+            scopes = set()
+            for part, origin in entries:
+                if origin != connection.conn_id:
+                    scopes |= part
+            if scopes:
+                await self.manager._deliver([connection], event_message("sync", sync_payload(scopes)))
+
+    async def flush_all(self) -> None:
+        for task in list(self._tasks.values()):
+            task.cancel()
+        self._tasks.clear()
+        for telegram_id in list(self._pending):
+            await self.flush(telegram_id)
+
+
+sync_coalescer = SyncCoalescer(manager)
+
+
+def publish_sync(telegram_id: int, scopes, *, own: bool = True) -> None:
+    """Свои данные игрока изменились (после commit). own=True — действие сделал сам игрок:
+    его соединение из X-WS-Conn пропускается (если такой conn у него есть). Для другого игрока
+    (вторая сторона обмена, цель админа) — own=False, без пропуска."""
+    try:
+        if manager.connection_count(telegram_id) == 0:
+            return
+        origin = ORIGIN_CONN.get() if own else None
+        if origin is not None and origin not in manager.connection_ids(telegram_id):
+            origin = None   # чужой или устаревший conn ничего не пропускает
+        sync_coalescer.add(telegram_id, scopes, origin)
+    except Exception:
+        log.exception("Не удалось поставить sync игрока %s", telegram_id)
+
+
+class MarketBatcher:
+    """Пачки рынков (шаг 24): новые и закрытые лоты за окно — одним market_batch подписчикам темы.
+    Лот, который появился и закрылся в одном окне, в added не попадает."""
+
+    def __init__(self, mgr: ConnectionManager, window: float = MARKET_BATCH_WINDOW_SECONDS,
+                 max_items: int = MARKET_BATCH_MAX):
+        self.manager = mgr
+        self.window = window
+        self.max_items = max_items
+        self._buffers: dict[str, dict] = {}
+        self._tasks: dict[str, asyncio.Task] = {}
+
+    def add(self, market: str, added: dict | None = None, removed: dict | None = None) -> None:
+        if market not in MARKET_TOPICS:
+            raise ValueError("Unknown market")
+        buf = self._buffers.setdefault(market, {"added": [], "removed": []})
+        if added is not None:
+            buf["added"].append(added)
+        if removed is not None:
+            buf["removed"].append(removed)
+        if market not in self._tasks:
+            self._tasks[market] = asyncio.create_task(self._flush_later(market))
+
+    async def _flush_later(self, market: str) -> None:
+        try:
+            await asyncio.sleep(self.window)
+        finally:
+            self._tasks.pop(market, None)
+        await self.flush(market)
+
+    async def flush(self, market: str) -> None:
+        buf = self._buffers.pop(market, None)
+        if not buf or self.manager.subscriber_count(MARKET_TOPICS[market]) == 0:
+            return
+        gone = {r["id"] for r in buf["removed"]}
+        added = [a for a in buf["added"] if a.get("id") not in gone]
+        removed = list({r["id"]: r for r in buf["removed"]}.values())
+        if not added and not removed:
+            return
+        more = len(added) > self.max_items or len(removed) > self.max_items
+        message = market_batch_message(market, added[:self.max_items], removed[:self.max_items], more)
+        await self.manager.broadcast(MARKET_TOPICS[market], message)
+
+    async def flush_all(self) -> None:
+        for task in list(self._tasks.values()):
+            task.cancel()
+        self._tasks.clear()
+        for market in list(self._buffers):
+            await self.flush(market)
+
+
+market_batcher = MarketBatcher(manager)
+
+
+def publish_market_added(market: str, listing: dict) -> None:
+    """Новый лот (после commit). listing — публичный вид лота без is_mine и is_favorite."""
+    try:
+        if manager.subscriber_count(MARKET_TOPICS[market]):
+            public = {k: v for k, v in listing.items() if k not in ("is_mine", "is_favorite")}
+            market_batcher.add(market, added=public)
+    except Exception:
+        log.exception("Не удалось поставить новый лот рынка %s в пачку", market)
+
+
+def publish_market_removed(market: str, listing_id, reason: str) -> None:
+    """Лот закрыт (после commit): sold — продан, cancelled — снят, removed — машина ушла из игры."""
+    try:
+        if reason not in MARKET_REMOVE_REASONS:
+            raise ValueError("Unknown remove reason")
+        if manager.subscriber_count(MARKET_TOPICS[market]):
+            market_batcher.add(market, removed={"id": str(listing_id), "reason": reason})
+    except Exception:
+        log.exception("Не удалось поставить закрытие лота рынка %s в пачку", market)
+
+
+_duel_notified: dict[int, float] = {}
+
+
+async def publish_duel_defended(defender_id: int, duel_id, attacker: dict, won: bool) -> None:
+    """На игрока напали (после commit). Не чаще DUEL_DEFENDED_NOTIFY_SECONDS на защитника:
+    остальные нападения видны в истории дуэлей. Без /ws — ничего (и лимит не тратится)."""
+    try:
+        if manager.connection_count(defender_id) == 0:
+            return
+        now = time.monotonic()
+        last = _duel_notified.get(defender_id)
+        if last is not None and now - last < dc.DUEL_DEFENDED_NOTIFY_SECONDS:
+            return
+        if len(_duel_notified) > 10_000:   # память ограничена: старые отметки не нужны
+            cutoff = now - dc.DUEL_DEFENDED_NOTIFY_SECONDS
+            for uid in [u for u, t in _duel_notified.items() if t < cutoff]:
+                _duel_notified.pop(uid, None)
+        _duel_notified[defender_id] = now
+        await publish(defender_id, "duel_defended", duel_defended_payload(duel_id, attacker, won))
+    except Exception:
+        log.exception("Не удалось отправить duel_defended игроку %s", defender_id)
+
+
 async def build_hello(telegram_user: dict) -> dict:
     """Use the same profile and trade-summary DTO fields as their HTTP endpoints.
     Шаг 21: плюс непрочитанные личные сообщения dm_unread_threads / dm_unread_messages."""
@@ -558,6 +819,8 @@ async def serve_websocket(websocket: WebSocket) -> None:
         telegram_id = telegram_user["id"]
         connection = await manager.connect(telegram_id, websocket)
         hello = await build_hello(telegram_user)
+        # Шаг 24: версия протокола, id соединения (для X-WS-Conn) и время снимка
+        hello.update(proto=PROTO, conn=connection.conn_id, at=now_ms())
         if not await manager.send_hello(telegram_id, connection, hello):
             await manager._safe_close(connection, 1011, "Не удалось отправить снимок")
             return
@@ -606,4 +869,6 @@ async def serve_websocket(websocket: WebSocket) -> None:
 
 async def shutdown() -> None:
     await chat_batcher.flush_all()
+    await market_batcher.flush_all()
+    await sync_coalescer.flush_all()
     await manager.close_all()

@@ -39,7 +39,7 @@ import market_rules as mr
 import rarity as rr
 from auth import get_current_user
 from plate_rules import BUSY_INSTALLED, busy_reason, free_plate_filter
-from services import cosmetics, history, plate_notes
+from services import cosmetics, history, plate_notes, realtime
 from services.score import safe_recalc_score
 from services.realtime import publish_balance, publish_market_sold
 from db import (
@@ -401,8 +401,13 @@ async def market_list(body: ListIn, tg: dict = Depends(get_current_user)):
 
     doc, laurels = await list_plate(uid, body.country, display, price)
     fee = mr.calc_fee(price)
+    people = await cosmetics.load_people(get_users(), [uid])
+    # Шаг 24 (после commit): свой склад на других устройствах и новый лот в открытых лентах.
+    # key — нормализованный номер (публичный, как в id «страна:ключ»): клиент сверяет поиск q
+    realtime.publish_sync(uid, ("plates",))
+    realtime.publish_market_added("plates", {**public_listing(doc, 0, set(), people), "key": doc["key"]})
     return {
-        "listing": public_listing(doc, uid, set(), await cosmetics.load_people(get_users(), [uid])),
+        "listing": public_listing(doc, uid, set(), people),
         "fee": fee,
         "payout": price - fee,
         "laurels": laurels,
@@ -415,6 +420,8 @@ async def market_cancel(body: ListingIdIn, tg: dict = Depends(get_current_user))
     uid = tg["id"]
     _rate_limit("trade", uid)
     listing = await cancel_listing(uid, _oid(body.listing_id))
+    realtime.publish_sync(uid, ("plates",))   # шаг 24
+    realtime.publish_market_removed("plates", listing["_id"], "cancelled")
     return {"ok": True, "listing_id": str(listing["_id"]), "plate": _public_plate(listing)}
 
 
@@ -430,6 +437,10 @@ async def market_buy(body: ListingIdIn, request: Request, tg: dict = Depends(get
     if res["payout"]:
         await publish_balance(res["seller_id"], "market_sale", res["seller_laurels"])
     await publish_market_sold(res["seller_id"], _public_plate(listing), res["price"])
+    # Шаг 24: номер ушёл от продавца к покупателю; лот исчезает из открытых лент
+    realtime.publish_sync(uid, ("plates",))
+    realtime.publish_sync(res["seller_id"], ("plates",), own=False)
+    realtime.publish_market_removed("plates", listing["_id"], "sold")
 
     # Очки коллекции обоих участников, уже после коммита сделки
     await asyncio.gather(safe_recalc_score(uid), safe_recalc_score(res["seller_id"]))

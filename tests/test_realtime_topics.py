@@ -4,6 +4,7 @@
 отключении, рассылка только подписчикам, медленный клиент (переполнение очереди — 1013) не мешает
 остальным, пачки (порядок, удаления, more, окно), sub по настоящему /ws, приватность пачки."""
 import asyncio
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -29,6 +30,11 @@ class FakeSocket:
             await asyncio.Event().wait()   # после hello никогда не дождётся: «медленный» клиент
         self.sent.append(message)
 
+    async def send_text(self, text):   # шаг 24: события идут готовым текстом; at не сравниваем
+        msg = json.loads(text)
+        msg.pop("at", None)
+        await self.send_json(msg)
+
     async def close(self, code=1000, reason=""):
         self.closed = (code, reason)
 
@@ -43,7 +49,10 @@ def test_topics_allowlist_limit_replace_and_cleanup():
     async def scenario():
         manager = realtime.ConnectionManager()
         conn = await _ready(manager, 1, FakeSocket())
-        assert manager.set_topics(conn, [TOPIC, "market:plates", "user:2", 5, TOPIC]) == [TOPIC]
+        assert manager.set_topics(conn, [TOPIC, "user:2", 5, TOPIC]) == [TOPIC]
+        # шаг 24: темы рынков разрешены, чужие и приватные — нет
+        assert manager.set_topics(conn, ["market:cars", "market:plates", "market:x"]) == ["market:cars", "market:plates"]
+        assert manager.set_topics(conn, [TOPIC]) == [TOPIC]
         assert manager.subscriber_count(TOPIC) == 1
         assert manager.set_topics(conn, []) == []
         assert manager.subscriber_count(TOPIC) == 0
@@ -162,8 +171,9 @@ def test_batcher_window_sends_one_batch():
 
 
 def test_chat_settings_message_shape():
-    assert realtime.chat_settings_message({"read_only": True, "slow_seconds": 10}) == {
-        "type": "chat_settings", "read_only": True, "slow_seconds": 10}
+    msg = realtime.chat_settings_message({"read_only": True, "slow_seconds": 10})
+    assert isinstance(msg.pop("at"), int)   # шаг 24: время сервера
+    assert msg == {"type": "chat_settings", "read_only": True, "slow_seconds": 10}
 
 
 def test_live_message_has_no_client_id_or_private_fields():
@@ -210,9 +220,10 @@ def test_websocket_sub_receives_chat_batch_and_rejects_bad_sub(monkeypatch):
     with TestClient(app) as client:
         with client.websocket_connect("/ws") as ws:
             ws.send_json({"type": "auth", "init_data": "signed"})
-            assert ws.receive_json() == {"type": "hello"}
+            hello = ws.receive_json()
+            assert hello["type"] == "hello" and hello["proto"] == realtime.PROTO and hello["conn"]
             ws.send_json({"type": "sub", "topics": [TOPIC, "market:plates", "dm:1"]})
-            assert ws.receive_json() == {"type": "subbed", "topics": [TOPIC]}
+            assert ws.receive_json() == {"type": "subbed", "topics": [TOPIC, "market:plates"]}
             assert client.post("/_test/chat").json() == {"ok": True}
             batch = ws.receive_json()
             assert batch["type"] == "chat_batch" and batch["messages"][0]["text"] == "hi"

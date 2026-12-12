@@ -133,6 +133,8 @@ async def apply_on_register(user_doc: dict) -> dict:
         if paid is not None:
             await log_transaction(rid, "referral", INVITER_SIGNUP_BONUS, 0,
                                   {"kind": "signup", "friend_id": uid})
+            # Шаг 24: пригласивший узнаёт сразу — баланс и тост «Бонус за друга» (без ника друга)
+            await _publish_bonus(rid, INVITER_SIGNUP_BONUS)
     except Exception:
         log.exception("Не удалось начислить пригласившему %s за друга %s", rid, uid)
     return updated
@@ -181,4 +183,11 @@ async def maybe_pay_activity_bonus(friend_doc: dict) -> bool:
 
     await log_transaction(rid, "referral", INVITER_ACTIVITY_BONUS, 0,
                           {"kind": "friend_activity", "friend_id": friend_doc["telegram_id"]})
+    await _publish_bonus(rid, INVITER_ACTIVITY_BONUS)   # шаг 24
     return True
+
+
+async def _publish_bonus(rid: int, amount: int) -> None:
+    """/ws пригласившему (шаг 24): balance с reason=referral_bonus и gained; ник друга не уходит."""
+    from services.realtime import publish_balance   # лениво: referral импортирует bot.py
+    await publish_balance(rid, "referral_bonus", gained=amount)

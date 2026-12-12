@@ -28,7 +28,7 @@ from db import get_garage, get_transactions, get_user_cosmetics, get_users, make
 from routes.car_market import CodedHTTPException
 from routes.garage import _item_by_car
 from routes.profile import level_info
-from services import car_items, cosmetics as cos, history
+from services import car_items, cosmetics as cos, history, realtime
 from services.realtime import publish_balance
 from services.vip import is_vip_active
 
@@ -173,6 +173,7 @@ async def buy_cosmetic(body: BuyIn, tg: dict = Depends(get_current_user)):
     except DuplicateKeyError:   # страховка: индекс (user_id, item_id) сработал при гонке; всё откатилось
         raise CodedHTTPException(409, cos.ALREADY_OWNED, cos.ERR_TEXT[cos.ALREADY_OWNED])
     await publish_balance(uid, "cosmetic_buy", out["laurels"])
+    realtime.publish_sync(uid, ("cosmetics",))   # шаг 24: «Оформление» на других устройствах
     return {"ok": True, "item_id": body.item_id, "price": out["price"], **await _state(uid)}
 
 
@@ -202,6 +203,7 @@ async def equip_cosmetic(body: EquipIn, tg: dict = Depends(get_current_user)):
         return item
 
     await iss.run_tx(tx)
+    realtime.publish_sync(uid, ("cosmetics", "profile"))   # шаг 24: надетое видно в профиле
     return {"ok": True, **await _state(uid)}
 
 
@@ -265,6 +267,7 @@ async def buy_car_cosmetic(body: CarBuyIn, tg: dict = Depends(get_current_user))
 
     out = await iss.run_tx(tx)
     await publish_balance(uid, "car_cosmetic_buy", out["laurels"])
+    realtime.publish_sync(uid, ("cars", "cosmetics"))   # шаг 24
     return {"ok": True, "item_id": body.item_id, "price": out["price"], "laurels": out["laurels"],
             "item": await _item_by_car(uid, out["car_id"])}
 
@@ -296,4 +299,5 @@ async def equip_car_cosmetic(body: CarEquipIn, tg: dict = Depends(get_current_us
         return doc["car_id"]
 
     car_id = await iss.run_tx(tx)
+    realtime.publish_sync(uid, ("cars", "cosmetics"))   # шаг 24
     return {"ok": True, "item": await _item_by_car(uid, car_id)}

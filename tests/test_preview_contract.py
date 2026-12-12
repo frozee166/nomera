@@ -351,3 +351,149 @@ def test_preview_chat_variants():
 def chat_rules_status(code):
     from services import chat_rules
     return chat_rules.CODES[code]
+
+
+# ---------- Шаг 24: /ws стенда и шаблоны /__ws/emit ----------
+def _ws_ctx(srv):
+    state = srv.scenario_state("full")
+    own = srv.PreviewHandler._own_profile("full", frozenset(), state)
+    return srv, srv.ws_context(own, state, 1, [])
+
+
+def test_preview_ws_templates_match_server_builders():
+    from datetime import datetime, timezone
+
+    from bson import ObjectId
+
+    import cars_data
+    import routes.car_market as car_market
+    import routes.market as market
+    from services import realtime as rt
+    if not cars_data._loaded:
+        cars_data.load()
+    srv, ctx = _ws_ctx(_server())
+    t = srv.ws_templates.TEMPLATES
+    names = set(t)
+    real = {
+        "balance": rt.event_message("balance", rt.balance_payload(1, "x")),
+        "balance_referral": rt.event_message("balance", rt.balance_payload(1, "referral_bonus", 30)),
+        "trade_incoming": rt.event_message("trade_incoming", rt.trade_incoming_payload("t", {"id": 1}, 1)),
+        "trade_update": rt.event_message("trade_update", rt.trade_update_payload("t", "accepted", 0)),
+        "market_sold": rt.event_message("market_sold", rt.market_sold_payload({"id": "a"}, 1)),
+        "market_sold_car": rt.event_message("market_sold", rt.market_sold_payload(None, 1, kind="car", car={})),
+        "dm_read": rt.event_message("dm_read", rt.dm_read_payload(1, {})),
+        "chat_settings": rt.chat_settings_message({"read_only": False, "slow_seconds": 0}),
+        "sync": rt.event_message("sync", rt.sync_payload(["plates"])),
+        "duel_defended_win": rt.event_message("duel_defended", rt.duel_defended_payload("d", {}, True)),
+    }
+    batch = rt.market_batch_message("plates", [], [], False)
+    for name in names:
+        msg = t[name](ctx)
+        ref = real.get(name) or (batch if name.startswith("market_") and msg["type"] == "market_batch"
+                                 else real.get(name.replace("_lose", "_win")))
+        assert ref is not None, f"шаблон {name} без сверки с боевым построителем"
+        assert set(msg) == set(ref) - {"at"}, name
+        assert msg["type"] == ref["type"], name
+    assert set(t["sync"]({**ctx, "scopes": ["cars", "bogus"]})["scopes"]) == {"cars"}
+    assert set(srv.ws_templates.SYNC_SCOPES) == rt.SYNC_SCOPES
+    # Лоты в пачке — как боевой публичный лот (без полей смотрящего) плюс key у номера
+    now = datetime.now(timezone.utc)
+    plate = market.public_listing({"_id": ObjectId(), "seller_id": 1, "display": "A", "country": "RU",
+                                   "key": "A", "rarity": "common", "price": 1, "seller_nickname": "n",
+                                   "created_at": now}, 0, set(), {})
+    want = (set(plate) - {"is_mine", "is_favorite", "note"}) | {"key"}
+    assert want <= set(ctx["plate_lot"]) and not {"is_mine", "is_favorite"} & set(ctx["plate_lot"])
+    car = car_market.public_listing({"_id": ObjectId(), "uid": "u", "car_id": 1, "title": "t", "tier": 1,
+                                     "price": 1, "seller_id": 1, "seller_nickname": "n", "status": "active",
+                                     "created_at": now}, 0, {})
+    assert set(car) - {"is_mine"} <= set(ctx["car_lot"]) and "is_mine" not in ctx["car_lot"]
+    for name in ("duel_defended_win", "trade_incoming"):
+        person = t[name](ctx).get("attacker") or t[name](ctx)["from"]
+        assert {"id", "nickname", "avatar", "look"} <= set(person)
+
+
+def _ws_client(port, cookie):
+    import base64
+    import os
+    import socket
+    sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+    key = base64.b64encode(os.urandom(16)).decode()
+    sock.sendall((f"GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                  f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nCookie: {cookie}\r\n\r\n").encode())
+    head = b""
+    while b"\r\n\r\n" not in head:
+        head += sock.recv(1)
+    return sock, head.decode()
+
+
+def _ws_send(sock, obj):
+    import json
+    import os
+    import struct
+    data = json.dumps(obj).encode()
+    mask = os.urandom(4)
+    sock.sendall(struct.pack("!BB", 0x81, 0x80 | len(data)) + mask
+                 + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+
+def _ws_recv(sock):
+    import json
+    import struct
+    head = sock.recv(2)
+    if len(head) < 2:
+        return None
+    n = head[1] & 0x7F
+    if n == 126:
+        n = struct.unpack("!H", sock.recv(2))[0]
+    buf = b""
+    while len(buf) < n:
+        buf += sock.recv(n - len(buf))
+    return json.loads(buf) if head[0] & 0x0F == 1 else {"opcode": head[0] & 0x0F}
+
+
+def test_preview_ws_is_opt_in_and_speaks_protocol(monkeypatch):
+    import json
+    import threading
+    import urllib.request
+    srv = _server()
+    server = srv.PreviewHTTPServer(("127.0.0.1", 0), srv.PreviewHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        # Без ?ws= стенд отвечает 404, как раньше
+        sock, head = _ws_client(port, "preview_scenario=full")
+        assert head.startswith("HTTP/1.0 404") or " 404 " in head.split("\r\n")[0]
+        sock.close()
+        sock, head = _ws_client(port, "preview_scenario=full; preview_ws=on")
+        assert " 101 " in head.split("\r\n")[0]
+        _ws_send(sock, {"type": "auth", "init_data": "preview"})
+        hello = _ws_recv(sock)
+        assert hello["type"] == "hello" and hello["proto"] == 2 and hello["conn"] and hello["at"]
+        assert {"profile", "incoming_pending", "dm_unread_threads"} <= set(hello)
+        _ws_send(sock, {"type": "ping"})
+        assert _ws_recv(sock) == {"type": "pong"}
+        _ws_send(sock, {"type": "sub", "topics": ["market:plates", "dm:1"]})
+        assert _ws_recv(sock) == {"type": "subbed", "topics": ["market:plates"]}
+
+        def emit(name, extra=""):
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/__ws/emit?name={name}{extra}") as r:
+                return json.loads(r.read())
+
+        assert emit("market_cars_added")["sent"] == 0          # не подписан на market:cars
+        assert emit("market_plates_added")["sent"] == 1
+        batch = _ws_recv(sock)
+        assert batch["type"] == "market_batch" and batch["added"][0]["id"].startswith("ws-lot-")
+        assert emit("sync", "&scopes=plates,cars")["sent"] == 1
+        assert _ws_recv(sock)["scopes"] == ["cars", "plates"]
+        assert emit("duel_defended_lose")["sent"] == 1 and _ws_recv(sock)["won"] is False
+        sock.close()
+        # ?ws=drop: обрыв без кадра закрытия через DROP_AFTER секунд
+        monkeypatch.setattr(srv.ws_stand, "DROP_AFTER", 0.2)
+        sock, head = _ws_client(port, "preview_ws=drop")
+        _ws_send(sock, {"type": "auth", "init_data": "preview"})
+        assert _ws_recv(sock)["type"] == "hello"
+        assert _ws_recv(sock) is None
+        sock.close()
+    finally:
+        server.shutdown()
+        server.server_close()

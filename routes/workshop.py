@@ -25,7 +25,7 @@ from auth import get_current_user
 from db import get_plates, get_transactions, get_users, make_transaction_doc
 from plate_rules import free_plate_filter
 from routes.profile import level_info
-from services import history, likes
+from services import history, likes, realtime
 from services.score import safe_recalc_score
 
 log = logging.getLogger("nomer-club.workshop")
@@ -311,6 +311,7 @@ async def workshop_craft(body: CraftIn, tg: dict = Depends(get_current_user)):
         await users.update_one({"_id": out["id"]}, {"$max": {"level": lvl["level"]}})
     except Exception:
         log.exception("Не удалось обновить уровень")  # не критично: уровень считается из XP
+    realtime.publish_sync(uid, ("plates", "profile"))   # шаг 24: номера, XP и VIP
 
     return {
         "success": success,

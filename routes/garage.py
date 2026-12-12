@@ -29,7 +29,7 @@ import rarity as rr
 from auth import get_current_user
 from db import get_car_listings, get_garage, get_plates, get_users
 from plate_rules import free_plate_filter
-from services import cosmetics
+from services import cosmetics, realtime
 
 log = logging.getLogger("nomer-club.garage")
 router = APIRouter(prefix="/api", tags=["garage"])
@@ -235,6 +235,7 @@ async def set_plate(body: PlateSetIn, tg: dict = Depends(get_current_user)):
                                 {"$set": {"plate_id": plate["_id"]}}, session=session)
 
     await iss.run_tx(tx)
+    realtime.publish_sync(uid, ("cars", "plates"))   # шаг 24: номер на машине и на складе
     return {"ok": True, "item": await _item_by_car(uid, car_id)}
 
 
@@ -260,6 +261,7 @@ async def remove_plate(body: PlateRemoveIn, tg: dict = Depends(get_current_user)
         await garage.update_one({"_id": car_doc["_id"]}, {"$set": {"plate_id": None}}, session=session)
 
     await iss.run_tx(tx)
+    realtime.publish_sync(uid, ("cars", "plates"))   # шаг 24: номер на машине и на складе
     return {"ok": True, "item": await _item_by_car(uid, car_id)}
 
 
@@ -292,5 +294,6 @@ async def pin_car(body: CarPinIn, tg: dict = Depends(get_current_user)):
         return await garage.count_documents(pinned_flt, session=session)
 
     count = await iss.run_tx(tx)
+    realtime.publish_sync(uid, ("cars",))   # шаг 24
     return {"ok": True, "uid": body.uid, "pinned": body.pinned,
             "pinned_count": count, "pin_limit": gc.GARAGE_PIN_LIMIT}

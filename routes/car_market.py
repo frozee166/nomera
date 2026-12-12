@@ -40,7 +40,7 @@ from auth import get_current_user
 from db import get_car_listings, get_garage, get_transactions, get_users, make_transaction_doc
 from routes.market import _get_user, _oid, _rate_limit, _run_tx, _spawn
 from routes.profile import is_vip_active
-from services import car_items, cosmetics, history
+from services import car_items, cosmetics, history, realtime
 from services.realtime import publish_balance, publish_car_sold
 
 log = logging.getLogger(__name__)
@@ -291,6 +291,8 @@ async def market_cars_list(body: CarListIn, tg: dict = Depends(get_current_user)
     doc, laurels = await list_car(uid, body.uid, price)
     fee = mr.calc_fee(price)
     people = await cosmetics.load_people(get_users(), [uid])
+    realtime.publish_sync(uid, ("cars",))   # шаг 24 (после commit): гараж и новый лот в лентах
+    realtime.publish_market_added("cars", public_listing(doc, 0, people))
     return {"listing": public_listing(doc, uid, people), "fee": fee, "payout": price - fee,
             "laurels": laurels}
 
@@ -301,6 +303,8 @@ async def market_cars_cancel(body: CarListingIdIn, tg: dict = Depends(get_curren
     uid = tg["id"]
     _rate_limit("trade", uid)
     listing = await cancel_car_listing(uid, _oid(body.listing_id))
+    realtime.publish_sync(uid, ("cars",))   # шаг 24
+    realtime.publish_market_removed("cars", listing["_id"], "cancelled")
     return {"ok": True, "listing_id": str(listing["_id"]), "uid": listing["uid"]}
 
 
@@ -318,6 +322,11 @@ async def market_cars_buy(body: CarListingIdIn, request: Request,
     if res["payout"]:
         await publish_balance(res["seller_id"], TX_SALE, res["seller_laurels"])
     await publish_car_sold(res["seller_id"], _car_brief(listing), res["price"])
+    # Шаг 24: машина сменила владельца (у покупателя может встать в профиль); лот уходит из лент.
+    # Номер с машины остаётся на складе продавца — у него меняются и номера
+    realtime.publish_sync(uid, ("cars", "profile"))
+    realtime.publish_sync(res["seller_id"], ("cars", "plates", "profile"), own=False)
+    realtime.publish_market_removed("cars", listing["_id"], "sold")
     bot = getattr(request.app.state, "bot", None)
     if bot is not None:
         _spawn(_notify_seller(bot, res["seller_id"], listing["title"],

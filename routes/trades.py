@@ -46,6 +46,7 @@ from services import blocks, cosmetics
 from services import history
 from services import trade_rules as tr
 from services.score import safe_recalc_score
+from services import realtime
 from services.realtime import publish_balance, publish_trade_incoming, publish_trade_update
 from timeutil import moscow_day
 
@@ -371,6 +372,7 @@ async def trade_create(body: CreateIn, request: Request, tg: dict = Depends(get_
         )
     except Exception:
         log.exception("Не удалось опубликовать новое предложение обмена %s", inserted_id)
+    realtime.publish_sync(uid, ("trades",))   # шаг 24: исходящие на других устройствах
 
     # Уведомление: best effort, сбой не ломает создание предложения
     bot = getattr(request.app.state, "bot", None)
@@ -556,6 +558,9 @@ async def trade_accept(trade_id: str, tg: dict = Depends(get_current_user)):
             publish_balance(uid, tc.TX_TYPE_LAURELS),
         )
     await publish_trade_update(str(tid), "accepted", out["from_id"], uid)
+    # Шаг 24: номера перешли — склад обоих (у автора действие сделал не он: own=False)
+    realtime.publish_sync(uid, ("plates",))
+    realtime.publish_sync(out["from_id"], ("plates",), own=False)
     # Очки коллекции обоих (после коммита)
     await asyncio.gather(safe_recalc_score(uid), safe_recalc_score(out["from_id"]))
     me = await users.find_one({"telegram_id": uid}, {"laurels": 1})

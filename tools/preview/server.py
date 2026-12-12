@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import math
 import mimetypes
@@ -30,6 +31,8 @@ from services import plate_notes  # noqa: E402  (шаг 18З: описание �
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dm_stand  # noqa: E402  (шаг 21: моки /api/dm, /api/blocks, /api/reports)
 import chat_stand  # noqa: E402  (шаг 23: моки /api/chat, /api/admin/chat, жалобы kind=chat)
+import ws_stand  # noqa: E402  (шаг 24: /ws стенда по выбору ?ws=on|drop)
+import ws_templates  # noqa: E402  (шаг 24: шаблоны событий для /__ws/emit)
 
 
 def with_note(row: dict) -> dict:
@@ -113,6 +116,7 @@ def with_looks(data):
     return out
 
 PLAYER_ID = 1_000_000_001  # synthetic preview identity
+_WS_SEQ = itertools.count(1)  # шаг 24: уникальные id лотов и дуэлей в шаблонах /__ws/emit
 NAMES = ["Demo_Racer", "GoldDriver", "PlateHunter", "NightRoad", "AutoFan", "RoadStar"]
 RARITIES = ["common", "rare", "epic", "legendary", "mythic"]
 COUNTRIES = ["RU", "KZ", "BY", "UA", "GE"]   # как в боевом API (rarity.COUNTRIES)
@@ -804,6 +808,21 @@ def _preview_pending_view(pending: dict | None) -> dict | None:
             "matched": pending["matched"], "lock_seconds_left": left}
 
 
+def ws_context(own: dict, state: dict, n: int, scopes: list[str]) -> dict:
+    """Данные для шаблонов /__ws/emit (шаг 24): лоты в формате лент рынков стенда, без полей смотрящего."""
+    now = datetime.now(timezone.utc).isoformat()
+    plate = listing_rows(1)[0]
+    plate_lot = with_looks({k: v for k, v in plate.items() if k not in ("is_mine", "is_favorite")}
+                           | {"id": f"ws-lot-{n}", "listing_id": f"ws-lot-{n}", "created_at": now})
+    lots = [lot for lot in car_lots(state, own, 60) if not lot["is_mine"]] or [{"id": "carlot-none"}]
+    car_lot = with_looks({k: v for k, v in lots[0].items() if k != "is_mine"}
+                         | {"id": f"ws-carlot-{n}", "uid": f"wscar{n:05d}", "created_at": now})
+    return {"laurels": own["laurels"], "plate_lot": plate_lot, "car_lot": car_lot,
+            "car_lot_existing": lots[0]["id"], "n": n, "scopes": scopes,
+            "attacker": {"id": PLAYER_ID + 6, "nickname": "Night_Racer", "avatar": "crown",
+                         "look": look_of("crown", "tag_driver")}}
+
+
 class PreviewHandler(BaseHTTPRequestHandler):
     server_version = "NOMERA-Preview/9.0.2-stdlib"
 
@@ -1018,6 +1037,37 @@ class PreviewHandler(BaseHTTPRequestHandler):
             value = ""
         return frozenset(v for v in value.split(",") if v in chat_stand.CHAT_VARIANTS)
 
+    def _cookie_ws(self) -> str:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+            value = cookie.get("preview_ws").value if cookie.get("preview_ws") else ""
+        except Exception:
+            value = ""
+        return value if value in ws_stand.WS_MODES else ""
+
+    def _ws_emit(self, query: dict[str, list[str]]) -> None:
+        """GET /__ws/emit?name=…: событие из ws_templates всем соединениям /ws стенда (шаг 24)."""
+        name = query.get("name", [""])[0]
+        if name not in ws_templates.TEMPLATES:
+            return self._json({"names": sorted(ws_templates.TEMPLATES), **ws_stand.status()},
+                              200 if not name else 404)
+        scenario = self._cookie_scenario()
+        scenario = "full" if scenario == "error" else scenario
+        cos = self._cookie_cos()
+        state = scenario_state(scenario, cos)
+        own = self._own_profile(scenario, cos, state)
+        try:
+            count = min(20, max(1, int(query.get("count", ["1"])[0])))
+        except ValueError:
+            count = 1
+        scopes = [s for s in query.get("scopes", [""])[0].split(",") if s]
+        sent = 0
+        for _ in range(count):
+            message = ws_templates.build(name, ws_context(own, state, next(_WS_SEQ), scopes))
+            sent += ws_stand.emit({**message, "at": ws_stand.now_ms()})
+        return self._json({"ok": True, "name": name, "sent": sent, **ws_stand.status()})
+
     def _cookie_cos(self) -> frozenset:
         cookie = SimpleCookie()
         try:
@@ -1063,6 +1113,10 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self._file(PREVIEW / "cars_quads.html")   # отладка номеров на всех видах машин
         elif path == "/":
             self._index(query)
+        elif path == "/ws":   # шаг 24: только с ?ws=on|drop, иначе 404, как раньше
+            ws_stand.serve(self, self._cookie_ws(), self._hello)
+        elif path == "/__ws/emit":
+            self._ws_emit(query)
         elif path == "/preview/tg-stub.js":
             self._file(PREVIEW / "tg-stub.js")
         elif path in {f"/preview/ref/{c}_ref.png" for c in ("ru", "ua", "by", "kz", "kz_xxx", "kz_ggg")}:
@@ -1153,6 +1207,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", f"preview_chat={chat}; Path=/; HttpOnly; SameSite=Lax")
         else:
             self.send_header("Set-Cookie", "preview_chat=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
+        ws = query.get("ws", [""])[0]
+        if ws in ws_stand.WS_MODES:   # шаг 24: /ws стенда; ?ws=off (или любое другое) выключает
+            self.send_header("Set-Cookie", f"preview_ws={ws}; Path=/; HttpOnly; SameSite=Lax")
+        elif "ws" in query:
+            self.send_header("Set-Cookie", "preview_ws=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         if self.command != "HEAD":
@@ -1278,6 +1337,34 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "car": {"uid": lot["uid"], "car_id": car_id, "title": lot["title"], "tier": lot["tier"]},
                                "price": lot["price"], "laurels": state["laurels"]})
 
+    @staticmethod
+    def _own_profile(scenario: str, cos: frozenset, preview_state: dict) -> dict:
+        """Свой профиль, как /api/me (и снимок hello на /ws стенда, шаг 24)."""
+        own = profile(scenario == "empty")
+        if "vip" in cos: own["is_vip"] = True
+        if "level" in cos: own.update(level=12, xp=4100, xp_into_level=100, xp_for_next=600)
+        with SCENARIO_STATE_LOCK:
+            for field in ("laurels", "xp", "free_spins", "total_spins", "score", "plates_count"):
+                own[field] = preview_state[field]
+            for field in ("nickname", "avatar"):   # шаг 17Б: изменение профиля сохраняется до перезапуска стенда
+                if preview_state.get(field):
+                    own[field] = preview_state[field]
+            # шаг 20: вид игрока (аватар и надетый тег), как look в /api/me
+            # шаг 22: и надетая тема; VIP закончился — VIP-тег и VIP-тема не показываются
+            own["look"] = own_look(own["avatar"], preview_state.get("cos_equipped"), bool(own.get("is_vip")))
+        return own
+
+    def _hello(self) -> dict:
+        """Снимок hello для /ws стенда: те же поля, что realtime.build_hello (шаг 24)."""
+        scenario = self._cookie_scenario()
+        scenario = "full" if scenario == "error" else scenario
+        cos = self._cookie_cos()
+        own = self._own_profile(scenario, cos, scenario_state(scenario, cos))
+        empty = scenario == "empty"
+        return {"needs_registration": False, "profile": own, "incoming_pending": 0 if empty else 3,
+                "notify_trades": True, "dm_unread_threads": 0 if empty else 2,
+                "dm_unread_messages": 0 if empty else 5}
+
     def _api(self, path: str, query: dict[str, list[str]], body: dict) -> None:
         method = self.command
         scenario = self._cookie_scenario()
@@ -1296,18 +1383,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
         q = {key: values[0] for key, values in query.items()}
         cos = self._cookie_cos()
         preview_state = scenario_state(scenario, cos)
-        own = profile(empty)
-        if "vip" in cos: own["is_vip"] = True
-        if "level" in cos: own.update(level=12, xp=4100, xp_into_level=100, xp_for_next=600)
-        with SCENARIO_STATE_LOCK:
-            for field in ("laurels", "xp", "free_spins", "total_spins", "score", "plates_count"):
-                own[field] = preview_state[field]
-            for field in ("nickname", "avatar"):   # шаг 17Б: изменение профиля сохраняется до перезапуска стенда
-                if preview_state.get(field):
-                    own[field] = preview_state[field]
-            # шаг 20: вид игрока (аватар и надетый тег), как look в /api/me
-            # шаг 22: и надетая тема; VIP закончился — VIP-тег и VIP-тема не показываются
-            own["look"] = own_look(own["avatar"], preview_state.get("cos_equipped"), bool(own.get("is_vip")))
+        own = self._own_profile(scenario, cos, preview_state)
 
         if chat_stand.is_chat_path(path, body):
             # шаг 23: состояние чата своё у сценария и набора вариантов; admin из ?cos= тоже даёт админку чата

@@ -32,7 +32,7 @@ import rarity as rr
 from auth import get_current_user
 from db import get_plates, get_upgrade_log, get_users, get_transactions, make_transaction_doc
 from plate_rules import free_plate_filter
-from services import history, likes
+from services import history, likes, realtime
 from services.score import safe_recalc_score
 
 log = logging.getLogger("nomer-club.upgrader")
@@ -358,6 +358,7 @@ async def upgrader_run(body: RunIn, tg: dict = Depends(get_current_user)):
     # Очки коллекции: ставка сожжена (и, возможно, выдан результат), пересчёт после коммита.
     # Featured-номер, если он сгорел, сбрасывается внутри recalc_score
     await safe_recalc_score(uid)
+    realtime.publish_sync(uid, ("plates",))   # шаг 24: ставка сожжена, результат на складе
 
     return {
         "success": out["success"],

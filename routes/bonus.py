@@ -18,6 +18,7 @@ from pymongo import ReturnDocument
 
 from auth import get_current_user
 from db import get_users, log_transaction
+from services import realtime
 from timeutil import moscow_day, next_reset, prev_day, seconds_until_reset
 
 log = logging.getLogger("nomer-club.bonus")
@@ -139,6 +140,9 @@ async def daily_claim(tg: dict = Depends(get_current_user)):
 
     await log_transaction(tg["id"], "daily_bonus", state["reward"], 0,
                           {"day": state["day"], "date": today})
+    # Шаг 24 (после записи): баланс и отметка бонуса — на другие устройства игрока
+    await realtime.publish_balance(tg["id"], "daily_bonus", after["laurels"])
+    realtime.publish_sync(tg["id"], ("profile",))
     return {
         "day": state["day"],
         "gained": {"laurels": state["reward"]},
@@ -219,6 +223,8 @@ async def snowflake_catch(tg: dict = Depends(get_current_user)):
                           {"count_today": after["snowflake_count"], "date": today})
     state = snowflake_state(after["last_snowflake_at"], after["snowflake_day"],
                             after["snowflake_count"], now, today)
+    await realtime.publish_balance(tg["id"], "snowflake", after["laurels"])   # шаг 24
+    realtime.publish_sync(tg["id"], ("profile",))
     return {
         "gained": {"laurels": reward},
         "laurels": after["laurels"],

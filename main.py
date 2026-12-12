@@ -93,6 +93,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="NOMER CLUB", lifespan=lifespan)
+# Шаг 24: X-WS-Conn запроса — чтобы sync не возвращался на устройство, где сделано действие
+app.add_middleware(realtime.OriginConnMiddleware)
 
 
 @app.websocket("/ws")
